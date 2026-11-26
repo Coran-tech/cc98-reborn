@@ -402,7 +402,22 @@
     layer.append(panel);
     // Reuse the reader's scroll action so pending reading anchors cannot undo
     // an explicit return to the top. Keep it outside the collapsed tools.
-    const backTop = createRebuiltBackToTopControl();
+    // content.js contributes that control from a separate bundle; fall back to
+    // a local scroll button if it is unavailable.
+    const createBackTop = globalThis.CC98RebornCreateBackToTop;
+    const backTop =
+      typeof createBackTop === "function"
+        ? createBackTop()
+        : (() => {
+            const button = node("button", "cc98-topic-drawer-back-top", "回到顶部");
+            button.type = "button";
+            button.title = "回到页面顶部";
+            button.setAttribute("aria-label", "回到页面顶部");
+            button.addEventListener("click", () =>
+              window.scrollTo({ top: 0, left: 0, behavior: "smooth" })
+            );
+            return button;
+          })();
     backTop.className = "cc98-topic-drawer-back-top";
     const backTopIcon = globalThis.CC98RebornIcons?.create?.("arrow-up", { size: 20 });
     if (backTopIcon) backTop.append(backTopIcon);

@@ -66,6 +66,34 @@ for (const name of expectedEntries) {
   if (!found) fail(`content script entry is missing: ${name}`);
 }
 
+// These historical paths are loaded directly instead of through a bundle:
+// content-filter-frame.js starts a Worker from content-filter-core.js, and the
+// semantic settings page links the theme files.
+for (const relative of [
+  "src/content-filter-core.js",
+  "src/semantic-filter-core.js",
+  "src/theme-core.js",
+  "src/theme-tokens.css"
+]) {
+  if (!exists(relative)) fail(`runtime asset is missing: ${relative}`);
+}
+
+function walk(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path.join(directory, entry.name);
+    return entry.isDirectory() ? walk(absolute) : [absolute];
+  });
+}
+
+// Chrome refuses the whole extension when a bundled noncharacter reaches disk;
+// KaTeX's regex classes end at U+FFFF, so escapes must stay escaped.
+for (const absolute of walk(dist)) {
+  if (!/\.(?:js|css|html|json)$/i.test(absolute)) continue;
+  if (fs.readFileSync(absolute, "utf8").includes("\uFFFF")) {
+    fail(`noncharacter U+FFFF in ${path.relative(dist, absolute)}`);
+  }
+}
+
 const background = fs.readFileSync(path.join(dist, manifest.background.service_worker), "utf8");
 if (background.includes("importScripts(")) {
   fail("bundled service worker still calls importScripts()");

@@ -39,6 +39,10 @@ export default defineConfig({
       // debugging a locally loaded extension.
       rollupOptions: {
         output: {
+          // KaTeX's regex classes end at U+FFFF. Vite 8's Rolldown emitter
+          // writes the raw noncharacter by default, which Chromium rejects;
+          // ASCII output keeps it as an escape sequence.
+          charset: "ascii",
           chunkFileNames: "chunks/[name]-[hash].js",
           entryFileNames: "entrypoints/[name].js"
         }

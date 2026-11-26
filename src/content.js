@@ -588,11 +588,11 @@ function normalizeSettings(settings = {}) {
     aiSearchSuggestEnabled: false,
     advancedFuzzySearch: false,
     fontScale: clampNumber(settings.fontScale, 90, 120, DEFAULT_SETTINGS.fontScale),
-    emojiScale: clampNumber(settings.emojiScale, 70, 200, DEFAULT_SETTINGS.emojiScale),
+    emojiScale: clampNumber(settings.emojiScale, 70, 300, DEFAULT_SETTINGS.emojiScale),
     prewarmPostImages: Boolean(settings.prewarmPostImages),
     imageLoadDuration: clampNumber(
       settings.imageLoadDuration,
-      800,
+      500,
       8000,
       DEFAULT_SETTINGS.imageLoadDuration
     ),
@@ -6278,7 +6278,7 @@ function sortNodesByDocumentPosition(nodes) {
 }
 
 async function scrollOriginalPageForLazyMedia(duration = 2100, shouldStop = () => false) {
-  const durationMs = clampNumber(duration, 800, 8000, DEFAULT_SETTINGS.imageLoadDuration);
+  const durationMs = clampNumber(duration, 500, 8000, DEFAULT_SETTINGS.imageLoadDuration);
   const steps = Math.max(6, Math.min(40, Math.round(durationMs / 120)));
   const delay = Math.max(40, Math.round(durationMs / steps));
   beginNativeLazyScrollOverlay();
@@ -7702,7 +7702,7 @@ function startHomeAvatarPrewarm() {
 function getOriginalPagePrewarmDuration() {
   const configured = clampNumber(
     lastSettings?.imageLoadDuration,
-    800,
+    500,
     8000,
     DEFAULT_SETTINGS.imageLoadDuration
   );
@@ -32900,6 +32900,10 @@ function createRebuiltBackToTopControl() {
   button.append(icon, createElement("span", "cc98-rebuild-back-to-top-label", "回到顶部"));
   return button;
 }
+
+// topic-drawer.js is bundled as its own content script and cannot see this
+// module's declarations; publish the reader's scroll action for its reuse.
+globalThis.CC98RebornCreateBackToTop = createRebuiltBackToTopControl;
 
 function syncReadLaterUi() {
   const items = readReadLaterItems();

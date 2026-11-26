@@ -8,7 +8,17 @@ import { join, resolve } from "node:path";
  * the KaTeX font URLs keep working while the JavaScript moves into bundles.
  */
 const DIRECTORIES = ["images", "assets", "popup", "src/vendor/katex"];
-const FILES = ["src/content-filter-frame.html", "src/content-filter-frame.js"];
+const FILES = [
+  // Loaded as a classic script by content-filter-frame.js's Worker, so the
+  // bundled copy in the content script cannot replace it.
+  "src/content-filter-core.js",
+  "src/content-filter-frame.html",
+  "src/content-filter-frame.js",
+  // The standalone semantic settings page links these historical paths.
+  "src/theme-tokens.css",
+  "src/theme-core.js",
+  "src/semantic-filter-core.js"
+];
 
 function collectFiles(root: string, directory: string, output: string[] = []): string[] {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

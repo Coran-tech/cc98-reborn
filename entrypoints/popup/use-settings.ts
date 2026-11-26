@@ -14,26 +14,44 @@ import {
  */
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [clock, setClock] = useState(0);
   const pending = useRef<Partial<Settings>>({});
   const timer = useRef<number | null>(null);
   const writing = useRef(false);
   const hydrated = useRef(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const flush = useCallback(async () => {
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
       timer.current = null;
     }
-    const patch = pending.current;
-    pending.current = {};
-    if (!Object.keys(patch).length || writing.current) return;
+    if (writing.current) return;
+    if (!Object.keys(pending.current).length) return;
     writing.current = true;
     try {
-      const result = await chrome.storage.local.get(STORAGE_KEY);
-      const current = (result[STORAGE_KEY] ?? {}) as Settings;
-      const next = { ...DEFAULT_SETTINGS, ...current, ...ThemeCore.normalize(current), ...patch };
-      await chrome.storage.local.set({ [STORAGE_KEY]: next });
-      setSettings(normalizeSettings(next));
+      // Drain every patch, including edits made while a storage write was in
+      // flight; dropping the second one made rapid switches look ignored.
+      while (Object.keys(pending.current).length) {
+        const patch = pending.current;
+        pending.current = {};
+        try {
+          const result = await chrome.storage.local.get(STORAGE_KEY);
+          const current = (result[STORAGE_KEY] ?? {}) as Settings;
+          const next = {
+            ...DEFAULT_SETTINGS,
+            ...current,
+            ...ThemeCore.normalize(current),
+            ...patch
+          };
+          await chrome.storage.local.set({ [STORAGE_KEY]: next });
+          setSettings(normalizeSettings(next));
+        } catch (error) {
+          pending.current = { ...patch, ...pending.current };
+          throw error;
+        }
+      }
     } finally {
       writing.current = false;
     }
@@ -41,9 +59,9 @@ export function useSettings() {
 
   const update = useCallback(
     (patch: Partial<Settings>, immediate = false) => {
-      if (!hydrated.current) return;
       setSettings((previous) => normalizing({ ...previous, ...patch }));
       Object.assign(pending.current, patch);
+      if (!hydrated.current) return;
       if (timer.current !== null) window.clearTimeout(timer.current);
       if (immediate) {
         void flush();
@@ -68,6 +86,8 @@ export function useSettings() {
       setSettings(next);
       hydrated.current = true;
       ThemeCore.apply(document.documentElement, next);
+      // Edits made before the first storage read must still be persisted.
+      if (Object.keys(pending.current).length) void flush();
     };
     chrome.storage.local.get(STORAGE_KEY).then((result) => {
       applyStored(result[STORAGE_KEY] as Settings | undefined);
@@ -78,16 +98,32 @@ export function useSettings() {
     };
     chrome.storage.onChanged.addListener(listener);
     return () => chrome.storage.onChanged.removeListener(listener);
-  }, []);
+  }, [flush]);
+
+  useEffect(() => {
+    // ThemeCore.watch rechecks at minute boundaries and on focus, so an
+    // "auto" tone crosses day/night while the popup stays open.
+    return ThemeCore.watch(
+      () => settingsRef.current,
+      () => setClock((value) => value + 1)
+    );
+  }, [settings.themeMode, settings.enabled]);
 
   useEffect(() => {
     // Keep the popup itself in the selected tone so the preview follows the
     // forum colours while the user edits them.
-    const tone = ThemeCore.resolveTone(settings);
+    const tone = ThemeCore.apply(document.documentElement, settings);
     document.documentElement.classList.toggle("dark", tone === "dark");
-  }, [settings]);
+  }, [settings, clock]);
 
-  return { settings, update, reset, flush, hydrated: hydrated.current };
+  return {
+    settings,
+    update,
+    reset,
+    flush,
+    hydrated: hydrated.current,
+    tone: ThemeCore.resolveTone(settings) as "light" | "dark"
+  };
 }
 
 function normalizing(settings: Settings): Settings {

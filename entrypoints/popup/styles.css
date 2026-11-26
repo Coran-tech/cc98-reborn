@@ -4,6 +4,42 @@
 
 @source "./**/*.{ts,tsx,html}";
 
+/* Follow the forum tone and palette instead of HeroUI's neutral defaults. The
+ * cc98 tokens already switch with [data-cc98-comfort-tone], so one mapping
+ * covers both tones and every palette. */
+:root.cc98-reborn-popup {
+  --background: var(--cc98-comfort-bg);
+  --foreground: var(--cc98-comfort-text);
+  --surface: var(--cc98-comfort-surface);
+  --surface-foreground: var(--cc98-comfort-text);
+  --surface-secondary: var(--cc98-comfort-surface-2);
+  --surface-secondary-foreground: var(--cc98-comfort-text);
+  --surface-tertiary: var(--cc98-comfort-surface-3);
+  --surface-tertiary-foreground: var(--cc98-comfort-text);
+  --overlay: var(--cc98-comfort-surface);
+  --overlay-foreground: var(--cc98-comfort-text);
+  --muted: var(--cc98-comfort-muted);
+  --default: var(--cc98-comfort-surface-3);
+  --default-foreground: var(--cc98-comfort-text);
+  --border: var(--cc98-comfort-border);
+  --separator: var(--cc98-comfort-border);
+  --field-background: var(--cc98-comfort-surface-2);
+  --field-foreground: var(--cc98-comfort-text);
+  --field-placeholder: var(--cc98-comfort-subtle);
+  /* HeroUI leaves this transparent, which makes unselected radios invisible. */
+  --field-border: var(--cc98-comfort-subtle);
+  --accent: var(--cc98-comfort-accent);
+  --accent-foreground: var(--cc98-comfort-on-accent);
+  --focus: var(--cc98-comfort-accent);
+  --link: var(--cc98-comfort-link);
+  --danger: var(--cc98-comfort-danger);
+  --danger-foreground: var(--cc98-comfort-bg);
+  --warning: var(--cc98-comfort-warning);
+  --success: var(--cc98-award-positive);
+  --segment: var(--cc98-comfort-surface-3);
+  --segment-foreground: var(--cc98-comfort-text);
+}
+
 html,
 body {
   margin: 0;
@@ -17,6 +53,8 @@ body {
   background: var(--cc98-comfort-bg);
   color: var(--cc98-comfort-text);
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
 
 :root.cc98-reborn-embedded body {

@@ -20,11 +20,10 @@ import "../src/native-messages.css";
 // import order below is the same order the previous manifest used.
 import "../src/ui/install-legacy-globals";
 import "../src/ui/install-icons";
+import "../src/ui/install-vendor-globals";
 import "../src/theme-core.js";
 import "../src/interface-style.js";
 import "../src/native-messages.js";
-import "../src/vendor/showdown/showdown.min.js";
-import "../src/vendor/katex/katex.min.js";
 import "../src/extended-ubb-core.js";
 import "../src/extended-ubb.js";
 import "../src/markup-converter.js";

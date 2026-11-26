@@ -43,6 +43,7 @@ import {
   type BackupPreview
 } from "./runtime";
 import {
+  ContentFilterCore,
   DEFAULT_SETTINGS,
   displayVersion,
   normalizeSettings,
@@ -56,7 +57,7 @@ const EMBEDDED = new URLSearchParams(location.search).get("embedded") === "1";
 const VERSION = displayVersion();
 
 export default function App() {
-  const { settings, update, reset } = useSettings();
+  const { settings, update, reset, tone } = useSettings();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<Record<string, any>>({ checking: true });
   const [openId, setOpenId] = useState<Record<string, any>>({ loading: true });
@@ -68,7 +69,6 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  const tone = useMemo(() => ThemeCore.resolveTone(settings), [settings]);
   const scheduleError = useMemo(() => {
     const valid = (value: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
     if (!valid(settings.themeDayStart) || !valid(settings.themeNightStart)) {
@@ -244,13 +244,27 @@ export default function App() {
         .split(/[\n,，;；]+/)
         .map((item) => item.trim())
         .filter(Boolean).length;
+    const titleRules = (value: unknown) => {
+      // Title rules may contain commas; the filter core's splitter knows which
+      // separators are inside a regex literal.
+      try {
+        const count = ContentFilterCore?.splitTitleRules?.(String(value ?? ""))?.length;
+        if (Number.isFinite(count)) return count as number;
+      } catch {
+        // Fall back to one rule per line.
+      }
+      return String(value ?? "")
+        .split(/\r?\n/)
+        .map((item) => item.trim())
+        .filter(Boolean).length;
+    };
     let content = 0;
     try {
       content = JSON.parse(settings.blockedContentRules || "[]").length || 0;
     } catch {
       content = 0;
     }
-    return `当前 ${list(settings.blockedUserIds)} 个用户 ID、${list(settings.blockedTitleKeywords)} 条标题规则、${list(settings.blockedBoards)} 个版面规则、${content} 条内容规则。语义屏蔽：${settings.semanticFilterEnabled === true ? "开启" : "关闭"}`;
+    return `当前 ${list(settings.blockedUserIds)} 个用户 ID、${titleRules(settings.blockedTitleKeywords)} 条标题规则、${list(settings.blockedBoards)} 个版面规则、${content} 条内容规则。语义屏蔽：${settings.semanticFilterEnabled === true ? "开启" : "关闭"}`;
   }, [settings]);
 
   const palettes = useMemo(
@@ -846,9 +860,9 @@ function Section({
   return (
     <section className="mb-3 rounded-xl border border-border bg-surface p-3">
       <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</h2>
         {subtitle ? (
-          <span id={subtitleId} className="text-[11px] text-muted">
+          <span id={subtitleId} className="text-xs text-muted">
             {subtitle}
           </span>
         ) : null}
@@ -879,7 +893,7 @@ function SwitchRow({
         </Switch.Control>
         <div className="flex flex-col">
           <Label className="text-xs">{label}</Label>
-          {description ? <Description className="text-[11px]">{description}</Description> : null}
+          {description ? <Description className="text-xs">{description}</Description> : null}
         </div>
       </Switch.Content>
     </Switch>
@@ -919,7 +933,7 @@ function SliderRow({
       >
         <div className="flex items-center justify-between">
           <Label className="text-xs">{label}</Label>
-          <span className="text-[11px] tabular-nums text-muted">{output}</span>
+          <span className="text-xs tabular-nums text-muted">{output}</span>
         </div>
         <Slider.Track>
           <Slider.Fill />
@@ -943,7 +957,7 @@ function TimeField({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <Label className="text-[11px] text-muted">{label}</Label>
+      <Label className="text-xs text-muted">{label}</Label>
       <Input
         id={id}
         type="time"
@@ -971,7 +985,7 @@ function ColorField({
   return (
     <div className="flex items-end gap-2">
       <div className="flex flex-col gap-1">
-        <Label className="text-[11px] text-muted">{label}</Label>
+        <Label className="text-xs text-muted">{label}</Label>
         <input
           id={id}
           type="color"

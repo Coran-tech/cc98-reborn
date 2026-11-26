@@ -46,6 +46,11 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 # not depend on a repository path or a separately published release asset.
 & (Join-Path $PSScriptRoot 'package-semantic-lab.ps1') -OutputDirectory $OutputDirectory
 Copy-Item -LiteralPath (Join-Path $dist 'cc98-semantic-lab.zip') -Destination (Join-Path $root 'assets/semantic-lab.zip') -Force
+# The WXT build ran before this archive existed, so place the fresh copy in the
+# build output too; the staged extension is copied from there below.
+$builtAssets = Join-Path $built 'assets'
+New-Item -ItemType Directory -Force -Path $builtAssets | Out-Null
+Copy-Item -LiteralPath (Join-Path $dist 'cc98-semantic-lab.zip') -Destination (Join-Path $builtAssets 'semantic-lab.zip') -Force
 
 # The WXT build already contains manifest.json, images, assets, the generated
 # popup and the content/background bundles. Copy it as-is, except the manifest
