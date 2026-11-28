@@ -17,7 +17,8 @@ const FILES = [
   // The standalone semantic settings page links these historical paths.
   "src/theme-tokens.css",
   "src/theme-core.js",
-  "src/semantic-filter-core.js"
+  "src/semantic-filter-core.js",
+  "src/extension-frame.js"
 ];
 
 function collectFiles(root: string, directory: string, output: string[] = []): string[] {

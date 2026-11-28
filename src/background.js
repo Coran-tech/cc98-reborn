@@ -67,15 +67,81 @@ let openIdProfileRefreshPromise = null;
 let pendingOpenIdWebVpnFlow = null;
 let openIdWebVpnCallbackPromise = null;
 
-function isCc98Url(url) {
+function isDirectForumHost(hostname) {
   return (
-    /\.cc98\.org$/i.test(url.hostname) ||
-    url.hostname === "cc98.org" ||
-    /(?:^|\.)webvpn\.zju\.edu\.cn$/i.test(url.hostname)
+    (hostname === "cc98.org" || hostname.endsWith(".cc98.org")) && hostname !== "openid.cc98.org"
   );
 }
 
-function handleDownloadFile(message, sendResponse) {
+function isForumDocumentUrl(value) {
+  let url;
+  try {
+    url = value instanceof URL ? value : new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password) return false;
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+    return url.protocol === "http:" || url.protocol === "https:";
+  }
+  if (url.protocol !== "https:" || url.port) return false;
+  if (isDirectForumHost(url.hostname)) return true;
+  return url.hostname === "www-cc98-org-s.webvpn.zju.edu.cn";
+}
+
+function isExtensionPageSender(sender) {
+  try {
+    if (sender?.id !== chrome.runtime.id) return false;
+    const url = new URL(sender.url);
+    const own = new URL(chrome.runtime.getURL("/"));
+    return url.protocol === own.protocol && url.hostname === own.hostname;
+  } catch {
+    return false;
+  }
+}
+
+function isForumContentSender(sender) {
+  return (
+    sender?.id === chrome.runtime.id &&
+    Number.isInteger(sender?.tab?.id) &&
+    sender.tab.id >= 0 &&
+    Number.isInteger(sender?.frameId) &&
+    sender.frameId >= 0 &&
+    isForumDocumentUrl(sender.url)
+  );
+}
+
+function isPrivilegedUiSender(sender) {
+  return isExtensionPageSender(sender) || isForumContentSender(sender);
+}
+
+function isAllowedDownloadUrl(target, senderUrl) {
+  if (target.username || target.password) return false;
+  if (target.origin === senderUrl.origin && isForumDocumentUrl(target)) return true;
+  if (target.protocol !== "https:" || target.port) return false;
+  return isDirectForumHost(target.hostname) && isForumDocumentUrl(senderUrl);
+}
+
+const PRIVILEGED_UI_MESSAGES = new Set([
+  "CC98_REBORN_DOWNLOAD_FILE",
+  "CC98_REBORN_CLEAR_CC98_SITE_DATA",
+  "CC98_REBORN_OPENID_GET_STATE",
+  "CC98_REBORN_OPENID_REFRESH_PROFILE",
+  "CC98_REBORN_FIND_CURRENT_WEB_ACCOUNT",
+  "CC98_REBORN_EXIT_CURRENT_WEB_ACCOUNT",
+  "CC98_REBORN_OPENID_LOGIN",
+  "CC98_REBORN_OPENID_LOGOUT",
+  "CC98_REBORN_GET_UPDATE_STATUS",
+  "CC98_REBORN_CHECK_UPDATE",
+  "CC98_REBORN_CONSUME_STARTUP_UPDATE_NOTICE",
+  "CC98_REBORN_OPEN_RELEASES"
+]);
+
+function handleDownloadFile(message, sender, sendResponse) {
+  if (!isForumContentSender(sender)) {
+    sendResponse({ ok: false, error: "untrusted-sender" });
+    return false;
+  }
   let url;
   try {
     url = new URL(message.url);
@@ -83,8 +149,15 @@ function handleDownloadFile(message, sendResponse) {
     sendResponse({ ok: false, error: "invalid-url" });
     return false;
   }
+  let senderUrl;
+  try {
+    senderUrl = new URL(sender.url);
+  } catch {
+    sendResponse({ ok: false, error: "untrusted-sender" });
+    return false;
+  }
 
-  if (!isCc98Url(url)) {
+  if (!isAllowedDownloadUrl(url, senderUrl)) {
     sendResponse({ ok: false, error: "unsupported-host" });
     return false;
   }
@@ -1704,16 +1777,48 @@ async function getStoredUpdateStatus() {
 }
 
 function getVersionFromReleaseObject(release) {
-  return String(release?.tag_name || release?.name || "")
+  const version = String(release?.tag_name || release?.name || "")
     .trim()
     .replace(/^v/i, "");
+  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version) ? version : "";
 }
 
 function normalizeReleaseUrl(url) {
-  return typeof url === "string" &&
-    /^https:\/\/github\.com\/Coran-tech\/cc98-reborn\/releases/i.test(url)
-    ? url
-    : RELEASES_PAGE_URL;
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname !== "github.com" ||
+      parsed.username ||
+      parsed.password ||
+      parsed.port ||
+      !/^\/Coran-tech\/cc98-reborn\/releases(?:\/|$)/.test(parsed.pathname)
+    ) {
+      return RELEASES_PAGE_URL;
+    }
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return RELEASES_PAGE_URL;
+  }
+}
+
+function versionFromReleaseUrl(url) {
+  try {
+    const match = new URL(url).pathname.match(
+      /\/releases\/tag\/v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\/?$/
+    );
+    return match ? match[1] : "";
+  } catch {
+    return "";
+  }
+}
+
+function isMirrorReleaseRequest(url) {
+  try {
+    return new URL(url).hostname === "gh-proxy.com";
+  } catch {
+    return false;
+  }
 }
 
 async function fetchJsonRelease(url, options = {}) {
@@ -1730,12 +1835,16 @@ async function fetchJsonRelease(url, options = {}) {
   const payload = await response.json();
   const release = Array.isArray(payload) ? payload[0] : payload;
   const latestVersion = getVersionFromReleaseObject(release);
+  const releaseUrl = normalizeReleaseUrl(release?.html_url);
   if (!latestVersion) {
     throw new Error(`${options.label || "json"} empty-release`);
   }
+  if (isMirrorReleaseRequest(url) && versionFromReleaseUrl(releaseUrl) !== latestVersion) {
+    throw new Error(`${options.label || "json"} mirror-version-mismatch`);
+  }
   return {
     latestVersion,
-    releaseUrl: normalizeReleaseUrl(release?.html_url),
+    releaseUrl,
     releaseName: release?.name || release?.tag_name || "",
     source: options.label || "json"
   };
@@ -1754,7 +1863,9 @@ async function fetchHtmlLatestRelease(url, options = {}) {
     throw new Error(`${options.label || "html"} HTTP ${response.status}`);
   }
   const resolvedUrl = response.url || "";
-  const resolvedMatch = resolvedUrl.match(/\/releases\/tag\/v?([^/?#]+)/i);
+  const resolvedMatch = resolvedUrl.match(
+    /\/releases\/tag\/v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)(?:[/?#]|$)/i
+  );
   if (resolvedMatch?.[1]) {
     return {
       latestVersion: resolvedMatch[1],
@@ -1764,7 +1875,9 @@ async function fetchHtmlLatestRelease(url, options = {}) {
     };
   }
   const html = await response.text();
-  const match = html.match(/\/Coran-tech\/cc98-reborn\/releases\/tag\/v?([^"'<>?\s]+)/i);
+  const match = html.match(
+    /\/Coran-tech\/cc98-reborn\/releases\/tag\/v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)(?:["'<>?\s]|$)/i
+  );
   if (!match?.[1]) {
     throw new Error(`${options.label || "html"} empty-release`);
   }
@@ -2059,8 +2172,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (PRIVILEGED_UI_MESSAGES.has(message?.type) && !isPrivilegedUiSender(sender)) {
+    sendResponse({ ok: false, error: "untrusted-sender" });
+    return false;
+  }
   if (message?.type === "CC98_REBORN_DOWNLOAD_FILE") {
-    return handleDownloadFile(message, sendResponse);
+    return handleDownloadFile(message, sender, sendResponse);
   }
 
   if (message?.type === "CC98_REBORN_CLEAR_CC98_SITE_DATA") {
@@ -2140,12 +2257,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "CC98_REBORN_OPEN_RELEASES") {
-    const url =
-      typeof message.url === "string" &&
-      /^https:\/\/github\.com\/Coran-tech\/cc98-reborn\/releases/i.test(message.url)
-        ? message.url
-        : RELEASES_PAGE_URL;
-    chrome.tabs.create({ url });
+    chrome.tabs.create({ url: normalizeReleaseUrl(message.url) });
     sendResponse({ ok: true });
     return false;
   }

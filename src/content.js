@@ -2588,7 +2588,10 @@ function bindPostDownloadButtons(app) {
     "click",
     (event) => {
       const link = event.target?.closest?.("a.cc98-rebuild-download-button, a.download-file");
-      if (!(link instanceof HTMLAnchorElement)) {
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        !globalThis.CC98RebornExtensionFrame?.isTrustedClick(event)
+      ) {
         return;
       }
       const href = link.href || makeAbsoluteCc98Url(link.getAttribute("href") || "");

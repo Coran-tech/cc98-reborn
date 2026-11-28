@@ -113,7 +113,10 @@ export default function App() {
       );
       if (height === lastHeight) return;
       lastHeight = height;
-      window.parent.postMessage({ type: "cc98-reborn:settings-size", height }, "*");
+      const parentOrigin = location.ancestorOrigins?.[0];
+      if (parentOrigin) {
+        window.parent.postMessage({ type: "cc98-reborn:settings-size", height }, parentOrigin);
+      }
     };
     const queue = () => {
       if (frame) return;
@@ -232,7 +235,10 @@ export default function App() {
 
   const openBlacklist = () => {
     if (EMBEDDED) {
-      window.parent.postMessage({ type: "cc98-reborn:settings-open-blacklist" }, "*");
+      const parentOrigin = location.ancestorOrigins?.[0];
+      if (parentOrigin) {
+        window.parent.postMessage({ type: "cc98-reborn:settings-open-blacklist" }, parentOrigin);
+      }
       return;
     }
     void openBlacklistPage();

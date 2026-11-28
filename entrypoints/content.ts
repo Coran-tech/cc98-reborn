@@ -49,6 +49,7 @@ import "../src/semantic-filter-core.js";
 import "../src/semantic-filter.js";
 import "../src/new-topics-virtual.js";
 import "../src/home-live.js";
+import "../src/extension-frame.js";
 import "../src/content.js";
 import "../experiments/question-mark/content.js";
 
