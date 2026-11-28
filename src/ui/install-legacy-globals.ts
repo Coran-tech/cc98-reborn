@@ -7,7 +7,6 @@ import * as ImageFavoritesCore from "../image-favorites-core.js";
 import * as ImageFavoritesStore from "../image-favorites-store.js";
 import * as MarkupConverter from "../markup-converter.js";
 import * as PrivateMessagePinsCore from "../private-message-pins-core.js";
-import * as SemanticBackground from "../semantic-background.js";
 import * as SemanticClient from "../semantic-client.js";
 import * as SemanticFilterCore from "../semantic-filter-core.js";
 import * as SettingsBackupCore from "../settings-backup-core.js";
@@ -36,7 +35,6 @@ const APIs: Record<string, unknown> = {
   CC98RebornImageFavoritesStore: apiOf(ImageFavoritesStore),
   CC98RebornMarkupConverter: apiOf(MarkupConverter),
   CC98RebornPrivateMessagePinsCore: apiOf(PrivateMessagePinsCore),
-  CC98RebornSemanticBackground: apiOf(SemanticBackground),
   CC98RebornSemanticClient: apiOf(SemanticClient),
   CC98RebornSemanticFilterCore: apiOf(SemanticFilterCore),
   CC98RebornSettingsBackupCore: apiOf(SettingsBackupCore),
@@ -46,5 +44,11 @@ const APIs: Record<string, unknown> = {
 };
 
 for (const [name, value] of Object.entries(APIs)) {
-  if (value) (globalThis as unknown as Record<string, unknown>)[name] = value;
+  // Vite's dev server loads these UMD files as plain ESM: the wrapper sets the
+  // global itself and the import namespace is empty. Do not overwrite the real
+  // API with that empty namespace.
+  const usable =
+    typeof value === "function" ||
+    (typeof value === "object" && value !== null && Object.keys(value).length > 0);
+  if (usable) (globalThis as unknown as Record<string, unknown>)[name] = value;
 }

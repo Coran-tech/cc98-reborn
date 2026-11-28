@@ -26,6 +26,9 @@ export default defineConfig({
   entrypointsDir: "entrypoints",
   outDir: "dist",
   modules: ["@wxt-dev/module-react"],
+  // scripts/dev/local-browser.mjs opens Playwright's Chromium itself; keep WXT
+  // from trying to launch a second browser when web-ext happens to be installed.
+  webExt: { disabled: true },
   manifest: {
     ...manifest,
     action,

@@ -44,6 +44,10 @@
 旧模块之间只通过 `globalThis.CC98Reborn*` 通信；不要依赖另一个模块的顶层
 `const`/`function`，打包后它们不再共享作用域。
 
+`semantic-background.js` 是例外：只有 `entrypoints/background.ts` 会挂载
+`CC98RebornSemanticBackground`。它在 service worker 中自动启动消息泵，popup 不应
+导入并创建第二份实例。
+
 ## 图标规则
 
 1. 所有 UI 图标来自 `src/ui/icons.ts` 的 `ICONS` 表，内容为 Lucide 图标节点。

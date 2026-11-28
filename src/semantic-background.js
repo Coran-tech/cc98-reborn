@@ -452,7 +452,14 @@
     });
     return Object.freeze({ handle });
   }
-  const instance = root.chrome?.runtime ? createBackground() : null;
+  // Popup pages also expose chrome.runtime; only a service worker should start
+  // the message pump automatically when this module is loaded.
+  const inServiceWorker =
+    root.chrome?.runtime &&
+    typeof root.document === "undefined" &&
+    (typeof root.importScripts === "function" ||
+      typeof root.ServiceWorkerGlobalScope !== "undefined");
+  const instance = inServiceWorker ? createBackground() : null;
   return Object.freeze({
     createBackground,
     handle: (message, sender) =>

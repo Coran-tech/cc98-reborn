@@ -1,6 +1,6 @@
 # 参与开发
 
-扩展使用 TypeScript、React 19 和 WXT 构建。开发检查使用 Node.js 22.13 或更新的 22.x 版本；浏览器加载扩展前需要先执行 `pnpm build`，产物在 `dist/chrome-mv3`。
+扩展使用 TypeScript、React 19 和 WXT 构建。开发检查使用 Node.js 22.13 或更新的 22.x 版本。日常开发用 `pnpm dev` 自动构建并打开开发浏览器；手动加载生产产物前先执行 `pnpm build`，产物在 `dist/chrome-mv3`。
 
 ## 先运行本地检查
 
@@ -14,8 +14,12 @@ pnpm run check
 ```sh
 pnpm build        # 输出 dist/chrome-mv3
 pnpm run verify   # build + 构建产物 manifest 校验 + tsc
-pnpm dev          # WXT 开发模式
+pnpm dev          # 监听构建并打开 Playwright Chromium 开发窗口
+pnpm dev:watch    # 只监听构建，手动加载 dist/chrome-mv3-dev
+pnpm preview      # 生产构建并加载 dist/chrome-mv3
 ```
+
+完整的本地加载流程、开发配置目录和常见问题见 [本地开发与浏览器测试](docs/development/local-testing.md)。首次使用 `pnpm dev` 前安装 Playwright Chromium：`pnpm exec playwright install chromium`。
 
 检查使用锁定的开发依赖。不要把 `node_modules/` 放进插件包，也不要为了通过检查顺手重排未修改的旧源码。
 

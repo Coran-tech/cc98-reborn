@@ -18,7 +18,10 @@
     "check:types": "wxt prepare && tsc --noEmit",
     "check:build": "node scripts/quality/check-build.mjs",
     "build": "wxt build",
-    "dev": "wxt",
+    "dev": "node scripts/dev/local-browser.mjs",
+    "dev:watch": "wxt",
+    "dev:check": "node scripts/dev/local-browser.mjs --check",
+    "preview": "node scripts/dev/local-browser.mjs --production",
     "zip": "wxt zip",
     "verify": "pnpm build && pnpm run check:build && pnpm run check:types",
     "check": "pnpm run format:check && pnpm run lint && pnpm run check:syntax && pnpm run check:manifest && pnpm run check:types && pnpm test"

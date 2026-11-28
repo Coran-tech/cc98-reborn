@@ -298,9 +298,13 @@
 
 ```sh
 pnpm install
+pnpm exec playwright install chromium
+pnpm dev          # 监听构建并打开加载了扩展的 Chromium 窗口
 pnpm run check
 pnpm build
 ```
+
+`pnpm dev` 会打开独立的开发浏览器并访问 CC98，修改源码后自动重新构建、重载扩展；登录状态保存在系统缓存目录，可用 `CC98_DEV_PROFILE` 指定。完整说明见 [本地开发与浏览器测试](./docs/development/local-testing.md)。
 
 统一入口包含格式检查、ESLint、语法检查、Manifest 引用检查、`tsc` 类型检查和无账号单元测试。格式规范渐进接入，不批量重排历史运行时代码。目录约定、格式门禁和浏览器测试环境见 [贡献指南](./CONTRIBUTING.md)；各功能的发布前检查见 [发布检查表](./docs/development/releasing.md)。
 
