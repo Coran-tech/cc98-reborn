@@ -588,11 +588,11 @@ function normalizeSettings(settings = {}) {
     aiSearchSuggestEnabled: false,
     advancedFuzzySearch: false,
     fontScale: clampNumber(settings.fontScale, 90, 120, DEFAULT_SETTINGS.fontScale),
-    emojiScale: clampNumber(settings.emojiScale, 70, 200, DEFAULT_SETTINGS.emojiScale),
+    emojiScale: clampNumber(settings.emojiScale, 70, 300, DEFAULT_SETTINGS.emojiScale),
     prewarmPostImages: Boolean(settings.prewarmPostImages),
     imageLoadDuration: clampNumber(
       settings.imageLoadDuration,
-      800,
+      500,
       8000,
       DEFAULT_SETTINGS.imageLoadDuration
     ),
@@ -1275,6 +1275,37 @@ function createElement(tagName, className, text) {
     element.textContent = text;
   }
   return element;
+}
+
+function createRebornIcon(name, size) {
+  try {
+    return globalThis.CC98RebornIcons?.create?.(name, { size }) || null;
+  } catch {
+    return null;
+  }
+}
+
+function applyRebornIcon(control, name, label, size = 18) {
+  try {
+    if (!globalThis.CC98RebornIcons?.set) return false;
+    globalThis.CC98RebornIcons.set(control, name, { size, label });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function createCaretIcon() {
+  const caret = createElement("span", "cc98-rebuild-chooser-caret");
+  applyRebornIcon(caret, "chevron-down", null, 14);
+  return caret;
+}
+
+function setPlayPauseIcon(button, playing) {
+  if (applyRebornIcon(button, playing ? "pause" : "play", playing ? "暂停音频" : "播放音频")) {
+    return;
+  }
+  button.textContent = playing ? "\u275a\u275a" : "\u25b6";
 }
 
 function getLinkNewTabHref(link) {
@@ -2322,7 +2353,7 @@ function openImageViewer(image) {
   const viewer = createElement("div", "cc98-image-viewer");
   viewer.id = "cc98-comfort-image-viewer";
   viewer.innerHTML = `
-    <button class="cc98-image-viewer-close" type="button" aria-label="Close">×</button>
+    <button class="cc98-image-viewer-close" type="button" aria-label="关闭"></button>
     <div class="cc98-image-viewer-stage">
       <img alt="">
     </div>
@@ -2332,7 +2363,7 @@ function openImageViewer(image) {
   viewerImage.alt = image.alt || "";
   const closeButton = viewer.querySelector(".cc98-image-viewer-close");
   if (closeButton) {
-    closeButton.textContent = "x";
+    applyRebornIcon(closeButton, "x", "关闭", 20);
   }
   const stage = viewer.querySelector(".cc98-image-viewer-stage");
   const counter = createElement("div", "cc98-image-viewer-counter");
@@ -2358,10 +2389,7 @@ function openImageViewer(image) {
       }
     }
   );
-  copyButton.title = "复制图片";
-  copyButton.setAttribute("aria-label", "复制图片");
-  copyButton.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg>';
+  applyRebornIcon(copyButton, "copy", "复制图片");
   const rotateButtons = [-1, 1].map((direction) => {
     const side = direction < 0 ? "left" : "right";
     const label = direction < 0 ? "向左旋转 90°" : "向右旋转 90°";
@@ -2374,27 +2402,26 @@ function openImageViewer(image) {
         rotateImageViewer(direction * 90);
       }
     );
-    button.setAttribute("aria-label", label);
+    applyRebornIcon(button, direction < 0 ? "rotate-ccw" : "rotate-cw", label);
     button.title = `${label}（Shift + ${direction < 0 ? "←" : "→"}）`;
-    button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path ${direction > 0 ? 'transform="translate(24 0) scale(-1 1)"' : ""} d="M4 9a8 8 0 1 1 1 9M4 4v5h5"/></svg>`;
     return button;
   });
   toolbar.append(counter, ...rotateButtons, copyButton);
   const favoriteButton = globalThis.CC98RebornImageFavoriteControls?.viewerButton();
   if (favoriteButton) toolbar.append(favoriteButton);
   toolbar.append(saveButton);
-  const prevButton = createButton("cc98-image-viewer-nav cc98-image-viewer-prev", "<", (event) => {
+  const prevButton = createButton("cc98-image-viewer-nav cc98-image-viewer-prev", "", (event) => {
     event.preventDefault();
     event.stopPropagation();
     switchImageViewer(-1);
   });
-  prevButton.setAttribute("aria-label", "Previous image");
-  const nextButton = createButton("cc98-image-viewer-nav cc98-image-viewer-next", ">", (event) => {
+  applyRebornIcon(prevButton, "chevron-left", "上一张", 24);
+  const nextButton = createButton("cc98-image-viewer-nav cc98-image-viewer-next", "", (event) => {
     event.preventDefault();
     event.stopPropagation();
     switchImageViewer(1);
   });
-  nextButton.setAttribute("aria-label", "Next image");
+  applyRebornIcon(nextButton, "chevron-right", "下一张", 24);
   if (stage) {
     viewer.insertBefore(toolbar, stage);
     viewer.insertBefore(prevButton, stage);
@@ -2561,7 +2588,10 @@ function bindPostDownloadButtons(app) {
     "click",
     (event) => {
       const link = event.target?.closest?.("a.cc98-rebuild-download-button, a.download-file");
-      if (!(link instanceof HTMLAnchorElement)) {
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        !globalThis.CC98RebornExtensionFrame?.isTrustedClick(event)
+      ) {
         return;
       }
       const href = link.href || makeAbsoluteCc98Url(link.getAttribute("href") || "");
@@ -2935,33 +2965,20 @@ function renderNativeFollowControl(action) {
 
 function setPostFooterActionIcon(control, text) {
   const label = cleanupPostText(text);
-  const paths = {
-    评分: "M4 7h6M7 4v6M15 17h6M18 6 6 18",
-    私信: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm-1 2 9 6 9-6",
-    引用: "M10 7H4v6h6V7Zm0 6c0 3-2 5-5 5M20 7h-6v6h6V7Zm0 6c0 3-2 5-5 5",
-    追踪: "M7 7v7a3 3 0 0 0 3 3h5M17 7v8M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm0 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
-    编辑: "m14 5 5 5M4 20l5-1L20 8a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15l-1 5Z",
-    查看对话:
-      "M15 3H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h1v4l4-4h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2ZM10 18h4l4 3v-4h1a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2"
+  const names = {
+    评分: "gauge",
+    私信: "mail",
+    引用: "quote",
+    追踪: "eye",
+    编辑: "pen-line",
+    查看对话: "messages-square"
   };
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "18");
-  svg.setAttribute("height", "18");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[label] || "M5 11v2M12 11v2M19 11v2");
-  svg.append(path);
+  const name = names[label] || "plus";
   control.classList.add("cc98-rebuild-icon-action");
+  if (applyRebornIcon(control, name, label, 18)) return;
   control.setAttribute("aria-label", label);
   control.title = label;
-  control.replaceChildren(svg);
+  control.textContent = label;
 }
 
 function renderPostFooterAction(action) {
@@ -3317,13 +3334,13 @@ function showRebuiltTransientToast(anchor, text) {
   toast.setAttribute("role", "status");
   toast.setAttribute("aria-live", "polite");
   const label = createElement("span", "cc98-rebuild-toast-text", text);
-  const close = createButton("cc98-rebuild-toast-close", "\u00d7", (event) => {
+  const close = createButton("cc98-rebuild-toast-close", "", (event) => {
     event.preventDefault();
     event.stopPropagation();
     dismissRebuiltTransientToast(toast);
   });
   close.type = "button";
-  close.setAttribute("aria-label", "\u5173\u95ed\u63d0\u793a");
+  applyRebornIcon(close, "x", "关闭提示");
   toast.append(label, close);
   document.body.append(toast);
   const anchorRect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : null;
@@ -6264,7 +6281,7 @@ function sortNodesByDocumentPosition(nodes) {
 }
 
 async function scrollOriginalPageForLazyMedia(duration = 2100, shouldStop = () => false) {
-  const durationMs = clampNumber(duration, 800, 8000, DEFAULT_SETTINGS.imageLoadDuration);
+  const durationMs = clampNumber(duration, 500, 8000, DEFAULT_SETTINGS.imageLoadDuration);
   const steps = Math.max(6, Math.min(40, Math.round(durationMs / 120)));
   const delay = Math.max(40, Math.round(durationMs / steps));
   beginNativeLazyScrollOverlay();
@@ -6956,7 +6973,9 @@ function eagerUserCenterImages(root = document) {
     return [];
   }
   const images = [...root.querySelectorAll("img")].filter(
-    (image) => image instanceof HTMLImageElement
+    // The cropper decodes the chosen file itself; an empty src here is its idle state.
+    (image) =>
+      image instanceof HTMLImageElement && !image.closest(".user-center-config-avatar-preview")
   );
   images.forEach((image) => {
     const source =
@@ -7688,7 +7707,7 @@ function startHomeAvatarPrewarm() {
 function getOriginalPagePrewarmDuration() {
   const configured = clampNumber(
     lastSettings?.imageLoadDuration,
-    800,
+    500,
     8000,
     DEFAULT_SETTINGS.imageLoadDuration
   );
@@ -9198,7 +9217,7 @@ async function toggleSourceAPlayer(sourcePlayer) {
 
 function setAudioPlayButtonState(playButton, isPlaying) {
   playButton.classList.toggle("is-playing", Boolean(isPlaying));
-  playButton.textContent = isPlaying ? "\u275a\u275a" : "\u25b6";
+  setPlayPauseIcon(playButton, isPlaying);
   playButton.setAttribute(
     "aria-label",
     isPlaying ? "\u6682\u505c\u97f3\u9891" : "\u64ad\u653e\u97f3\u9891"
@@ -9261,7 +9280,7 @@ function getAPlayerBarPercent(sourcePlayer, selector) {
 function createAudioPlayerFromUrl(url, title = "", sourcePlayer = null) {
   const src = makeAbsoluteCc98Url(url);
   const player = createElement("div", "cc98-rebuild-audio-player");
-  const playButton = createButton("cc98-rebuild-audio-play", "\u25b6", async (event) => {
+  const playButton = createButton("cc98-rebuild-audio-play", "", async (event) => {
     event.preventDefault();
     event.stopPropagation();
     const audio = player.querySelector("audio");
@@ -9282,7 +9301,6 @@ function createAudioPlayerFromUrl(url, title = "", sourcePlayer = null) {
       const playing =
         sourceState === null ? playButton.classList.toggle("is-playing") : sourceState;
       playButton.classList.toggle("is-playing", playing);
-      playButton.textContent = playing ? "\u275a\u275a" : "\u25b6";
       setAudioPlayButtonState(playButton, playing);
       syncProgress();
       if (playing) {
@@ -9400,17 +9418,17 @@ function createAudioPlayerFromUrl(url, title = "", sourcePlayer = null) {
     seekToRatio(clampNumber(next, 0, 100, current) / 100);
   });
   audio.addEventListener("play", () => {
-    playButton.textContent = "\u275a\u275a";
+    setPlayPauseIcon(playButton, true);
     playButton.classList.add("is-playing");
     playButton.setAttribute("aria-label", "暂停音频");
   });
   audio.addEventListener("pause", () => {
-    playButton.textContent = "\u25b6";
+    setPlayPauseIcon(playButton, false);
     playButton.classList.remove("is-playing");
     playButton.setAttribute("aria-label", "播放音频");
   });
   audio.addEventListener("ended", () => {
-    playButton.textContent = "\u25b6";
+    setPlayPauseIcon(playButton, false);
     playButton.classList.remove("is-playing");
     playButton.setAttribute("aria-label", "播放音频");
   });
@@ -12885,7 +12903,10 @@ function syncTopicLockCard(app, scope) {
     return;
   }
   if (!card) {
-    card = createElement("section", "cc98-rebuild-topic-locked-card", "🔒 本帖已被锁定");
+    card = createElement("section", "cc98-rebuild-topic-locked-card");
+    const lockIcon = createRebornIcon("lock", 16);
+    if (lockIcon) card.append(lockIcon);
+    card.append(document.createTextNode("本帖已被锁定"));
     feed.before(card);
   }
   const detail = card.querySelector(".cc98-rebuild-topic-lock-reason");
@@ -15881,36 +15902,41 @@ function createCardMetaElement(text) {
   return meta;
 }
 
+function syncReadLaterCardButton(button, saved) {
+  if (button.getAttribute("aria-pressed") !== String(saved)) {
+    const icon = createRebornIcon(saved ? "clock-check" : "clock", 16);
+    button.replaceChildren(icon || (saved ? "[*]" : "[+]"));
+    button.setAttribute("aria-pressed", String(saved));
+    button.classList.toggle("is-saved", saved);
+  }
+  const title = saved ? "移出稍后再看" : "加入稍后再看";
+  button.title = title;
+  button.setAttribute("aria-label", `${title}: ${button.dataset.readLaterTitle || "帖子"}`);
+}
+
 function createReadLaterCardButton(item) {
   const readLaterItem = getReadLaterItemFromTopicItem(item);
   if (!readLaterItem) {
     return null;
   }
   const saved = isReadLaterSaved(readLaterItem.href);
-  const button = createButton(
-    `cc98-rebuild-read-later-button${saved ? " is-saved" : ""}`,
-    "\ud83d\udd57",
-    (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const currentItem = getReadLaterItemFromTopicItem(button.cc98TopicItem) || readLaterItem;
-      if (isReadLaterSaved(currentItem.href)) {
-        removeReadLaterItem(currentItem.key);
-        showRebuiltTransientToast(button, "\u5df2\u79fb\u51fa\u7a0d\u540e\u518d\u770b");
-      } else {
-        upsertReadLaterItem(currentItem);
-        showRebuiltTransientToast(button, "\u5df2\u52a0\u5165\u7a0d\u540e\u518d\u770b");
-      }
+  const button = createButton("cc98-rebuild-read-later-button", "", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const currentItem = getReadLaterItemFromTopicItem(button.cc98TopicItem) || readLaterItem;
+    if (isReadLaterSaved(currentItem.href)) {
+      removeReadLaterItem(currentItem.key);
+      showRebuiltTransientToast(button, "\u5df2\u79fb\u51fa\u7a0d\u540e\u518d\u770b");
+    } else {
+      upsertReadLaterItem(currentItem);
+      showRebuiltTransientToast(button, "\u5df2\u52a0\u5165\u7a0d\u540e\u518d\u770b");
     }
-  );
+  });
   button.cc98TopicItem = item;
   button.type = "button";
   button.dataset.readLaterKey = readLaterItem.key;
   button.dataset.readLaterTitle = readLaterItem.title;
-  button.title = saved
-    ? "\u79fb\u51fa\u7a0d\u540e\u518d\u770b"
-    : "\u52a0\u5165\u7a0d\u540e\u518d\u770b";
-  button.setAttribute("aria-label", `${button.title}: ${readLaterItem.title}`);
+  syncReadLaterCardButton(button, saved);
   return button;
 }
 
@@ -16535,7 +16561,11 @@ function renderPostCard(item) {
   }
   byline.append(userLine);
   if (item.isHot) {
-    byline.append(createElement("div", "cc98-rebuild-muted cc98-rebuild-hot-label", "🔥热评"));
+    const hotLabel = createElement("div", "cc98-rebuild-muted cc98-rebuild-hot-label");
+    const flameIcon = createRebornIcon("flame", 15);
+    if (flameIcon) hotLabel.append(flameIcon);
+    hotLabel.append(document.createTextNode("热评"));
+    byline.append(hotLabel);
   } else {
     byline.append(
       createElement(
@@ -16905,8 +16935,12 @@ function renderBoardTopicCard(item) {
   );
   const main = createElement("div", "cc98-rebuild-board-topic-main");
   const titleRow = createElement("div", "cc98-rebuild-board-topic-title-row");
-  const title = item.isLocked && !/^🔒\s*/u.test(item.title) ? `🔒 ${item.title}` : item.title;
-  titleRow.append(createLink("cc98-rebuild-card-title", title, item.href));
+  const titleLink = createLink("cc98-rebuild-card-title", item.title, item.href);
+  if (item.isLocked && !/^🔒\s*/u.test(item.title)) {
+    const titleLockIcon = createRebornIcon("lock", 14);
+    if (titleLockIcon) titleLink.prepend(titleLockIcon, document.createTextNode(" "));
+  }
+  titleRow.append(titleLink);
   if (item.pageLinks?.length) {
     const pages = createElement("div", "cc98-rebuild-board-topic-pages");
     item.pageLinks
@@ -17555,41 +17589,6 @@ function getEditorPageData() {
 }
 
 function labelEditorToolbarButtons(editor) {
-  const labels = new Map([
-    ["加粗", "B"],
-    ["斜体", "I"],
-    ["下划线", "U"],
-    ["删除线", "S"],
-    ["左对齐", "左"],
-    ["居中", "中"],
-    ["右对齐", "右"],
-    ["回复后可见", "隐"],
-    ["插入表情", "☺"],
-    ["插入url", "链"],
-    ["插入图片", "图"],
-    ["插入视频", "影"],
-    ["插入Bilibili视频", "Bili"],
-    ["插入音频", "音"],
-    ["上传文件", "文"],
-    ["撤销", "↶"],
-    ["重做", "↷"],
-    ["切换预览", "预"]
-  ]);
-  editor.querySelectorAll(".ubb-button").forEach((control) => {
-    const title =
-      control.getAttribute("title") ||
-      control.querySelector?.("[title]")?.getAttribute("title") ||
-      "";
-    const label = labels.get(title);
-    if (label && !control.textContent.trim()) {
-      control.dataset.cc98ToolbarLabel = label;
-    }
-  });
-  editor.querySelector(".ubb-button-fontSize")?.setAttribute("data-cc98-toolbar-label", "T↕");
-  editor.querySelector(".ubb-button-color")?.setAttribute("data-cc98-toolbar-label", "色");
-}
-
-function labelEditorToolbarButtonsWithUnicode(editor) {
   const labelRules = [
     [/加粗|bold/i, "B"],
     [/斜体|italic/i, "I"],
@@ -17599,12 +17598,12 @@ function labelEditorToolbarButtonsWithUnicode(editor) {
     [/居中|align.*center/i, "中"],
     [/右对齐|align.*right/i, "右"],
     [/回复后可见|隐藏|hide/i, "隐"],
-    [/表情|emoji/i, "☺"],
-    [/url|链接|link/i, "🔗"],
+    [/表情|emoji/i, "表"],
+    [/url|链接|link/i, "链"],
     [/图片|image|picture/i, "图"],
     [/bilibili|哔哩/i, "Bili"],
-    [/视频|video/i, "▶"],
-    [/音频|audio/i, "♪"],
+    [/视频|video/i, "影"],
+    [/音频|audio/i, "音"],
     [/文件|file|upload/i, "文"],
     [/撤销|undo/i, "↶"],
     [/重做|redo/i, "↷"],
@@ -17615,6 +17614,7 @@ function labelEditorToolbarButtonsWithUnicode(editor) {
       control.getAttribute("title"),
       control.getAttribute("aria-label"),
       control.querySelector?.("[title]")?.getAttribute("title"),
+      control.querySelector?.(".ubb-button-icon, .fa")?.className,
       control.className
     ]
       .filter(Boolean)
@@ -17636,6 +17636,89 @@ function labelEditorToolbarButtonsWithUnicode(editor) {
     .forEach((button) => {
       button.dataset.cc98EditorLabel = "×";
     });
+}
+
+// Keep the forum's controls in place: React and the upload label depend on their identity.
+const COMPOSE_TOOL_ICONS = new Map([
+  ["B", ["format", "bold"]],
+  ["I", ["format", "italic"]],
+  ["U", ["format", "underline"]],
+  ["S", ["format", "strikethrough"]],
+  ["左", ["align", "align-left"]],
+  ["中", ["align", "align-center"]],
+  ["右", ["align", "align-right"]],
+  ["隐", ["visibility", "eye-off"]],
+  ["表", ["insert", "smile"]],
+  ["链", ["insert", "link"]],
+  ["图", ["insert", "image"]],
+  ["影", ["insert", "video"]],
+  ["Bili", ["insert", "tv-play"]],
+  ["音", ["insert", "music"]],
+  ["文", ["insert", "file-up"]],
+  ["↶", ["history", "undo-2"]],
+  ["↷", ["history", "redo-2"]],
+  ["预", ["preview", "eye"]]
+]);
+
+function decorateComposeTool(control, iconName) {
+  const oldIcon = control.querySelector(":scope > svg.cc98-compose-icon");
+  if (oldIcon && control.dataset.icon === iconName) return;
+  const icon = createRebornIcon(iconName, 16);
+  if (!icon) return;
+  icon.classList.add("cc98-compose-icon");
+  oldIcon?.remove();
+  control.prepend(icon);
+  control.dataset.icon = iconName;
+  control.dataset.cc98AsciiGlyph = globalThis.CC98RebornIcons.ascii[iconName];
+  // The legacy ASCII painter may already have visited this native control.
+  delete control.dataset.cc98AsciiToolbarLabel;
+}
+
+function stabilizeComposeToolbar(editor) {
+  const toolbar = editor.__cc98DualUbbState?.ubbEditor?.querySelector(
+    ":scope > .ubb-buttons, :scope > .ubb-toolbar"
+  );
+  if (!toolbar) return;
+  toolbar.classList.add("cc98-compose-toolbar");
+  for (const control of toolbar.children) {
+    const tool = control.matches(".ubb-button")
+      ? COMPOSE_TOOL_ICONS.get(control.dataset.cc98ToolbarLabel)
+      : null;
+    if (!tool) continue;
+    const [group, iconName] = tool;
+    if (control.dataset.cc98ComposeGroup !== group) control.dataset.cc98ComposeGroup = group;
+    decorateComposeTool(control, iconName);
+  }
+  const insert = toolbar.querySelector(':scope > [data-cc98-compose-group="insert"]');
+  if (insert && toolbar.querySelector(":scope > .ubb-button-color")) {
+    const divider = toolbar.querySelector(":scope > .cc98-compose-band-break");
+    if (insert.previousElementSibling !== divider || !divider) {
+      const nextDivider = divider || createElement("span", "cc98-compose-band-break");
+      nextDivider.setAttribute("aria-hidden", "true");
+      insert.before(nextDivider);
+    }
+  }
+  // Style only contiguous groups. Each command stays at its native tab position.
+  for (const control of toolbar.querySelectorAll(":scope > [data-cc98-compose-group]")) {
+    const group = control.dataset.cc98ComposeGroup;
+    control.classList.toggle(
+      "cc98-tool-start",
+      control.previousElementSibling?.dataset.cc98ComposeGroup !== group
+    );
+    control.classList.toggle(
+      "cc98-tool-end",
+      control.nextElementSibling?.dataset.cc98ComposeGroup !== group
+    );
+  }
+  for (const [selector, icon] of [
+    [".cc98-rebuild-font-family-apply", "type"],
+    [".cc98-rebuild-font-family-reset", "remove-formatting"],
+    [".cc98-rebuild-font-size-apply", "text-size"],
+    [".cc98-rebuild-color-apply", "baseline"]
+  ]) {
+    const control = toolbar.querySelector(selector);
+    if (control) decorateComposeTool(control, icon);
+  }
 }
 
 function stabilizeMarkdownEditor(editor) {
@@ -21045,7 +21128,7 @@ function stabilizeEditorColorButton(editor) {
         chooser.type = "button";
         chooser.title = "选择颜色";
         chooser.setAttribute("aria-label", chooser.title);
-        chooser.append(createElement("span", "cc98-rebuild-chooser-caret", "▾"));
+        chooser.append(createCaretIcon());
         button.append(chooser);
       }
     }
@@ -21186,10 +21269,7 @@ function stabilizeEditorFontSizeButton(editor) {
       trigger = document.createElement("button");
       trigger.type = "button";
       trigger.className = "cc98-rebuild-font-size-trigger";
-      trigger.append(
-        createElement("span", "cc98-rebuild-split-value", "字号"),
-        createElement("span", "cc98-rebuild-chooser-caret", "▾")
-      );
+      trigger.append(createElement("span", "cc98-rebuild-split-value", "字号"), createCaretIcon());
       trigger.title = "选择字号";
       trigger.setAttribute("aria-label", trigger.title);
       button.append(trigger);
@@ -21566,7 +21646,7 @@ function appendEditorColorSplitButton(editor, toolbar) {
   chooser.type = "button";
   chooser.title = "选择颜色";
   chooser.setAttribute("aria-label", chooser.title);
-  chooser.append(createElement("span", "cc98-rebuild-chooser-caret", "▾"));
+  chooser.append(createCaretIcon());
   group.append(colorButton, chooser);
   toolbar.append(group);
   ensureNativeColorInput(editor, colorButton);
@@ -21597,13 +21677,12 @@ function createLegacy031UbbPreviewPanel() {
     "cc98-rebuild-legacy-ubb-preview-title",
     "旧版 UBB 预览（0.3.1）"
   );
-  const closeButton = createButton("cc98-rebuild-legacy-ubb-preview-close", "×", (event) => {
+  const closeButton = createButton("cc98-rebuild-legacy-ubb-preview-close", "", (event) => {
     event.preventDefault();
     event.stopPropagation();
     panel.dispatchEvent(new CustomEvent("cc98:legacy-preview-close", { bubbles: true }));
   });
-  closeButton.title = "关闭旧版预览";
-  closeButton.setAttribute("aria-label", "关闭旧版预览");
+  applyRebornIcon(closeButton, "x", "关闭旧版预览");
   header.append(title, closeButton);
 
   const body = createElement("div", "cc98-rebuild-legacy-ubb-preview-body");
@@ -22108,10 +22187,9 @@ function openNativeMarkupConversionDialog(editor, state) {
   dialog.setAttribute("aria-label", "UBB Markdown 互转");
   const header = createElement("div", "cc98-rebuild-convert-header");
   header.append(createElement("strong", "", "UBB / Markdown 互转"));
-  const close = createButton("cc98-rebuild-convert-close", "×", () => finish());
+  const close = createButton("cc98-rebuild-convert-close", "", () => finish());
   close.type = "button";
-  close.title = "关闭";
-  close.setAttribute("aria-label", "关闭互转工具");
+  applyRebornIcon(close, "x", "关闭互转工具");
   header.append(close);
 
   const direction = createElement("div", "cc98-rebuild-convert-directions");
@@ -23193,11 +23271,11 @@ function stabilizeNativeEditor(editor) {
   stabilizeNativeVoteEditor(editor);
   ensureNativeEditorDraftControls(editor);
   labelEditorToolbarButtons(editor);
-  labelEditorToolbarButtonsWithUnicode(editor);
   stabilizeMarkdownEditor(editor);
   stabilizeNativeDualUbbEditor(editor);
   stabilizeEditorFontSizeButton(editor);
   stabilizeEditorColorButton(editor);
+  stabilizeComposeToolbar(editor);
   stabilizeEditorTagDropdown(editor);
   stabilizeEditorEmojiImages(editor);
   stabilizeEditorPreviewFormatting(editor);
@@ -23752,6 +23830,7 @@ function stabilizeNativeMessageSurfaces(source) {
   });
   stabilizeNativeMessageEmojis(source);
   globalThis.CC98RebornPrivateMessagePins?.mount(source);
+  globalThis.CC98RebornPrivateMessageTimes?.mount(source, readingAccountContext.ownerId);
 }
 
 // Switch presentation only: keep both React panes mounted, including their
@@ -24764,7 +24843,7 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
   addActionButton("音", "插入音频", () =>
     insertPrivateMessageTaggedUrl(textarea, "audio", "请输入音频地址")
   );
-  const emojiButton = addActionButton("☺", "插入表情", (event) => {
+  const emojiButton = addActionButton("表", "插入表情", (event) => {
     const panel = ensurePrivateMessageEmojiPanel(editor, textarea);
     if (panel instanceof HTMLElement) {
       const willOpen = panel.hidden;
@@ -24915,7 +24994,8 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
   syncToNative();
 }
 
-function clearMessageTitleSync() {
+function clearMessageTitleSync(nextSource = null) {
+  if (messageTitleSource !== nextSource) globalThis.CC98RebornPrivateMessageTimes?.stop();
   messageTitleObserver?.disconnect();
   messageTitleObserver = null;
   if (messageTitleSource && messageTitleClickHandler) {
@@ -24931,7 +25011,7 @@ function clearMessageTitleSync() {
 }
 
 function bindMessageTitleSync(source, heroTitle, heroTop) {
-  clearMessageTitleSync();
+  clearMessageTitleSync(source);
   if (!source || !heroTitle) {
     return;
   }
@@ -24983,6 +25063,7 @@ function bindMessageTitleSync(source, heroTitle, heroTop) {
   source.addEventListener("keydown", handlePrivateMessageContactKey);
 
   messageTitleObserver = new MutationObserver((records) => {
+    globalThis.CC98RebornPrivateMessageTimes?.changed(records);
     // Mark newly inserted/retargeted media before the next paint. Do not merge
     // or replace the React-owned message paragraphs or rebuild the page.
     records.forEach((record) => {
@@ -25591,22 +25672,226 @@ function updateUserCenterHero(app = document.querySelector("#cc98-comfort-app"))
   }
 }
 
-function getAvatarConfigBlock(node) {
-  return node?.closest?.(".user-center-config-avatar") ?? null;
-}
+// Keep the forum's file input, crop model and avatar-only submit handler.
+const boundProfileAvatarPickers = new WeakSet();
+function bindProfileAvatarPicker(block) {
+  if (boundProfileAvatarPickers.has(block)) return;
+  const current = block.querySelector(":scope > img"),
+    presets = block.querySelector("#chooseDefaultAvatar");
+  const upload = block.querySelector("#uploadAvatar"),
+    label = block.querySelector("label[for='uploadAvatar']");
+  const submit = block.querySelector(".config-submit-button"),
+    status = label?.parentElement.querySelector(":scope > p");
+  const preview = block.querySelector(".user-center-config-avatar-preview"),
+    gallery = preview?.nextElementSibling?.nextElementSibling;
+  const canvas = preview?.querySelector("canvas:not(#newAvatar)"),
+    decoder = preview?.querySelector(":scope > img");
+  const selector = preview?.querySelector("#selector"),
+    resize = preview?.querySelector("#resize"),
+    cover = preview?.querySelector("#cover");
+  if (
+    !current ||
+    !presets ||
+    !upload ||
+    !label ||
+    !submit ||
+    !status ||
+    !gallery ||
+    !canvas ||
+    !decoder ||
+    !selector ||
+    !resize ||
+    !cover
+  )
+    return;
+  boundProfileAvatarPickers.add(block);
+  current.alt ||= "当前头像";
+  label.tabIndex = 0;
+  label.setAttribute("role", "button");
+  status.setAttribute("role", "status");
+  gallery.classList.add("cc98-avatar-presets");
+  const options = [...gallery.querySelectorAll("img")];
+  options.forEach((img, i) => {
+    img.tabIndex = 0;
+    img.setAttribute("role", "button");
+    img.setAttribute("aria-label", "使用论坛头像 " + (i + 1));
+  });
+  selector.tabIndex = 0;
+  selector.setAttribute("role", "group");
+  selector.setAttribute("aria-label", "裁剪选区，方向键移动");
+  selector.title = "拖动或使用方向键移动选区";
+  resize.tabIndex = 0;
+  resize.setAttribute("role", "slider");
+  resize.setAttribute("aria-label", "裁剪选区大小");
+  resize.title = "拖动或使用方向键调整选区大小";
+  const decodeError = document.createElement("span");
+  decodeError.className = "cc98-avatar-error";
+  decodeError.setAttribute("role", "status");
+  decodeError.hidden = true;
+  status.after(decodeError);
+  let dismissed = false,
+    badImage = false,
+    zoom = 1,
+    drag = null;
 
-function activateAvatarCrop(input) {
-  const block = getAvatarConfigBlock(input);
-  if (block) {
-    block.classList.add("cc98-avatar-crop-active");
+  function sync() {
+    const showPresets = gallery.style.display !== "none";
+    if (!showPresets) dismissed = false;
+    const open = showPresets && !dismissed;
+    const cropping =
+      !badImage &&
+      submit.style.display !== "none" &&
+      preview.style.zIndex !== "-1" &&
+      decoder.naturalWidth >= 160 &&
+      decoder.naturalHeight >= 160 &&
+      canvas.width > 0 &&
+      canvas.height > 0;
+    const mode = open ? "presets" : cropping ? "crop" : "idle";
+    if (block.dataset.avatarMode !== mode) block.dataset.avatarMode = mode;
+    presets.setAttribute("aria-expanded", String(open));
+    options.forEach((img) => img.setAttribute("aria-current", String(img.src === current.src)));
+    decodeError.hidden = !badImage || open;
+    // The forum's preset prompt is not an error, and becomes stale when the grid is collapsed.
+    status.hidden = badImage || status.textContent.trim() === "暂时只有六枚";
+    if (mode !== "crop") return;
+    const w = canvas.width,
+      h = canvas.height;
+    const available = block.clientWidth - 12;
+    if (available <= 0) return;
+    const fit = Math.min(
+      1,
+      available / w,
+      640 / w,
+      Math.max(Math.min(640, innerHeight * 0.64) / h, 144 / w)
+    );
+    if (fit !== zoom) {
+      zoom = fit;
+      preview.style.setProperty("--cc98-avatar-zoom", String(zoom));
+    }
+    const max = Math.min(500, w - selector.offsetLeft, h - selector.offsetTop);
+    resize.setAttribute("aria-valuemax", String(Math.max(max, selector.offsetWidth)));
+    resize.setAttribute("aria-valuemin", String(Math.min(100, max, selector.offsetWidth)));
+    resize.setAttribute("aria-valuenow", String(selector.offsetWidth));
   }
-}
-
-function deactivateAvatarCrop(control) {
-  const block = getAvatarConfigBlock(control);
-  if (block) {
-    block.classList.remove("cc98-avatar-crop-active");
+  const observe = new MutationObserver(sync);
+  for (const n of [gallery, preview, canvas, selector, current, submit])
+    observe.observe(n, {
+      attributes: true,
+      attributeFilter: ["style", "width", "height", "src", "disabled"]
+    });
+  observe.observe(status, { childList: true, subtree: true, characterData: true });
+  new ResizeObserver(sync).observe(block);
+  decoder.addEventListener("load", () => {
+    badImage = false;
+    sync();
+  });
+  decoder.addEventListener("error", () => {
+    if (submit.style.display === "none" || !decoder.getAttribute("src")?.startsWith("data:"))
+      return;
+    badImage = true;
+    decodeError.textContent = "无法读取这张图片，请重新选择。";
+    sync();
+  });
+  upload.addEventListener(
+    "change",
+    (e) => {
+      if (!upload.files?.length) {
+        e.stopPropagation();
+        return;
+      }
+      badImage = false;
+      sync();
+    },
+    true
+  );
+  function collapse() {
+    dismissed = true;
+    sync();
+    presets.focus({ preventScroll: true });
   }
+  presets.addEventListener(
+    "click",
+    (e) => {
+      if (presets.getAttribute("aria-expanded") === "true") {
+        e.preventDefault();
+        e.stopPropagation();
+        collapse();
+      } else {
+        dismissed = false;
+        sync();
+      }
+    },
+    true
+  );
+  block.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && block.dataset.avatarMode === "presets") {
+      e.preventDefault();
+      collapse();
+      return;
+    }
+    if (
+      (e.target === label || options.includes(e.target)) &&
+      (e.key === "Enter" || e.key === " ")
+    ) {
+      e.preventDefault();
+      if (!e.repeat) e.target.click();
+      return;
+    }
+    if (block.dataset.avatarMode !== "crop" || (e.target !== selector && e.target !== resize))
+      return;
+    const step = e.shiftKey ? 10 : 1,
+      delta = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step]
+      }[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    const [dx, dy] = delta;
+    mouse(e.target, "mousedown", 0, 0);
+    mouse(cover, "mousemove", e.target === resize ? dx - dy : dx, dy);
+    mouse(cover, "mouseup", 0, 0);
+  });
+  // Native crop events use unscaled canvas pixels. Keep React as the sole owner
+  // of the crop coordinates, including for touch, keyboard and fitted images.
+  function mouse(el, type, x, y) {
+    el.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        clientX: x,
+        clientY: y,
+        buttons: type === "mouseup" ? 0 : 1
+      })
+    );
+  }
+  function finishDrag(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    drag = null;
+    mouse(cover, "mouseup", 0, 0);
+  }
+  for (const handle of [selector, resize]) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (drag || !e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, scale: zoom };
+      mouse(handle, "mousedown", 0, 0);
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (drag?.id === e.pointerId)
+        mouse(
+          cover,
+          "mousemove",
+          (e.clientX - drag.x) / drag.scale,
+          (e.clientY - drag.y) / drag.scale
+        );
+    });
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
+      handle.addEventListener(name, finishDrag);
+  }
+  sync();
 }
 
 function stabilizeUserCenterFavoriteActions(router) {
@@ -27214,7 +27499,25 @@ function stabilizeProfileSignatureToolbar(router) {
       textarea.dataset.cc98ProfileSignatureToolbarBound = "true";
       const editor = createElement("div", "cc98-rebuild-profile-signature-editor");
       editor.dataset.cc98ProfileSignatureEditor = "true";
-      const toolbar = createElement("div", "cc98-rebuild-message-editor-toolbar");
+      const toolbar = createElement(
+        "div",
+        "cc98-rebuild-message-editor-toolbar cc98-profile-toolbar"
+      );
+      toolbar.setAttribute("role", "group");
+      toolbar.setAttribute("aria-label", "UBB 编辑工具");
+      const commandRow = createElement("div", "cc98-profile-toolbar-row");
+      const optionsRow = createElement("div", "cc98-profile-toolbar-row");
+      const group = (label) => {
+        const controls = createElement("div", "cc98-profile-tool-group");
+        controls.setAttribute("role", "group");
+        controls.setAttribute("aria-label", label);
+        return controls;
+      };
+      const format = group("文字格式");
+      const alignment = group("段落对齐");
+      const insert = group("插入");
+      commandRow.append(format, alignment, insert);
+      toolbar.append(commandRow, optionsRow);
       const workspace = createElement(
         "div",
         "cc98-rebuild-profile-signature-workspace cc98-rebuild-dual-ubb-workspace"
@@ -27601,38 +27904,34 @@ function stabilizeProfileSignatureToolbar(router) {
           event.preventDefault();
         });
       };
-      const addCommandButton = (label, title, command) => {
-        const button = createButton("cc98-rebuild-message-editor-button", label, (event) => {
-          event.preventDefault();
-          applyProfileSignatureWysiwygCommand(editor, wysiwyg, command);
-        });
-        button.title = title;
-        preserveWysiwygSelection(button);
-        toolbar.append(button);
-        return button;
-      };
-      const addActionButton = (label, title, onClick) => {
+      const addActionButton = (target, label, title, icon, onClick) => {
         const button = createButton("cc98-rebuild-message-editor-button", label, (event) => {
           event.preventDefault();
           onClick(event);
         });
         button.title = title;
+        button.setAttribute("aria-label", title);
+        if (icon) applyRebornIcon(button, icon, title, 16);
         preserveWysiwygSelection(button);
-        toolbar.append(button);
+        target.append(button);
         return button;
       };
+      const addCommand = (target, label, title, icon, command) =>
+        addActionButton(target, label, title, icon, () =>
+          applyProfileSignatureWysiwygCommand(editor, wysiwyg, command)
+        );
 
-      addCommandButton("B", "\u7c97\u4f53", "bold");
-      addCommandButton("I", "\u659c\u4f53", "italic");
-      addCommandButton("U", "\u4e0b\u5212\u7ebf", "underline");
-      addCommandButton("S", "\u5220\u9664\u7ebf", "strikeThrough");
-      addCommandButton("\u5de6", "\u5de6\u5bf9\u9f50", "justifyLeft");
-      addCommandButton("\u4e2d", "\u5c45\u4e2d", "justifyCenter");
-      addCommandButton("\u53f3", "\u53f3\u5bf9\u9f50", "justifyRight");
-      addActionButton("\u94fe", "\u63d2\u5165\u94fe\u63a5", () =>
+      addCommand(format, "B", "粗体", "bold", "bold");
+      addCommand(format, "I", "斜体", "italic", "italic");
+      addCommand(format, "U", "下划线", "underline", "underline");
+      addCommand(format, "S", "删除线", "strikethrough", "strikeThrough");
+      addCommand(alignment, "左", "左对齐", "align-left", "justifyLeft");
+      addCommand(alignment, "中", "居中", "align-center", "justifyCenter");
+      addCommand(alignment, "右", "右对齐", "align-right", "justifyRight");
+      addActionButton(insert, "链", "插入链接", "link", () =>
         insertProfileSignatureWysiwygLink(editor, wysiwyg)
       );
-      addActionButton("图", "插入图片", () => {
+      addActionButton(insert, "图", "插入图片", "image", () => {
         if (activeSurface !== "source") {
           return insertProfileSignatureWysiwygMedia(editor, wysiwyg, "img", "请输入图片地址");
         }
@@ -27640,7 +27939,7 @@ function stabilizeProfileSignatureToolbar(router) {
         const url = promptPrivateMessageValue("请输入图片地址", "");
         return url ? replaceSourceText(`[img]${url}[/img]`, false, selection) : false;
       });
-      addActionButton("\u5f71", "\u63d2\u5165\u89c6\u9891", () =>
+      addActionButton(insert, "影", "插入视频", "video", () =>
         insertProfileSignatureWysiwygMedia(
           editor,
           wysiwyg,
@@ -27648,7 +27947,7 @@ function stabilizeProfileSignatureToolbar(router) {
           "\u8bf7\u8f93\u5165\u89c6\u9891\u5730\u5740"
         )
       );
-      addActionButton("Bili", "\u63d2\u5165 Bilibili \u89c6\u9891", () =>
+      addActionButton(insert, "Bili", "插入 Bilibili 视频", "tv-play", () =>
         insertProfileSignatureWysiwygMedia(
           editor,
           wysiwyg,
@@ -27656,7 +27955,7 @@ function stabilizeProfileSignatureToolbar(router) {
           "\u8bf7\u8f93\u5165 Bilibili \u5730\u5740\u6216 BV \u53f7"
         )
       );
-      addActionButton("\u97f3", "\u63d2\u5165\u97f3\u9891", () =>
+      addActionButton(insert, "音", "插入音频", "music", () =>
         insertProfileSignatureWysiwygMedia(
           editor,
           wysiwyg,
@@ -27664,9 +27963,12 @@ function stabilizeProfileSignatureToolbar(router) {
           "\u8bf7\u8f93\u5165\u97f3\u9891\u5730\u5740"
         )
       );
+      const modes = group("编辑视图");
       const sourceButton = addActionButton(
+        modes,
         "\u6e90\u7801",
         "\u663e\u793a\u6216\u9690\u85cf\u53ef\u76f4\u63a5\u7f16\u8f91\u7684 UBB \u6e90\u7801",
+        null,
         () => {
           const willShow = codePane.hidden;
           codePane.hidden = !willShow;
@@ -27682,12 +27984,16 @@ function stabilizeProfileSignatureToolbar(router) {
       sourceButton.classList.add("is-active");
       sourceButton.setAttribute("aria-pressed", "true");
 
-      legacyPreviewButton = addActionButton("旧预览", "打开 0.3.1 版 UBB 预览（备用）", () =>
-        setLegacyPreviewOpen(legacyPreview.hidden)
+      legacyPreviewButton = addActionButton(
+        modes,
+        "旧预览",
+        "打开 0.3.1 版 UBB 预览（备用）",
+        null,
+        () => setLegacyPreviewOpen(legacyPreview.hidden)
       );
       legacyPreviewButton.classList.add("cc98-rebuild-dual-ubb-toolbar-utility");
       legacyPreviewButton.setAttribute("aria-pressed", "false");
-      const syncButton = addActionButton("同步", "同步上下编辑区并重新渲染", () => {
+      const syncButton = addActionButton(modes, "同步", "同步上下编辑区并重新渲染", null, () => {
         forceSynchronize();
         showRebuiltTransientToast(syncButton, "上下编辑区已同步");
       });
@@ -27697,7 +28003,13 @@ function stabilizeProfileSignatureToolbar(router) {
         editor,
         "cc98-rebuild-profile-signature-font-select cc98-rebuild-message-editor-select"
       );
-      toolbar.append(fontFamily);
+      const iconForButton = (container, selector, name) => {
+        const button = container.querySelector(selector);
+        applyRebornIcon(button, name, button.title, 16);
+      };
+      iconForButton(fontFamily, ".cc98-rebuild-font-family-apply", "type");
+      iconForButton(fontFamily, ".cc98-rebuild-font-family-reset", "remove-formatting");
+      optionsRow.append(fontFamily);
 
       const size = document.createElement("select");
       size.className = "cc98-rebuild-message-editor-select";
@@ -27722,8 +28034,16 @@ function stabilizeProfileSignatureToolbar(router) {
       size.addEventListener("pointerdown", () => {
         rememberActiveSelection({ preserveNonCollapsed: true });
       });
-      appendEditorFontSizeSplitSelect(editor, toolbar, size);
-      appendEditorColorSplitButton(editor, toolbar);
+      const sizeSplit = appendEditorFontSizeSplitSelect(editor, optionsRow, size);
+      iconForButton(sizeSplit, ".cc98-rebuild-font-size-apply", "text-size");
+      const colorSplit = appendEditorColorSplitButton(editor, optionsRow);
+      applyRebornIcon(
+        colorSplit.querySelector(".cc98-rebuild-message-editor-color-label"),
+        "baseline",
+        null,
+        16
+      );
+      optionsRow.append(modes);
 
       parent.insertBefore(editor, textarea);
       textarea.readOnly = true;
@@ -28026,8 +28346,10 @@ function stabilizeUserProfileBadges(router, avatar) {
       item = createElement(
         "span",
         "cc98-rebuild-profile-badge-item cc98-rebuild-profile-badge-item-colored cc98-rebuild-profile-badge-account-state",
-        `\uD83D\uDEAB ${entry.text}`
+        entry.text
       );
+      const icon = createRebornIcon("ban", 15);
+      if (icon) item.prepend(icon);
       item.dataset.cc98AccountState = entry.text;
       badge.append(item);
       existingAccountStateItems.set(entry.text, item);
@@ -28548,6 +28870,169 @@ function deferPublicProfileRebuildForSelection() {
   return true;
 }
 
+// The native Config page submits SignatureCode and the "other settings" together.
+// Avatar upload has its own button with the very same class; never submit it here.
+const PROFILE_INFO_FIELDS = [
+  ".user-center-config-signature textarea#signature",
+  ".user-center-config-others textarea[name='Introduction']",
+  ".user-center-config-others select:is([name='Gender'], [name='DisplayTitleId'], [name='birthdayYear'], [name='birthdayMonth'], [name='birthdayDay'])",
+  ".user-center-config-others input:is([name='QQ'][type='text'], [name='EmailAddress'][type='email'])"
+].join(",");
+let profileBlankSaveBinding = null;
+
+function bindProfileBlankSave(router) {
+  const config = router.querySelector(".user-center-config");
+  const area = config?.querySelector(":scope > .config-submit");
+  const submit = area?.querySelector("button.config-submit-button");
+  if (submit && profileBlankSaveBinding?.submit === submit) return;
+  profileBlankSaveBinding?.stop();
+  if (!submit || !area.querySelector(":scope > p")) return;
+
+  const lifetime = new AbortController();
+  const capture = { capture: true, signal: lifetime.signal };
+  const saved = new WeakMap();
+  const edited = new Set();
+  let submitted = null;
+  let queued = null;
+  let blankGesture = false;
+  const remember = (field) => {
+    if (field?.matches?.(PROFILE_INFO_FIELDS) && !edited.has(field)) saved.set(field, field.value);
+  };
+  config.querySelectorAll(PROFILE_INFO_FIELDS).forEach(remember);
+  // The title selector may arrive later than the rest of the native form.
+  config.addEventListener(
+    "focusin",
+    (event) => {
+      const field = event.target
+        .closest(".cc98-rebuild-profile-signature-editor")
+        ?.querySelector("textarea");
+      remember(field || event.target);
+    },
+    capture
+  );
+  const markEdited = (event) => {
+    const field = event.target;
+    if (!saved.has(field)) return;
+    if (submitted || saved.get(field) !== field.value) edited.add(field);
+    else edited.delete(field);
+  };
+  config.addEventListener("input", markEdited, capture);
+  config.addEventListener("change", markEdited, capture);
+
+  function snapshot() {
+    return new Map(
+      [...edited].filter((field) => config.contains(field)).map((field) => [field, field.value])
+    );
+  }
+  function canSave() {
+    return (
+      config.isConnected &&
+      !config.closest("[hidden]") &&
+      config.closest("#cc98-comfort-app") &&
+      /^\/usercenter\/config\/?$/i.test(getCurrentCc98RoutePath().split(/[?#]/)[0]) &&
+      !isUserSettingsRoute()
+    );
+  }
+  function requestSave() {
+    if (!canSave()) return;
+    const current = snapshot();
+    // While React is submitting, a second blank click only queues new edits.
+    if (
+      ![...current].some(([field, value]) => value !== (submitted?.get(field) ?? saved.get(field)))
+    )
+      return;
+    if (submitted) queued = current;
+    else if (!submit.disabled) submit.click();
+  }
+  function settle() {
+    if (!submitted || submit.disabled) return;
+    const status = area.querySelector(":scope > p")?.textContent.trim();
+    if (!status || status === "修改中") return;
+    const success = status === "修改成功";
+    if (success) {
+      for (const [field, value] of submitted) {
+        saved.set(field, value);
+        if (field.value === value) edited.delete(field);
+      }
+    }
+    const next = queued;
+    submitted = queued = null;
+    if (success && next && [...next].every(([field, value]) => field.value === value))
+      requestSave();
+  }
+  // Observe the result of the native validation/request, including a manual save.
+  // On failure the original values stay dirty, ready for an explicit retry.
+  area.addEventListener(
+    "click",
+    (event) => {
+      if (event.target.closest("button") === submit && !submit.disabled) {
+        submitted = snapshot();
+        queued = null;
+        queueMicrotask(settle);
+      }
+    },
+    capture
+  );
+  const resultObserver = new MutationObserver(settle);
+  resultObserver.observe(area, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["disabled"]
+  });
+
+  function isBlank(target) {
+    if (
+      !(target instanceof HTMLElement) ||
+      !target.matches("html, body, main, section, article, div, fieldset")
+    )
+      return false;
+    if (
+      target.closest(
+        "a, button, label, input, select, textarea, [contenteditable], [tabindex], dialog, [role='dialog'], [role='button'], .cc98-rebuild-profile-signature-editor, .user-center-config-avatar, .config-submit"
+      )
+    )
+      return false;
+    if (!(
+      config.contains(target) ||
+      target.contains(config) ||
+      target.matches("#cc98-comfort-app > .cc98-rebuild-user-hero")
+    ))
+      return false;
+    // A bare container may also hold a textual caption; that's not empty space.
+    return ![...target.childNodes].some(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim()
+    );
+  }
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!config.isConnected) {
+        stop();
+        return;
+      }
+      blankGesture = edited.size > 0 && event.button === 0 && isBlank(event.target);
+    },
+    capture
+  );
+  document.addEventListener(
+    "click",
+    (event) => {
+      const blank = blankGesture && event.button === 0 && event.detail > 0 && isBlank(event.target);
+      blankGesture = false;
+      if (blank) requestSave();
+    },
+    capture
+  );
+  function stop() {
+    lifetime.abort();
+    resultObserver.disconnect();
+    profileBlankSaveBinding = null;
+  }
+  profileBlankSaveBinding = { submit, stop };
+}
+
 function stabilizeNativeUserCenter(router) {
   if (
     hasActiveTextSelectionWithin(router) ||
@@ -28555,16 +29040,13 @@ function stabilizeNativeUserCenter(router) {
   ) {
     return false;
   }
-  router.querySelectorAll(".user-center-config-avatar").forEach((block) => {
-    if (!block.classList.contains("cc98-avatar-crop-active")) {
-      block.classList.remove("cc98-avatar-crop-active");
-    }
-  });
+  router.querySelectorAll(".user-center-config-avatar").forEach(bindProfileAvatarPicker);
   stabilizeUserCenterFavoriteActions(router);
   globalThis.CC98RebornFavoriteShare?.mount(router);
   globalThis.CC98RebornImageFavorites?.mount(router);
   stabilizeUserCenterSearchButtons(router);
   stabilizeProfileSignatureToolbar(router);
+  bindProfileBlankSave(router);
   stabilizeUserProfileStats(router);
   globalThis.CC98RebornUserNotes?.mount(router);
   stabilizeUserDescriptionSignatures(router);
@@ -28583,31 +29065,6 @@ function bindNativeUserCenterStabilizer(router) {
   nativeUserCenterStabilizers.add(router);
   eagerUserCenterImages(router);
   stabilizeNativeUserCenter(router);
-  router.addEventListener(
-    "change",
-    (event) => {
-      const input = event.target?.closest?.(
-        'input[type="file"]#uploadAvatar, input[type="file"][accept*="image"]'
-      );
-      if (!input) {
-        return;
-      }
-      if (input.files?.length || input.value) {
-        activateAvatarCrop(input);
-      }
-    },
-    true
-  );
-  router.addEventListener(
-    "click",
-    (event) => {
-      const defaultAvatarButton = event.target?.closest?.("#chooseDefaultAvatar");
-      if (defaultAvatarButton) {
-        deactivateAvatarCrop(defaultAvatarButton);
-      }
-    },
-    true
-  );
   let userCenterStabilizeTimer = null;
   const scheduleUserCenterStabilize = (delay = 80) => {
     window.clearTimeout(userCenterStabilizeTimer);
@@ -28722,10 +29179,10 @@ function rebuildAntSimplePagination(pagination) {
   proxy.dataset.cc98PaginationState = stateKey;
   proxy.replaceChildren();
 
-  const prevButton = createElement("button", "cc98-rebuild-ant-page-arrow", "‹");
+  const prevButton = createElement("button", "cc98-rebuild-ant-page-arrow");
   prevButton.type = "button";
   prevButton.disabled = Boolean(prevDisabled);
-  prevButton.setAttribute("aria-label", "上一页");
+  applyRebornIcon(prevButton, "chevron-left", "上一页", 16);
   prevButton.addEventListener("click", () => {
     if (prevButton.disabled) {
       return;
@@ -28744,10 +29201,10 @@ function rebuildAntSimplePagination(pagination) {
 
   const total = createElement("span", "cc98-rebuild-ant-page-total", `/ ${state.total}`);
 
-  const nextButton = createElement("button", "cc98-rebuild-ant-page-arrow", "›");
+  const nextButton = createElement("button", "cc98-rebuild-ant-page-arrow");
   nextButton.type = "button";
   nextButton.disabled = Boolean(nextDisabled);
-  nextButton.setAttribute("aria-label", "下一页");
+  applyRebornIcon(nextButton, "chevron-right", "下一页", 16);
   nextButton.addEventListener("click", () => {
     if (nextButton.disabled) {
       return;
@@ -29978,7 +30435,7 @@ function showEmbeddedUserSettingsPanel(router, panel, app, navSource) {
   if (!panel.querySelector("iframe")) {
     const frame = createElement("iframe", "cc98-rebuild-user-settings-frame");
     frame.title = "CC98 Reborn 插件设置";
-    frame.src = `${chrome.runtime.getURL("popup/popup.html")}?embedded=1`;
+    frame.src = `${chrome.runtime.getURL("popup.html")}?embedded=1`;
     frame.height = "1200";
     const extensionOrigin = chrome.runtime.getURL("").replace(/\/$/, "");
     const onMessage = (event) => {
@@ -32751,7 +33208,18 @@ function renderReadLaterSidebarContent(sidebar, options = {}) {
   if (!items.length) {
     const empty = createElement("div", "cc98-rebuild-read-later-sidebar-empty");
     empty.append(createElement("strong", "", "暂无稍后再看"));
-    empty.append(createElement("span", "", "点击新帖右侧的 🕗 即可加入。"));
+    const laterHint = createElement("span", "");
+    const clockIcon = createRebornIcon("clock", 14);
+    if (clockIcon) {
+      laterHint.append(
+        document.createTextNode("点击新帖右侧的 "),
+        clockIcon,
+        document.createTextNode(" 即可加入。")
+      );
+    } else {
+      laterHint.textContent = "点击新帖右侧的时钟图标即可加入。";
+    }
+    empty.append(laterHint);
     viewport.append(empty);
   } else if (!filteredItems.length) {
     const empty = createElement("div", "cc98-rebuild-read-later-sidebar-empty");
@@ -32776,21 +33244,23 @@ function renderReadLaterSidebarContent(sidebar, options = {}) {
         top.append(createElement("span", "cc98-rebuild-read-later-sidebar-board", item.board));
       }
       const controls = createElement("div", "cc98-rebuild-read-later-sidebar-item-controls");
-      const toggleRead = createButton(
-        "cc98-rebuild-read-later-sidebar-icon",
-        item.readAt ? "↶" : "✓",
-        () => {
-          markReadLaterItemRead(item.key, !item.readAt);
-        }
+      const toggleRead = createButton("cc98-rebuild-read-later-sidebar-icon", "", () => {
+        markReadLaterItemRead(item.key, !item.readAt);
+      });
+      const toggleTitle = item.readAt ? "标为未读" : "标为已读";
+      applyRebornIcon(
+        toggleRead,
+        item.readAt ? "undo-2" : "check",
+        `${toggleTitle}: ${item.title}`,
+        16
       );
-      toggleRead.title = item.readAt ? "标为未读" : "标为已读";
-      toggleRead.setAttribute("aria-label", `${toggleRead.title}: ${item.title}`);
-      const remove = createButton("cc98-rebuild-read-later-sidebar-icon is-delete", "×", () => {
+      toggleRead.title = toggleTitle;
+      const remove = createButton("cc98-rebuild-read-later-sidebar-icon is-delete", "", () => {
         removeReadLaterItem(item.key);
         showRebuiltTransientToast(sidebar, "已从稍后再看删除");
       });
+      applyRebornIcon(remove, "x", `删除: ${item.title}`, 16);
       remove.title = "删除";
-      remove.setAttribute("aria-label", `删除: ${item.title}`);
       controls.append(toggleRead, remove);
       top.append(controls);
       row.append(top);
@@ -32857,15 +33327,15 @@ function createReadLaterSidebar() {
   input.setAttribute("aria-label", "搜索稍后再看");
   const submit = createElement("button", "cc98-rebuild-read-later-sidebar-search-submit", "搜索");
   submit.type = "submit";
-  const reset = createButton("cc98-rebuild-read-later-sidebar-search-reset", "×", () => {
+  const reset = createButton("cc98-rebuild-read-later-sidebar-search-reset", "", () => {
     readLaterSidebarSearchQuery = "";
     readLaterSidebarPage = 1;
     input.value = "";
     renderReadLaterSidebarContent(sidebar);
     input.focus();
   });
+  applyRebornIcon(reset, "x", "清空搜索", 16);
   reset.title = "清空搜索";
-  reset.setAttribute("aria-label", "清空搜索");
   form.append(input, submit, reset);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -32899,11 +33369,15 @@ function createRebuiltBackToTopControl() {
   });
   button.title = "回到页面顶部";
   button.setAttribute("aria-label", "回到页面顶部");
-  const icon = createElement("span", "cc98-rebuild-back-to-top-icon", "▲");
-  icon.setAttribute("aria-hidden", "true");
+  const icon = createElement("span", "cc98-rebuild-back-to-top-icon");
+  applyRebornIcon(icon, "arrow-up", null, 14);
   button.append(icon, createElement("span", "cc98-rebuild-back-to-top-label", "回到顶部"));
   return button;
 }
+
+// topic-drawer.js is bundled as its own content script and cannot see this
+// module's declarations; publish the reader's scroll action for its reuse.
+globalThis.CC98RebornCreateBackToTop = createRebuiltBackToTopControl;
 
 function syncReadLaterUi() {
   const items = readReadLaterItems();
@@ -32915,10 +33389,7 @@ function syncReadLaterUi() {
         return;
       }
       const saved = savedKeys.has(button.dataset.readLaterKey || "");
-      const title = saved ? "移出稍后再看" : "加入稍后再看";
-      button.classList.toggle("is-saved", saved);
-      button.title = title;
-      button.setAttribute("aria-label", `${title}: ${button.dataset.readLaterTitle || "帖子"}`);
+      syncReadLaterCardButton(button, saved);
     });
   document.querySelectorAll(".cc98-rebuild-read-later-sidebar").forEach((sidebar) => {
     renderReadLaterSidebarContent(sidebar, { items, preserveScroll: true });
@@ -36129,6 +36600,93 @@ function bootNormalPage() {
     initializeNormalPageDom();
   }
 }
+
+// WXT isolates each legacy module. Supply reader services before the page boots.
+const threadReadContext = {
+  accountScope: () => `${location.origin}:${getCc98AccountId(getStoredCc98UserInfo()) || "guest"}`,
+  getSettings: () => lastSettings,
+  buildTopicPageHref,
+  getTopicPageInfo,
+  isLegacyQuoteStyle
+};
+globalThis.CC98RebornConversation?.configure?.({
+  ...threadReadContext,
+  getCc98RoutePathFromHref,
+  upgradeCc98AssetUrl,
+  isHotPostNode,
+  findPostContentNode,
+  sanitizePostContent,
+  cloneContentWithHiddenQuotes,
+  getAnonymousPostCode,
+  getPostAvatar,
+  getPostSignatureContent,
+  findPostVoteContentNode,
+  findPostLotteryContentNode,
+  getTopicPageNumberFromHref,
+  getTopicPathTarget,
+  makeWebVpnCc98ResourceUrl,
+  shouldBlockRebuiltItem,
+  filterBlacklistedQuotes,
+  stabilizeEmojiRendering,
+  bindImageViewer
+});
+globalThis.CC98RebornTopicSearch?.configure?.({
+  ...threadReadContext,
+  showRebuiltTransientToast,
+  shouldBlockRebuiltItem
+});
+globalThis.CC98RebornTopicArchive?.configure?.({
+  ...threadReadContext,
+  getMediaUrl,
+  isImageUrl,
+  getPageTitle,
+  showRebuiltTransientToast
+});
+
+const readingAccountContext = {
+  ownerId: () => (hasVisibleCc98GuestLoginEntry() ? "" : getCurrentReadLaterUserId()),
+  enabled: () => Boolean(lastSettings?.enabled && lastSettings.rebuildUi)
+};
+globalThis.CC98RebornPrivateMessagePins?.configure?.({
+  ...readingAccountContext,
+  navigate: navigateToRebuiltHref,
+  toast: showRebuiltTransientToast
+});
+const imageFavoritesContext = {
+  route: getCurrentCc98RoutePath,
+  absoluteUrl: makeAbsoluteCc98Url,
+  enabled: readingAccountContext.enabled
+};
+globalThis.CC98RebornImageFavorites?.configure?.({
+  ...imageFavoritesContext,
+  ownerId: readingAccountContext.ownerId,
+  openViewer: openImageViewer
+});
+globalThis.CC98RebornImageFavoriteControls?.configure?.({
+  ...imageFavoritesContext,
+  isCandidate: isImageViewerCandidate,
+  imageSrc: getViewerImageSrc,
+  toast: showRebuiltTransientToast
+});
+globalThis.CC98RebornNewTopicsVirtual?.configure?.({
+  isEnabled: () => isNewTopicsPage() && lastSettings?.enabled && lastSettings.rebuildUi,
+  placeholder: () => lastSettings?.placeholderText || "",
+  getTopicItems,
+  renderTopicCard: (item) => renderTopicCard(item),
+  renderTopicCardMedia,
+  setupRebuiltImagePlaceholders,
+  updateImageFrameStatus,
+  getViewerImageSrc,
+  shouldBlockRebuiltItem,
+  isBlacklistItemRevealed,
+  isReadLaterSaved
+});
+globalThis.CC98RebornFavoriteShare?.configure({
+  route: getCurrentCc98RoutePath,
+  accountId: () => getCc98AccountId(getStoredCc98UserInfo()),
+  absoluteUrl: makeAbsoluteCc98Url,
+  enabled: () => lastSettings?.enabled !== false
+});
 
 armInitialRebuildTransitionVeil();
 if (!recoverPendingWebVpnOpenIdCallback() && !isOpenIdAuthorizationPage()) {

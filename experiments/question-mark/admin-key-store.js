@@ -27,8 +27,10 @@ const questionAdminKeyStore = (() => {
   async function enroll() {
     const existing = await load();
     if (existing) return existing;
-    const pair = await crypto.subtle.generateKey(
-      { name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+      "sign",
+      "verify"
+    ]);
     const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
     const record = { privateKey: pair.privateKey, publicJwk };
     const db = await openDatabase();
@@ -46,3 +48,4 @@ const questionAdminKeyStore = (() => {
 
   return { load, enroll };
 })();
+globalThis.CC98RebornQuestionAdminKeys = questionAdminKeyStore;

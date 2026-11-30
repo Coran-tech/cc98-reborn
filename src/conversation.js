@@ -1,5 +1,9 @@
 (function () {
   "use strict";
+  let runtime;
+  function configure(services) {
+    runtime = services;
+  }
 
   const core = globalThis.CC98RebornConversationCore;
   const topicCache = new Map();
@@ -21,10 +25,6 @@
     return node;
   }
 
-  function accountScope() {
-    return `${location.origin}:${getCc98AccountId(getStoredCc98UserInfo()) || "guest"}`;
-  }
-
   function persistCache() {
     clearTimeout(persistTimer);
     persistTimer = 0;
@@ -32,17 +32,30 @@
     try {
       // The tab-local snapshot survives full-page pagination, without putting
       // post contents in permanent settings or sharing them across accounts.
-      if (cacheScope !== accountScope()) {
+      if (cacheScope !== runtime.accountScope()) {
         sessionStorage.removeItem(CACHE_STORAGE_KEY);
         return;
       }
-      const snapshot = { version: 1, scope: cacheScope, topics: [...topicCache].map(([id, pages]) =>
-        [id, [...pages].map(([page, result]) => [page, { ...result,
-          foregroundRecords: [...(result.foregroundRecords || [])],
-          foregroundEnhancements: [...(result.foregroundEnhancements || [])] }])]) };
+      const snapshot = {
+        version: 1,
+        scope: cacheScope,
+        topics: [...topicCache].map(([id, pages]) => [
+          id,
+          [...pages].map(([page, result]) => [
+            page,
+            {
+              ...result,
+              foregroundRecords: [...(result.foregroundRecords || [])],
+              foregroundEnhancements: [...(result.foregroundEnhancements || [])]
+            }
+          ])
+        ])
+      };
       let json = JSON.stringify(snapshot);
       while (json.length * 2 > CACHE_STORAGE_BYTES && snapshot.topics.length > 1) {
-        const index = snapshot.topics.findIndex(([id]) => id !== (active?.topicId || preferredTopic));
+        const index = snapshot.topics.findIndex(
+          ([id]) => id !== (active?.topicId || preferredTopic)
+        );
         snapshot.topics.splice(index < 0 ? 0 : index, 1);
         json = JSON.stringify(snapshot);
       }
@@ -50,7 +63,9 @@
       else sessionStorage.setItem(CACHE_STORAGE_KEY, json);
     } catch {
       // A blocked or full session store must not break the in-memory cache.
-      try { sessionStorage.removeItem(CACHE_STORAGE_KEY); } catch {}
+      try {
+        sessionStorage.removeItem(CACHE_STORAGE_KEY);
+      } catch {}
     }
   }
 
@@ -68,7 +83,8 @@
       if (!raw) return;
       if (raw.length * 2 > CACHE_STORAGE_BYTES) throw new Error("Oversized cache");
       const snapshot = JSON.parse(raw);
-      if (snapshot.version !== 1 || snapshot.scope !== scope || !Array.isArray(snapshot.topics)) throw new Error("Invalid cache scope");
+      if (snapshot.version !== 1 || snapshot.scope !== scope || !Array.isArray(snapshot.topics))
+        throw new Error("Invalid cache scope");
       for (const entry of snapshot.topics.slice(-CACHE_TOPICS)) {
         if (!Array.isArray(entry) || !/^\d+$/.test(entry[0]) || !Array.isArray(entry[1])) continue;
         const [id, savedPages] = entry;
@@ -76,29 +92,57 @@
         for (const savedPage of savedPages) {
           if (!Array.isArray(savedPage)) continue;
           const [page, result] = savedPage;
-          if (!Number.isSafeInteger(page) || page < 1 || !Array.isArray(result?.records)
-            || !Number.isSafeInteger(result.maxPage) || result.maxPage < page || result.maxPage > 100000) continue;
-          if (!result.records.every(record => record?.topicId === id && core.keyOf(id, record.floor)
-            && typeof record.contentHtml === "string" && Array.isArray(record.references)
-            && record.references.every(ref => ref && core.keyOf(ref.topicId, ref.floor)))) continue;
-          const signatures = entries => new Map((Array.isArray(entries) ? entries : []).filter(pair =>
-            Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string"));
-          pages.set(page, { ...result, foregroundRecords: signatures(result.foregroundRecords),
-            foregroundEnhancements: signatures(result.foregroundEnhancements) });
+          if (
+            !Number.isSafeInteger(page) ||
+            page < 1 ||
+            !Array.isArray(result?.records) ||
+            !Number.isSafeInteger(result.maxPage) ||
+            result.maxPage < page ||
+            result.maxPage > 100000
+          )
+            continue;
+          if (
+            !result.records.every(
+              (record) =>
+                record?.topicId === id &&
+                core.keyOf(id, record.floor) &&
+                typeof record.contentHtml === "string" &&
+                Array.isArray(record.references) &&
+                record.references.every((ref) => ref && core.keyOf(ref.topicId, ref.floor))
+            )
+          )
+            continue;
+          const signatures = (entries) =>
+            new Map(
+              (Array.isArray(entries) ? entries : []).filter(
+                (pair) =>
+                  Array.isArray(pair) &&
+                  pair.length === 2 &&
+                  typeof pair[0] === "string" &&
+                  typeof pair[1] === "string"
+              )
+            );
+          pages.set(page, {
+            ...result,
+            foregroundRecords: signatures(result.foregroundRecords),
+            foregroundEnhancements: signatures(result.foregroundEnhancements)
+          });
         }
         if (pages.size) topicCache.set(id, pages);
       }
     } catch {
-      try { sessionStorage.removeItem(CACHE_STORAGE_KEY); } catch {}
+      try {
+        sessionStorage.removeItem(CACHE_STORAGE_KEY);
+      } catch {}
     }
   }
 
   addEventListener("pagehide", persistCache);
-  addEventListener("pageshow", event => {
+  addEventListener("pageshow", (event) => {
     if (!event.persisted) return;
     // Browser Back may revive an old document from BFCache. Hydrate first,
     // so closing its stale dialog cannot overwrite a newer page's snapshot.
-    restoreCache(accountScope());
+    restoreCache(runtime.accountScope());
     close();
   });
 
@@ -145,7 +189,9 @@
 
   function captureForeground(session, page, result, enhanced) {
     const cached = cachedTopic(session.topicId, session.scope)?.get(page);
-    const records = new Map((cached?.records || []).map((record) => [core.keyOf(record.topicId, record.floor), record]));
+    const records = new Map(
+      (cached?.records || []).map((record) => [core.keyOf(record.topicId, record.floor), record])
+    );
     const foregroundRecords = new Map(cached?.foregroundRecords);
     const foregroundEnhancements = new Map(cached?.foregroundEnhancements);
     const changed = new Set();
@@ -164,17 +210,30 @@
       const key = core.keyOf(enhanced.topicId, enhanced.floor);
       const signature = JSON.stringify(enhanced);
       const previous = foregroundEnhancements.get(key);
-      if (changed.has(key) || !records.has(key) || (previous && previous !== signature)
-        || JSON.stringify(records.get(key)) === foregroundRecords.get(key)) records.set(key, enhanced);
+      if (
+        changed.has(key) ||
+        !records.has(key) ||
+        (previous && previous !== signature) ||
+        JSON.stringify(records.get(key)) === foregroundRecords.get(key)
+      )
+        records.set(key, enhanced);
       foregroundEnhancements.set(key, signature);
     }
-    session.foregroundSnapshot = { page, records: foregroundRecords, enhancements: foregroundEnhancements };
-    integrate(session, session.topicId, page, { records: [...records.values()],
-      maxPage: Math.max(result.maxPage, cached?.maxPage || 1), foregroundRecords, foregroundEnhancements });
+    session.foregroundSnapshot = {
+      page,
+      records: foregroundRecords,
+      enhancements: foregroundEnhancements
+    };
+    integrate(session, session.topicId, page, {
+      records: [...records.values()],
+      maxPage: Math.max(result.maxPage, cached?.maxPage || 1),
+      foregroundRecords,
+      foregroundEnhancements
+    });
   }
 
   function pageHref(topicId, page) {
-    return new URL(buildTopicPageHref(topicId, page), location.href).href;
+    return new URL(runtime.buildTopicPageHref(topicId, page), location.href).href;
   }
 
   function floorHref(topicId, floor) {
@@ -186,9 +245,14 @@
   }
 
   function check(session) {
-    if (session.controller.signal.aborted || (!session.background && active !== session)) throw abortError();
-    if (accountScope() !== session.scope || (!session.background && location.pathname !== session.pathname)) {
-      if (session.background) session.controller.abort(); else close();
+    if (session.controller.signal.aborted || (!session.background && active !== session))
+      throw abortError();
+    if (
+      runtime.accountScope() !== session.scope ||
+      (!session.background && location.pathname !== session.pathname)
+    ) {
+      if (session.background) session.controller.abort();
+      else close();
       throw abortError();
     }
   }
@@ -196,18 +260,32 @@
   function pause(ms, signal) {
     return new Promise((resolve, reject) => {
       if (signal.aborted) return reject(abortError());
-      const finish = () => { signal.removeEventListener("abort", cancel); resolve(); };
+      const finish = () => {
+        signal.removeEventListener("abort", cancel);
+        resolve();
+      };
       const timer = setTimeout(finish, ms);
-      const cancel = () => { clearTimeout(timer); reject(abortError()); };
+      const cancel = () => {
+        clearTimeout(timer);
+        reject(abortError());
+      };
       signal.addEventListener("abort", cancel, { once: true });
     });
   }
 
   function quoteGroups(root) {
-    const candidates = [...root.querySelectorAll("blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote, div[style]")]
-      .filter((node) => node.matches("blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote")
-        || isLegacyQuoteStyle(node.getAttribute("style"), ""));
-    return candidates.filter((node) => !candidates.some((other) => other !== node && other.contains(node)));
+    const candidates = [
+      ...root.querySelectorAll(
+        "blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote, div[style]"
+      )
+    ].filter(
+      (node) =>
+        node.matches("blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote") ||
+        runtime.isLegacyQuoteStyle(node.getAttribute("style"), "")
+    );
+    return candidates.filter(
+      (node) => !candidates.some((other) => other !== node && other.contains(node))
+    );
   }
 
   function quoteHeaders(root) {
@@ -228,7 +306,9 @@
     while (container && group.contains(container)) {
       // Only associate a link from this header, not one in another quote.
       if (quoteHeaders(container).length > 1) break;
-      link = [...container.querySelectorAll("a[href]")].find((anchor) => /查看原帖/.test(anchor.textContent));
+      link = [...container.querySelectorAll("a[href]")].find((anchor) =>
+        /查看原帖/.test(anchor.textContent)
+      );
       if (link || container === group) break;
       container = container.parentElement;
     }
@@ -236,17 +316,25 @@
     if (link) {
       try {
         const url = new URL(link.getAttribute("href"), href);
-        if (url.origin !== location.origin && !/(^|\.)cc98\.org$|\.webvpn\.zju\.edu\.cn$/i.test(url.hostname)) return null;
-        const route = getCc98RoutePathFromHref(url.href) || url.pathname;
+        if (
+          url.origin !== location.origin &&
+          !/(^|\.)cc98\.org$|\.webvpn\.zju\.edu\.cn$/i.test(url.hostname)
+        )
+          return null;
+        const route = runtime.getCc98RoutePathFromHref(url.href) || url.pathname;
         const target = route.match(/\/topic\/(\d+)(?:\/\d+)?\/?$/i);
         if (target) targetTopic = target[1];
         else if (!url.hash) return null;
         link.dataset.cc98ConversationTopic = targetTopic;
         link.dataset.cc98ConversationFloor = String(header.floor);
         link.href = floorHref(targetTopic, header.floor);
-      } catch { return null; }
+      } catch {
+        return null;
+      }
     }
-    return core.keyOf(targetTopic, header.floor) ? { topicId: targetTopic, floor: header.floor } : null;
+    return core.keyOf(targetTopic, header.floor)
+      ? { topicId: targetTopic, floor: header.floor }
+      : null;
   }
 
   function readReferences(root, topicId, href) {
@@ -269,7 +357,11 @@
 
   function cleanContent(root, href) {
     const localImages = globalThis.chrome?.runtime?.getURL?.("images/") || "";
-    root.querySelectorAll("script, style, object, embed, form, input, textarea, select, base, link, meta").forEach((node) => node.remove());
+    root
+      .querySelectorAll(
+        "script, style, object, embed, form, input, textarea, select, base, link, meta"
+      )
+      .forEach((node) => node.remove());
     for (const node of [root, ...root.querySelectorAll("*")]) {
       node.removeAttribute("id");
       node.removeAttribute("autoplay");
@@ -281,13 +373,25 @@
         const value = node.getAttribute(attr);
         if (!value) continue;
         try {
-          const url = new URL(attr === "href" ? value : upgradeCc98AssetUrl(value), href);
+          const url = new URL(attr === "href" ? value : runtime.upgradeCc98AssetUrl(value), href);
           const imageData = attr !== "href" && /^data:image\/(?:png|gif|jpeg|webp);/i.test(value);
-          const extensionImage = node.matches("img") && attr !== "href" && localImages
-            && /^(?:chrome|moz|edge)-extension:$/.test(url.protocol) && url.href.startsWith(localImages);
-          if (/^https?:$/.test(url.protocol) || imageData || extensionImage || (attr !== "href" && url.protocol === "blob:")) node.setAttribute(attr, url.href);
+          const extensionImage =
+            node.matches("img") &&
+            attr !== "href" &&
+            localImages &&
+            /^(?:chrome|moz|edge)-extension:$/.test(url.protocol) &&
+            url.href.startsWith(localImages);
+          if (
+            /^https?:$/.test(url.protocol) ||
+            imageData ||
+            extensionImage ||
+            (attr !== "href" && url.protocol === "blob:")
+          )
+            node.setAttribute(attr, url.href);
           else node.removeAttribute(attr);
-        } catch { node.removeAttribute(attr); }
+        } catch {
+          node.removeAttribute(attr);
+        }
       }
       if (node.matches("iframe")) {
         node.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
@@ -300,40 +404,67 @@
   function extractPage(doc, topicId, page, href, options = {}) {
     const records = [];
     const seen = new Set();
-    const replies = [...doc.querySelectorAll(".reply")].filter((node) => !node.closest("#cc98-comfort-app, .cc98-rebuild-conversation-layer"));
+    const replies = [...doc.querySelectorAll(".reply")].filter(
+      (node) => !node.closest("#cc98-comfort-app, .cc98-rebuild-conversation-layer")
+    );
     for (const [index, source] of replies.entries()) {
       const post = document.importNode(source, true);
-      if (isHotPostNode(post)) continue;
-      const explicit = post.querySelector(".reply-floor")?.textContent?.trim().match(/^#?\s*(\d+)$/);
-      const floor = Number(explicit?.[1] || post.getAttribute("data-floor") || ((page - 1) * 10 + index + 1));
+      if (runtime.isHotPostNode(post)) continue;
+      const explicit = post
+        .querySelector(".reply-floor")
+        ?.textContent?.trim()
+        .match(/^#?\s*(\d+)$/);
+      const floor = Number(
+        explicit?.[1] || post.getAttribute("data-floor") || (page - 1) * 10 + index + 1
+      );
       const key = core.keyOf(topicId, floor);
       if (!key || seen.has(key)) continue;
-      const body = findPostContentNode(post);
+      const body = runtime.findPostContentNode(post);
       if (!body && !options.archive) continue;
       seen.add(key);
       const content = options.archive
-        ? (body && sanitizePostContent(cloneContentWithHiddenQuotes(body))) || document.createElement("div")
+        ? (body && runtime.sanitizePostContent(runtime.cloneContentWithHiddenQuotes(body))) ||
+          document.createElement("div")
         : body.cloneNode(true);
       const references = readReferences(content, topicId, href);
       cleanContent(content, href);
       const author = post.querySelector('a[href*="/user/id/"], a[href*="/user/name/"]');
-      const anonymousCode = getAnonymousPostCode(post);
-      const user = anonymousCode ? `匿名 ${anonymousCode}` : (author?.textContent.trim() || "CC98 用户");
+      const anonymousCode = runtime.getAnonymousPostCode(post);
+      const user = anonymousCode
+        ? `匿名 ${anonymousCode}`
+        : author?.textContent.trim() || "CC98 用户";
       const uid = author?.getAttribute("href")?.match(/\/user\/id\/(\d+)/)?.[1] || "";
-      const avatar = getPostAvatar(post, author?.getAttribute("href") || "");
-      const record = { topicId: String(topicId), floor, references, user, uid: options.archive && anonymousCode ? "" : uid, avatar,
+      const avatar = runtime.getPostAvatar(post, author?.getAttribute("href") || "");
+      const record = {
+        topicId: String(topicId),
+        floor,
+        references,
+        user,
+        uid: options.archive && anonymousCode ? "" : uid,
+        avatar,
         metrics: globalThis.CC98RebornContentFilter?.metrics(post),
         contentHtml: content.outerHTML,
-        publishedAt: post.textContent.match(/发表于\s+([0-9:-]+\s+[0-9:]+)/)?.[1] || "" };
+        publishedAt: post.textContent.match(/发表于\s+([0-9:-]+\s+[0-9:]+)/)?.[1] || ""
+      };
       if (options.archive) {
-        const signature = getPostSignatureContent(post);
+        const signature = runtime.getPostSignatureContent(post);
         record.signatureHtml = signature ? cleanContent(signature, href).outerHTML : "";
         const extra = document.createElement("div");
-        for (const node of new Set([findPostVoteContentNode(post), findPostLotteryContentNode(post), post.querySelector(".awardInfo")].filter(Boolean))) {
+        for (const node of new Set(
+          [
+            runtime.findPostVoteContentNode(post),
+            runtime.findPostLotteryContentNode(post),
+            post.querySelector(".awardInfo")
+          ].filter(Boolean)
+        )) {
           const clone = node.cloneNode(true);
           // Preserve static choices/results rather than live voting controls.
-          clone.querySelectorAll("form").forEach(form => form.replaceWith(...form.childNodes));
-          clone.querySelectorAll("button").forEach(button => button.replaceWith(document.createTextNode(button.textContent || "")));
+          clone.querySelectorAll("form").forEach((form) => form.replaceWith(...form.childNodes));
+          clone
+            .querySelectorAll("button")
+            .forEach((button) =>
+              button.replaceWith(document.createTextNode(button.textContent || ""))
+            );
           extra.append(clone);
         }
         record.extraHtml = cleanContent(extra, href).innerHTML;
@@ -341,45 +472,75 @@
       records.push(record);
     }
     let maxPage = page;
-    doc.querySelectorAll(".pagination .page-nav a[href], .cc98-rebuild-pager a[href], .ant-pagination a[href]").forEach((link) => {
-      const number = getTopicPageNumberFromHref(link.getAttribute("href"), topicId);
-      if (number) maxPage = Math.max(maxPage, number);
-    });
-    return options.archive ? { records, maxPage,
-      title: doc.querySelector("#essay1, .topicInfo-title h1, .topic-title")?.textContent.trim() || doc.title.replace(/\s*-\s*CC98论坛\s*$/, ""),
-      incompleteMedia: archivePendingMedia(doc).length,
-      incompleteQuotes: archiveExpansionControls(doc).filter(node => node.textContent.trim() === "展开剩余引用").length } : { records, maxPage };
+    doc
+      .querySelectorAll(
+        ".pagination .page-nav a[href], .cc98-rebuild-pager a[href], .ant-pagination a[href]"
+      )
+      .forEach((link) => {
+        const number = runtime.getTopicPageNumberFromHref(link.getAttribute("href"), topicId);
+        if (number) maxPage = Math.max(maxPage, number);
+      });
+    return options.archive
+      ? {
+          records,
+          maxPage,
+          title:
+            doc.querySelector("#essay1, .topicInfo-title h1, .topic-title")?.textContent.trim() ||
+            doc.title.replace(/\s*-\s*CC98论坛\s*$/, ""),
+          incompleteMedia: archivePendingMedia(doc).length,
+          incompleteQuotes: archiveExpansionControls(doc).filter(
+            (node) => node.textContent.trim() === "展开剩余引用"
+          ).length
+        }
+      : { records, maxPage };
   }
 
   function archiveExpansionControls(doc) {
-    return [...doc.querySelectorAll(".reply .hiddenImage")]
-      .filter(node => /^(?:点击查看图片|展开剩余引用)$/.test(node.textContent.trim()));
+    return [...doc.querySelectorAll(".reply .hiddenImage")].filter((node) =>
+      /^(?:点击查看图片|展开剩余引用)$/.test(node.textContent.trim())
+    );
   }
 
   function archivePendingMedia(doc) {
-    return [...doc.querySelectorAll(".reply .lazyload-placeholder, .reply .hiddenImage")]
-      .filter(node => node.classList.contains("lazyload-placeholder") || node.textContent.trim() === "点击查看图片");
+    return [...doc.querySelectorAll(".reply .lazyload-placeholder, .reply .hiddenImage")].filter(
+      (node) =>
+        node.classList.contains("lazyload-placeholder") ||
+        node.textContent.trim() === "点击查看图片"
+    );
   }
 
   async function hydrateArchiveFrameMedia(frame, session) {
-    const doc = frame.contentDocument, win = frame.contentWindow;
-    const saved = new Map(), attempts = new Map(), clicked = new WeakSet();
+    const doc = frame.contentDocument,
+      win = frame.contentWindow;
+    const saved = new Map(),
+      attempts = new Map(),
+      clicked = new WeakSet();
     // The forum replaces hidden-image controls with new LazyLoad components.
     // Re-discover those components after every expansion instead of scanning
     // once and clicking controls only after scrolling past their positions.
     const deadline = Date.now() + 10000;
-    const remember = node => { if (!saved.has(node)) saved.set(node, [node.scrollTop, node.scrollLeft]); };
-    const signalScroll = node => node.dispatchEvent(new win.Event("scroll", { bubbles: false }));
-    const reveal = node => {
+    const remember = (node) => {
+      if (!saved.has(node)) saved.set(node, [node.scrollTop, node.scrollLeft]);
+    };
+    const signalScroll = (node) => node.dispatchEvent(new win.Event("scroll", { bubbles: false }));
+    const reveal = (node) => {
       // scrollIntoView would also scroll the foreground containing the iframe.
       // Only move scroll containers inside the isolated reader document.
       for (let parent = node.parentElement; parent; parent = parent.parentElement) {
         if (parent === doc.scrollingElement) continue;
         const style = win.getComputedStyle(parent);
-        if (parent.clientHeight && parent.scrollHeight > parent.clientHeight + 1 && /auto|scroll|overlay/.test(style.overflowY)) {
+        if (
+          parent.clientHeight &&
+          parent.scrollHeight > parent.clientHeight + 1 &&
+          /auto|scroll|overlay/.test(style.overflowY)
+        ) {
           remember(parent);
-          const target = node.getBoundingClientRect(), box = parent.getBoundingClientRect();
-          parent.scrollTop += target.top - box.top - Math.max(0, (parent.clientHeight - Math.min(target.height, parent.clientHeight)) / 2);
+          const target = node.getBoundingClientRect(),
+            box = parent.getBoundingClientRect();
+          parent.scrollTop +=
+            target.top -
+            box.top -
+            Math.max(0, (parent.clientHeight - Math.min(target.height, parent.clientHeight)) / 2);
           signalScroll(parent);
         }
       }
@@ -387,11 +548,12 @@
       if (scrolling) {
         remember(scrolling);
         const box = node.getBoundingClientRect();
-        scrolling.scrollTop += box.top - Math.max(0, (win.innerHeight - Math.min(box.height, win.innerHeight)) / 2);
+        scrolling.scrollTop +=
+          box.top - Math.max(0, (win.innerHeight - Math.min(box.height, win.innerHeight)) / 2);
         signalScroll(scrolling);
       }
       signalScroll(win);
-      doc.querySelectorAll("audio,video").forEach(media => media.pause());
+      doc.querySelectorAll("audio,video").forEach((media) => media.pause());
     };
     try {
       for (let step = 0; step < 240 && Date.now() < deadline; step++) {
@@ -399,22 +561,32 @@
         const controls = archiveExpansionControls(doc);
         // The native ratings expander only reveals already-loaded rows. It can
         // mount more image placeholders, so handle it before the media pass.
-        const award = [...doc.querySelectorAll('.awardInfo button')]
-          .find(node => node.textContent.trim() === '显示全部' && !clicked.has(node));
-        const control = controls.find(node => !clicked.has(node)) || award;
+        const award = [...doc.querySelectorAll(".awardInfo button")].find(
+          (node) => node.textContent.trim() === "显示全部" && !clicked.has(node)
+        );
+        const control = controls.find((node) => !clicked.has(node)) || award;
         if (control) {
-          clicked.add(control); reveal(control); control.click();
+          clicked.add(control);
+          reveal(control);
+          control.click();
           await pause(80, session.controller.signal);
           continue;
         }
-        const pending = archivePendingMedia(doc).filter(node => node.classList.contains("lazyload-placeholder"));
+        const pending = archivePendingMedia(doc).filter((node) =>
+          node.classList.contains("lazyload-placeholder")
+        );
         if (!pending.length && !controls.length) break;
-        const target = pending.find(node => (attempts.get(node) || 0) < 3);
+        const target = pending.find((node) => (attempts.get(node) || 0) < 3);
         if (!target) {
           // Allow queued React updates to settle; permanently unresolved nodes
           // remain in the extraction result and are reported as partial media.
           await pause(200, session.controller.signal);
-          if (archivePendingMedia(doc).every(node => controls.includes(node) || (attempts.get(node) || 0) >= 3)) break;
+          if (
+            archivePendingMedia(doc).every(
+              (node) => controls.includes(node) || (attempts.get(node) || 0) >= 3
+            )
+          )
+            break;
           continue;
         }
         attempts.set(target, (attempts.get(target) || 0) + 1);
@@ -423,7 +595,10 @@
       }
       check(session);
     } finally {
-      saved.forEach(([top, left], node) => { node.scrollTop = top; node.scrollLeft = left; });
+      saved.forEach(([top, left], node) => {
+        node.scrollTop = top;
+        node.scrollLeft = left;
+      });
     }
   }
 
@@ -448,11 +623,13 @@
         if (top >= max) break;
       }
       // The native button reveals already-loaded rows without another request.
-      doc.querySelectorAll('.awardInfo button').forEach(button => {
-        if (button.textContent.trim() === '显示全部') button.click();
+      doc.querySelectorAll(".awardInfo button").forEach((button) => {
+        if (button.textContent.trim() === "显示全部") button.click();
       });
     } finally {
-      targets.forEach((target, index) => { target.scrollTop = saved[index]; });
+      targets.forEach((target, index) => {
+        target.scrollTop = saved[index];
+      });
     }
   }
 
@@ -478,7 +655,8 @@
         clearTimeout(timeout);
         signal.removeEventListener("abort", cancel);
         frame.remove();
-        if (error) reject(error); else resolve(result);
+        if (error) reject(error);
+        else resolve(result);
       };
       const cancel = () => finish(null, abortError());
       const poll = setInterval(() => {
@@ -486,26 +664,40 @@
           check(session);
           const doc = frame.contentDocument;
           if (!doc || doc.readyState === "loading" || hydrating) return;
-          const route = getCc98RoutePathFromHref(doc.URL) || new URL(doc.URL).pathname;
-          const target = getTopicPathTarget(route);
+          const route = runtime.getCc98RoutePathFromHref(doc.URL) || new URL(doc.URL).pathname;
+          const target = runtime.getTopicPathTarget(route);
           if (!target || target.topicId !== String(topicId) || target.page !== page) return;
           doc.querySelectorAll("audio, video").forEach((media) => media.pause());
-          const replies = [...doc.querySelectorAll(".reply .substance, .reply .mde-preview-content")];
-          const next = replies.map((node) => `${node.textContent.length}:${node.querySelectorAll("img, video, iframe").length}`).join("|");
+          const replies = [
+            ...doc.querySelectorAll(".reply .substance, .reply .mde-preview-content")
+          ];
+          const next = replies
+            .map(
+              (node) =>
+                `${node.textContent.length}:${node.querySelectorAll("img, video, iframe").length}`
+            )
+            .join("|");
           if (!next) return;
           stable = signature === next ? stable + 1 : 0;
           signature = next;
           if (stable < 2) return;
           hydrating = true;
-          hydrateFrameMedia(frame, session).then(() => {
-            check(session);
-            const result = extractPage(doc, topicId, page, href, session);
-            if (result.records.length) finish(result);
-            else hydrating = false;
-          }).catch((error) => finish(null, error));
-        } catch (error) { finish(null, error); }
+          hydrateFrameMedia(frame, session)
+            .then(() => {
+              check(session);
+              const result = extractPage(doc, topicId, page, href, session);
+              if (result.records.length) finish(result);
+              else hydrating = false;
+            })
+            .catch((error) => finish(null, error));
+        } catch (error) {
+          finish(null, error);
+        }
       }, 200);
-      const timeout = setTimeout(() => finish(null, new Error("页面未能加载，可能已删除、无权限或连接超时")), session.archive ? 25000 : 15000);
+      const timeout = setTimeout(
+        () => finish(null, new Error("页面未能加载，可能已删除、无权限或连接超时")),
+        session.archive ? 25000 : 15000
+      );
       signal.addEventListener("abort", cancel, { once: true });
       frame.src = href;
       session.layer.append(frame);
@@ -522,7 +714,11 @@
     signal.addEventListener("abort", cancel, { once: true });
     const timer = setTimeout(cancel, 12000);
     try {
-      const response = await fetch(href, { credentials: "include", cache: "no-store", signal: timeoutController.signal });
+      const response = await fetch(href, {
+        credentials: "include",
+        cache: "no-store",
+        signal: timeoutController.signal
+      });
       if (!response.ok) {
         const error = new Error(`页面请求失败（${response.status}）`);
         error.status = response.status;
@@ -538,7 +734,11 @@
       signal.removeEventListener("abort", cancel);
     }
     check(session);
-    if (!result?.records.length || session.archive && (result.incompleteMedia || result.incompleteQuotes)) result = await loadRenderedPage(topicId, page, session);
+    if (
+      !result?.records.length ||
+      (session.archive && (result.incompleteMedia || result.incompleteQuotes))
+    )
+      result = await loadRenderedPage(topicId, page, session);
     check(session);
     return result;
   }
@@ -546,36 +746,49 @@
   function integrate(session, topicId, page, result, remember = true) {
     if (remember) {
       const cached = cachedTopic(topicId, session.scope, true);
-      const foreground = String(topicId) === session.topicId && page === session.foregroundSnapshot?.page
-        ? session.foregroundSnapshot : undefined;
-      cached.set(page, { ...result,
-        foregroundRecords: result.foregroundRecords || cached.get(page)?.foregroundRecords || foreground?.records,
-        foregroundEnhancements: result.foregroundEnhancements || cached.get(page)?.foregroundEnhancements || foreground?.enhancements });
+      const foreground =
+        String(topicId) === session.topicId && page === session.foregroundSnapshot?.page
+          ? session.foregroundSnapshot
+          : undefined;
+      cached.set(page, {
+        ...result,
+        foregroundRecords:
+          result.foregroundRecords || cached.get(page)?.foregroundRecords || foreground?.records,
+        foregroundEnhancements:
+          result.foregroundEnhancements ||
+          cached.get(page)?.foregroundEnhancements ||
+          foreground?.enhancements
+      });
       schedulePersist();
     }
-    result.records.forEach((record) => session.records.set(core.keyOf(record.topicId, record.floor), record));
+    result.records.forEach((record) =>
+      session.records.set(core.keyOf(record.topicId, record.floor), record)
+    );
     session.loaded.add(`${topicId}:${page}`);
-    if (String(topicId) === session.topicId) session.maxPage = Math.max(session.maxPage, result.maxPage);
+    if (String(topicId) === session.topicId)
+      session.maxPage = Math.max(session.maxPage, result.maxPage);
   }
 
   function readSharedPage(topicId, page, session) {
-    const task = readQueue.catch(() => {}).then(async () => {
-      check(session);
-      // Recheck after entering the queue: another reader may have finished
-      // this page while we waited. Only one uncached page is read at a time.
-      const cached = !session.archive && cachedTopic(topicId, session.scope)?.get(page);
-      if (cached) return cached;
-      const wait = Math.max(0, 1000 - (Date.now() - lastReadAt));
-      if (wait) await pause(wait, session.controller.signal);
-      check(session);
-      lastReadAt = Date.now();
-      const result = await loadPage(topicId, page, session);
-      check(session);
-      // Archives must observe fresh pages without evicting or changing the
-      // conversation/search cache another reader may currently be using.
-      if (!session.archive) integrate(session, topicId, page, result);
-      return result;
-    });
+    const task = readQueue
+      .catch(() => {})
+      .then(async () => {
+        check(session);
+        // Recheck after entering the queue: another reader may have finished
+        // this page while we waited. Only one uncached page is read at a time.
+        const cached = !session.archive && cachedTopic(topicId, session.scope)?.get(page);
+        if (cached) return cached;
+        const wait = Math.max(0, 1000 - (Date.now() - lastReadAt));
+        if (wait) await pause(wait, session.controller.signal);
+        check(session);
+        lastReadAt = Date.now();
+        const result = await loadPage(topicId, page, session);
+        check(session);
+        // Archives must observe fresh pages without evicting or changing the
+        // conversation/search cache another reader may currently be using.
+        if (!session.archive) integrate(session, topicId, page, result);
+        return result;
+      });
     readQueue = task.catch(() => {});
     return task;
   }
@@ -586,36 +799,75 @@
     const layer = element("div", "cc98-topic-search-worker");
     layer.setAttribute("aria-hidden", "true");
     document.body.append(layer);
-    const session = { background: true, layer, topicId: String(info.topicId), scope: accountScope(),
-      controller: new AbortController(), records: new Map(), loaded: new Set(), maxPage: info.maxKnown || 1, archive: options.archive === true };
-    if (session.archive) return Object.freeze({
-      scope: session.scope,
-      cachedPages() { check(session); return new Map(); },
-      read(page) { return readSharedPage(session.topicId, page, session); },
-      dispose() { session.controller.abort(); layer.remove(); }
-    });
+    const session = {
+      background: true,
+      layer,
+      topicId: String(info.topicId),
+      scope: runtime.accountScope(),
+      controller: new AbortController(),
+      records: new Map(),
+      loaded: new Set(),
+      maxPage: info.maxKnown || 1,
+      archive: options.archive === true
+    };
+    if (session.archive)
+      return Object.freeze({
+        scope: session.scope,
+        cachedPages() {
+          check(session);
+          return new Map();
+        },
+        read(page) {
+          return readSharedPage(session.topicId, page, session);
+        },
+        dispose() {
+          session.controller.abort();
+          layer.remove();
+        }
+      });
     preferredTopic = session.topicId;
     cachedTopic(session.topicId, session.scope, true);
     if (options.refresh) {
       topicCache.delete(session.topicId);
       persistCache();
     }
-    const current = getTopicPageInfo();
+    const current = runtime.getTopicPageInfo();
     if (current?.topicId === session.topicId) {
       const result = extractPage(document, session.topicId, current.current, location.href);
       const minimum = (current.current - 1) * 10 + 1;
-      if (result.records.length && result.records.every(record => record.floor >= minimum && record.floor < minimum + 10)) {
-        if (!options.refresh && options.capture !== false) captureForeground(session, current.current, result);
-        else session.foregroundSnapshot = { page: current.current,
-          records: new Map(result.records.map(record => [core.keyOf(record.topicId, record.floor), JSON.stringify(record)])),
-          enhancements: new Map() };
+      if (
+        result.records.length &&
+        result.records.every((record) => record.floor >= minimum && record.floor < minimum + 10)
+      ) {
+        if (!options.refresh && options.capture !== false)
+          captureForeground(session, current.current, result);
+        else
+          session.foregroundSnapshot = {
+            page: current.current,
+            records: new Map(
+              result.records.map((record) => [
+                core.keyOf(record.topicId, record.floor),
+                JSON.stringify(record)
+              ])
+            ),
+            enhancements: new Map()
+          };
       }
     }
     return Object.freeze({
       scope: session.scope,
-      cachedPages() { check(session); return new Map(cachedTopic(session.topicId, session.scope)); },
-      read(page) { return readSharedPage(session.topicId, page, session); },
-      dispose() { session.controller.abort(); layer.remove(); persistCache(); }
+      cachedPages() {
+        check(session);
+        return new Map(cachedTopic(session.topicId, session.scope));
+      },
+      read(page) {
+        return readSharedPage(session.topicId, page, session);
+      },
+      dispose() {
+        session.controller.abort();
+        layer.remove();
+        persistCache();
+      }
     });
   }
 
@@ -630,7 +882,8 @@
     }
     for (let page = 1; page <= session.maxPage; page += 1) {
       const key = `${session.topicId}:${page}`;
-      if (!session.loaded.has(key) && !session.failed.has(key)) return { topicId: session.topicId, page };
+      if (!session.loaded.has(key) && !session.failed.has(key))
+        return { topicId: session.topicId, page };
     }
     return null;
   }
@@ -640,7 +893,10 @@
     // Loading a cross-topic ancestor also exposes other floors on that page;
     // incidental cross-topic replies are outside the downstream scan's scope.
     for (const [key, children] of graph.children) {
-      graph.children.set(key, new Set([...children].filter((child) => child.startsWith(`${session.topicId}:`))));
+      graph.children.set(
+        key,
+        new Set([...children].filter((child) => child.startsWith(`${session.topicId}:`)))
+      );
     }
     return graph;
   }
@@ -651,12 +907,17 @@
   }
 
   function focusRecord(session, key) {
-    const card = [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].find((node) => node.dataset.conversationKey === key);
+    const card = [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].find(
+      (node) => node.dataset.conversationKey === key
+    );
     if (card) {
       const viewport = session.scroll.getBoundingClientRect();
       const rect = card.getBoundingClientRect();
       if (rect.top < viewport.top || rect.bottom > viewport.bottom) {
-        session.scroll.scrollTo({ top: Math.max(0, session.scroll.scrollTop + rect.top - viewport.top - 12), behavior: "smooth" });
+        session.scroll.scrollTo({
+          top: Math.max(0, session.scroll.scrollTop + rect.top - viewport.top - 12),
+          behavior: "smooth"
+        });
       }
       card.classList.add("is-anchor-target");
       setTimeout(() => card.classList.remove("is-anchor-target"), 1000);
@@ -673,17 +934,32 @@
       const avatar = element("img");
       avatar.alt = "";
       avatar.loading = "lazy";
-      avatar.src = makeWebVpnCc98ResourceUrl(entry.record.avatar);
+      avatar.src = runtime.makeWebVpnCc98ResourceUrl(entry.record.avatar);
       author.append(avatar);
     }
-    author.append(element("strong", "", `${referenceLabel(entry.key, session)} · ${entry.record?.user || "未能读取"}`));
-    const badge = element("span", "cc98-rebuild-conversation-relation", entry.relation === "seed"
-      ? "当前楼层" : `${entry.relation === "upstream" ? "上游" : "下游"} · 第 ${entry.level} 级`);
+    author.append(
+      element(
+        "strong",
+        "",
+        `${referenceLabel(entry.key, session)} · ${entry.record?.user || "未能读取"}`
+      )
+    );
+    const badge = element(
+      "span",
+      "cc98-rebuild-conversation-relation",
+      entry.relation === "seed"
+        ? "当前楼层"
+        : `${entry.relation === "upstream" ? "上游" : "下游"} · 第 ${entry.level} 级`
+    );
     header.append(author, badge);
     card.append(header);
     const links = element("div", "cc98-rebuild-conversation-links");
     for (const parent of graph.parents.get(entry.key) || []) {
-      const button = element("button", "cc98-rebuild-conversation-link", `引用 ${referenceLabel(parent, session)}`);
+      const button = element(
+        "button",
+        "cc98-rebuild-conversation-link",
+        `引用 ${referenceLabel(parent, session)}`
+      );
       button.type = "button";
       button.addEventListener("click", () => {
         session.direction = "all";
@@ -695,21 +971,28 @@
     if (links.children.length) card.append(links);
     if (entry.record) {
       const record = entry.record;
-      const reason = shouldBlockRebuiltItem({ type: "post", uid: record.uid, user: record.user }) || globalThis.CC98RebornContentFilter?.reason(record, true) || globalThis.CC98RebornSemanticFilter?.reason(record, true) || "";
+      const reason =
+        runtime.shouldBlockRebuiltItem({ type: "post", uid: record.uid, user: record.user }) ||
+        globalThis.CC98RebornContentFilter?.reason(record, true) ||
+        globalThis.CC98RebornSemanticFilter?.reason(record, true) ||
+        "";
       if (reason && !session.revealed.has(entry.key)) {
         const reveal = element("button", "cc98-rebuild-conversation-link", `${reason} · 显示此楼`);
         reveal.type = "button";
-        reveal.addEventListener("click", () => { session.revealed.add(entry.key); render(session); });
+        reveal.addEventListener("click", () => {
+          session.revealed.add(entry.key);
+          render(session);
+        });
         card.append(reveal);
       } else {
         const source = element("div");
         source.innerHTML = record.contentHtml;
         const body = element("div", "cc98-rebuild-post-body cc98-rebuild-conversation-body");
-        const content = sanitizePostContent(source);
+        const content = runtime.sanitizePostContent(source);
         if (content) body.append(cleanContent(content, floorHref(record.topicId, record.floor)));
         else body.textContent = source.textContent;
-        filterBlacklistedQuotes(body, [...session.records.values()]);
-        stabilizeEmojiRendering(body);
+        runtime.filterBlacklistedQuotes(body, [...session.records.values()]);
+        runtime.stabilizeEmojiRendering(body);
         for (const group of quoteGroups(body)) {
           const details = element("details", "cc98-rebuild-conversation-quote");
           details.append(element("summary", "", "引用原文"));
@@ -727,7 +1010,9 @@
           session.seed = entry.key;
           session.direction = "all";
           render(session);
-          session.panel.querySelector(".cc98-rebuild-conversation-close").focus({ preventScroll: true });
+          session.panel
+            .querySelector(".cc98-rebuild-conversation-close")
+            .focus({ preventScroll: true });
           focusRecord(session, session.seed);
           if (!session.running) scan(session);
         });
@@ -740,7 +1025,15 @@
       footer.append(original);
       card.append(footer);
     } else {
-      card.append(element("p", "cc98-rebuild-muted", session.running ? "正在查找原楼层…" : "原楼层未能读取，可能已删除、无权限或位于未完成的页面。"));
+      card.append(
+        element(
+          "p",
+          "cc98-rebuild-muted",
+          session.running
+            ? "正在查找原楼层…"
+            : "原楼层未能读取，可能已删除、无权限或位于未完成的页面。"
+        )
+      );
     }
     return card;
   }
@@ -750,19 +1043,42 @@
     const graph = graphForSession(session);
     const entries = core.selectConversation(graph, session.seed, session.direction);
     const viewport = session.scroll.getBoundingClientRect();
-    const anchor = [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].find((node) => {
-      const rect = node.getBoundingClientRect();
-      return rect.bottom > viewport.top && rect.top < viewport.bottom;
-    });
+    const anchor = [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].find(
+      (node) => {
+        const rect = node.getBoundingClientRect();
+        return rect.bottom > viewport.top && rect.top < viewport.bottom;
+      }
+    );
     const anchorTop = anchor?.getBoundingClientRect().top;
     session.title.textContent = `查看对话 · ${referenceLabel(session.seed, session)}`;
-    session.tabs.querySelectorAll("button").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.direction === session.direction)));
+    session.tabs
+      .querySelectorAll("button")
+      .forEach((button) =>
+        button.setAttribute("aria-pressed", String(button.dataset.direction === session.direction))
+      );
     // Keep existing cards/media and the reader's position while pages arrive.
-    const previous = new Map([...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].map((node) => [node.dataset.conversationKey, node]));
+    const previous = new Map(
+      [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].map((node) => [
+        node.dataset.conversationKey,
+        node
+      ])
+    );
     const cards = new Map();
     for (const entry of entries) {
-      const contentRule = entry.record ? globalThis.CC98RebornContentFilter?.reason(entry.record, true) || globalThis.CC98RebornSemanticFilter?.reason(entry.record, true) || "" : "";
-      const token = JSON.stringify([entry.record, entry.relation, entry.level, [...graph.parents.get(entry.key) || []], session.revealed.has(entry.key), entry.record ? null : session.running, contentRule]);
+      const contentRule = entry.record
+        ? globalThis.CC98RebornContentFilter?.reason(entry.record, true) ||
+          globalThis.CC98RebornSemanticFilter?.reason(entry.record, true) ||
+          ""
+        : "";
+      const token = JSON.stringify([
+        entry.record,
+        entry.relation,
+        entry.level,
+        [...(graph.parents.get(entry.key) || [])],
+        session.revealed.has(entry.key),
+        entry.record ? null : session.running,
+        contentRule
+      ]);
       let card = previous.get(entry.key);
       if (!card || card.__conversationToken !== token) {
         const next = renderRecord(entry, graph, session);
@@ -778,7 +1094,11 @@
       wrapper.dataset.depth = String(branch.depth);
       if (branch.parentKey) wrapper.dataset.parentKey = branch.parentKey;
       if (branch.alias) {
-        const shortcut = element("button", "cc98-rebuild-conversation-shared cc98-rebuild-conversation-link", `${referenceLabel(branch.key, session)} · 同一回复，点击定位`);
+        const shortcut = element(
+          "button",
+          "cc98-rebuild-conversation-shared cc98-rebuild-conversation-link",
+          `${referenceLabel(branch.key, session)} · 同一回复，点击定位`
+        );
         shortcut.type = "button";
         shortcut.addEventListener("click", () => focusRecord(session, branch.key));
         wrapper.append(shortcut);
@@ -794,29 +1114,49 @@
     }
     core.buildConversationTree(graph, entries).forEach((branch) => appendBranch(branch, fragment));
     session.feed.replaceChildren(fragment);
-    const nextAnchor = anchor && [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].find((node) => node.dataset.conversationKey === anchor.dataset.conversationKey);
+    const nextAnchor =
+      anchor &&
+      [...session.feed.querySelectorAll(".cc98-rebuild-conversation-post")].find(
+        (node) => node.dataset.conversationKey === anchor.dataset.conversationKey
+      );
     if (nextAnchor) session.scroll.scrollTop += nextAnchor.getBoundingClientRect().top - anchorTop;
     const read = [...session.loaded].filter((key) => key.startsWith(`${session.topicId}:`)).length;
-    const missing = core.selectConversation(graph, session.seed).filter((entry) => !entry.record).length;
+    const missing = core
+      .selectConversation(graph, session.seed)
+      .filter((entry) => !entry.record).length;
     const remaining = Boolean(nextPage(session));
     const complete = !remaining && !session.failed.size && !missing;
     session.status.textContent = `${session.running ? "查找中" : complete ? "查找完成" : remaining && !session.failed.size ? "已暂停，可继续查找" : "查找未完成"} · 本帖 ${read}/${session.maxPage} 页 · ${entries.filter((entry) => entry.record).length} 个楼层${session.reusedPages.size ? ` · 复用缓存 ${session.reusedPages.size} 页` : ""}${session.failed.size ? ` · ${session.failed.size} 页读取失败` : ""}${missing ? ` · ${missing} 个原楼层未读取` : ""}`;
-    session.scanButton.textContent = session.running ? "停止查找" : session.failed.size ? "重试未读取页" : remaining ? "继续查找" : "刷新对话";
+    session.scanButton.textContent = session.running
+      ? "停止查找"
+      : session.failed.size
+        ? "重试未读取页"
+        : remaining
+          ? "继续查找"
+          : "刷新对话";
     session.errors.replaceChildren();
     if (session.failed.size) {
       const details = element("details");
       details.append(element("summary", "", "查看未读取的页面"));
-      for (const [key, message] of session.failed) details.append(element("p", "", `帖 ${key.split(":")[0]} · 第 ${key.split(":")[1]} 页：${message}`));
+      for (const [key, message] of session.failed)
+        details.append(
+          element("p", "", `帖 ${key.split(":")[0]} · 第 ${key.split(":")[1]} 页：${message}`)
+        );
       session.errors.append(details);
     }
     session.empty.hidden = entries.some((entry) => entry.relation !== "seed");
-    session.empty.textContent = complete ? "未发现与此楼直接或间接相连的引用回复。" : "暂未找到其他对话楼层，后续页面仍可能包含相关回复。";
+    session.empty.textContent = complete
+      ? "未发现与此楼直接或间接相连的引用回复。"
+      : "暂未找到其他对话楼层，后续页面仍可能包含相关回复。";
   }
 
   async function scan(session) {
     if (session.running || active !== session) return;
     restoreAvailablePages(session);
-    if (!nextPage(session)) { render(session); return; }
+    if (!nextPage(session)) {
+      render(session);
+      return;
+    }
     session.controller = new AbortController();
     session.running = true;
     render(session);
@@ -857,7 +1197,7 @@
   }
 
   function open(item, trigger) {
-    const info = getTopicPageInfo();
+    const info = runtime.getTopicPageInfo();
     const seed = info && core.keyOf(info.topicId, item.index);
     if (!seed) return;
     close();
@@ -887,33 +1227,84 @@
     const feed = element("div", "cc98-rebuild-conversation-feed");
     const empty = element("p", "cc98-rebuild-conversation-empty");
     scroll.append(errors, feed, empty);
-    panel.append(header, element("p", "cc98-rebuild-conversation-scope", "追溯引用的上游原楼层，并查找本帖中的下游回复。跨帖引用可追溯上游；下游仅检索本帖。"), toolbar, status, scroll);
+    panel.append(
+      header,
+      element(
+        "p",
+        "cc98-rebuild-conversation-scope",
+        "追溯引用的上游原楼层，并查找本帖中的下游回复。跨帖引用可追溯上游；下游仅检索本帖。"
+      ),
+      toolbar,
+      status,
+      scroll
+    );
     layer.append(panel);
-    const session = { layer, panel, title, tabs, status, scanButton, errors, feed, empty, scroll, trigger,
-      seed, topicId: info.topicId, maxPage: info.maxKnown, direction: "all", records: new Map(),
-      loaded: new Set(), failed: new Map(), revealed: new Set(), reusedPages: new Set(), running: false,
-      scope: accountScope(), pathname: location.pathname, controller: new AbortController() };
+    const session = {
+      layer,
+      panel,
+      title,
+      tabs,
+      status,
+      scanButton,
+      errors,
+      feed,
+      empty,
+      scroll,
+      trigger,
+      seed,
+      topicId: info.topicId,
+      maxPage: info.maxKnown,
+      direction: "all",
+      records: new Map(),
+      loaded: new Set(),
+      failed: new Map(),
+      revealed: new Set(),
+      reusedPages: new Set(),
+      running: false,
+      scope: runtime.accountScope(),
+      pathname: location.pathname,
+      controller: new AbortController()
+    };
     active = session;
     preferredTopic = String(info.topicId);
     const result = extractPage(document, info.topicId, info.current, location.href);
     // The selected rebuilt body may contain media restored from native API
     // snapshots. Prefer it without moving any node out of the foreground.
-    const current = result.records.find((record) => core.keyOf(record.topicId, record.floor) === seed);
+    const current = result.records.find(
+      (record) => core.keyOf(record.topicId, record.floor) === seed
+    );
     let enhanced;
     if (item.content) {
-      const content = cloneContentWithHiddenQuotes(item.content);
+      const content = runtime.cloneContentWithHiddenQuotes(item.content);
       const references = readReferences(content, info.topicId, location.href);
       cleanContent(content, location.href);
-      enhanced = { ...(current || {}), topicId: info.topicId, floor: Number(item.index), user: item.anonymousCode ? `匿名 ${item.anonymousCode}` : item.user,
-        uid: item.uid, avatar: item.avatar, metrics: item.metrics, publishedAt: item.publishedAt, contentHtml: content.outerHTML, references };
+      enhanced = {
+        ...(current || {}),
+        topicId: info.topicId,
+        floor: Number(item.index),
+        user: item.anonymousCode ? `匿名 ${item.anonymousCode}` : item.user,
+        uid: item.uid,
+        avatar: item.avatar,
+        metrics: item.metrics,
+        publishedAt: item.publishedAt,
+        contentHtml: content.outerHTML,
+        references
+      };
     }
     captureForeground(session, info.current, result, enhanced);
     restoreAvailablePages(session);
-    for (const [direction, label] of [["all", "全部"], ["upstream", "上游引用"], ["downstream", "下游回复"]]) {
+    for (const [direction, label] of [
+      ["all", "全部"],
+      ["upstream", "上游引用"],
+      ["downstream", "下游回复"]
+    ]) {
       const button = element("button", "", label);
       button.type = "button";
       button.dataset.direction = direction;
-      button.addEventListener("click", () => { session.direction = direction; render(session); });
+      button.addEventListener("click", () => {
+        session.direction = direction;
+        render(session);
+      });
       tabs.append(button);
     }
     scanButton.addEventListener("click", () => {
@@ -933,40 +1324,79 @@
         scan(session);
       }
     });
-    layer.addEventListener("click", (event) => { if (event.target === layer) close(); });
-    layer.addEventListener("wheel", (event) => {
-      if (!scroll.contains(event.target)) event.preventDefault();
-      event.stopPropagation();
-    }, { passive: false });
-    bindImageViewer(panel);
-    panel.addEventListener("click", (event) => {
-      const link = event.target.closest("a[href]");
-      if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      const topicId = link.dataset.cc98ConversationTopic;
-      const floor = Number(link.dataset.cc98ConversationFloor);
-      if (topicId && floor) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        session.direction = "all";
-        render(session);
-        focusRecord(session, core.keyOf(topicId, floor));
-      } else {
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-      }
-    }, true);
+    layer.addEventListener("click", (event) => {
+      if (event.target === layer) close();
+    });
+    layer.addEventListener(
+      "wheel",
+      (event) => {
+        if (!scroll.contains(event.target)) event.preventDefault();
+        event.stopPropagation();
+      },
+      { passive: false }
+    );
+    runtime.bindImageViewer(panel);
+    panel.addEventListener(
+      "click",
+      (event) => {
+        const link = event.target.closest("a[href]");
+        if (
+          !link ||
+          event.button !== 0 ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        const topicId = link.dataset.cc98ConversationTopic;
+        const floor = Number(link.dataset.cc98ConversationFloor);
+        if (topicId && floor) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          session.direction = "all";
+          render(session);
+          focusRecord(session, core.keyOf(topicId, floor));
+        } else {
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+      },
+      true
+    );
     session.onKeydown = (event) => {
       if (document.querySelector("#cc98-comfort-image-viewer, #cc98-image-link-menu")) return;
-      if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); close(); }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close();
+      }
       if (event.key !== "Tab") return;
-      const buttons = [...panel.querySelectorAll("button, a[href], summary")].filter((node) => node.getClientRects().length && !node.disabled);
-      const first = buttons[0], last = buttons[buttons.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { event.preventDefault(); last?.focus({ preventScroll: true }); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus({ preventScroll: true }); }
+      const buttons = [...panel.querySelectorAll("button, a[href], summary")].filter(
+        (node) => node.getClientRects().length && !node.disabled
+      );
+      const first = buttons[0],
+        last = buttons[buttons.length - 1];
+      if (
+        event.shiftKey &&
+        (document.activeElement === first || !panel.contains(document.activeElement))
+      ) {
+        event.preventDefault();
+        last?.focus({ preventScroll: true });
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus({ preventScroll: true });
+      }
     };
     document.addEventListener("keydown", session.onKeydown, true);
     session.guard = setInterval(() => {
-      if (accountScope() !== session.scope || location.pathname !== session.pathname || !layer.isConnected || lastSettings?.enabled === false) close();
+      if (
+        runtime.accountScope() !== session.scope ||
+        location.pathname !== session.pathname ||
+        !layer.isConnected ||
+        runtime.getSettings()?.enabled === false
+      )
+        close();
     }, 500);
     document.body.append(layer);
     render(session);
@@ -974,5 +1404,15 @@
     scan(session);
   }
 
-  globalThis.CC98RebornConversation = { open, close, readReferences, extractPage, createReader, refreshFilters() { if (active) render(active); } };
+  globalThis.CC98RebornConversation = {
+    configure,
+    open,
+    close,
+    readReferences,
+    extractPage,
+    createReader,
+    refreshFilters() {
+      if (active) render(active);
+    }
+  };
 })();

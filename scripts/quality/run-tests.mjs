@@ -5,11 +5,13 @@ import { spawnSync } from "node:child_process";
 const tests = [
   "tests/page-submit-monitor.test.js",
   "tests/openid-refresh.test.js",
+  "tests/extension-security.test.js",
   "tests/security-watermark.test.js",
   "tests/extended-ubb-core.test.js",
   "tests/markup-converter-core.test.js",
   "tests/question-mark-integration.test.js",
   "tests/conversation-core.test.js",
+  "tests/icons.test.js",
   "tests/media-resource-url.test.js",
   "tests/favorite-share-core.test.js",
   "tests/favorite-share-service.test.js",

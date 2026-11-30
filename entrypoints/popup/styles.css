@@ -1,0 +1,255 @@
+@import "../../src/theme-tokens.css";
+@import "tailwindcss" source(none);
+@import "@heroui/styles";
+
+@source "./**/*.{ts,tsx,html}";
+
+/* Follow the forum tone and palette instead of HeroUI's neutral defaults. The
+ * cc98 tokens already switch with [data-cc98-comfort-tone], so one mapping
+ * covers both tones and every palette. */
+:root.cc98-reborn-popup {
+  --font-sans:
+    "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC",
+    sans-serif;
+  --text-xs: 0.78125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm--line-height: 1.5;
+  --background: var(--cc98-comfort-bg);
+  --foreground: var(--cc98-comfort-text);
+  --surface: var(--cc98-comfort-surface);
+  --surface-foreground: var(--cc98-comfort-text);
+  --surface-secondary: var(--cc98-comfort-surface-2);
+  --surface-secondary-foreground: var(--cc98-comfort-text);
+  --surface-tertiary: var(--cc98-comfort-surface-3);
+  --surface-tertiary-foreground: var(--cc98-comfort-text);
+  --overlay: var(--cc98-comfort-surface);
+  --overlay-foreground: var(--cc98-comfort-text);
+  --muted: var(--cc98-comfort-muted);
+  --default: var(--cc98-comfort-surface-3);
+  --default-foreground: var(--cc98-comfort-text);
+  --border: var(--cc98-comfort-border);
+  --separator: var(--cc98-comfort-border);
+  --field-background: var(--cc98-comfort-surface-2);
+  --field-foreground: var(--cc98-comfort-text);
+  --field-placeholder: var(--cc98-comfort-subtle);
+  /* Card edges group content; control edges must stand out against the card. */
+  --control-edge: color-mix(in srgb, var(--cc98-comfort-subtle) 90%, var(--surface));
+  --field-border: var(--control-edge);
+  --field-border-hover: var(--cc98-comfort-muted);
+  --field-border-focus: var(--cc98-comfort-accent);
+  --border-width-field: 1px;
+  --accent: var(--cc98-comfort-accent);
+  --accent-foreground: var(--cc98-comfort-on-accent);
+  --focus: var(--cc98-comfort-accent);
+  --link: var(--cc98-comfort-link);
+  --danger: var(--cc98-comfort-danger);
+  --danger-foreground: var(--cc98-comfort-bg);
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --danger-soft-foreground: var(--danger);
+  --warning: var(--cc98-comfort-warning);
+  --success: var(--cc98-award-positive);
+  --segment: var(--cc98-comfort-surface-3);
+  --segment-foreground: var(--cc98-comfort-text);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  width: 380px;
+  max-height: 620px;
+  overflow: auto;
+  background: var(--cc98-comfort-bg);
+  color: var(--cc98-comfort-text);
+  font: 400 0.875rem/1.5 var(--font-sans);
+}
+
+:root.cc98-reborn-embedded body {
+  width: 100%;
+  max-height: none;
+  overflow: hidden;
+}
+
+a {
+  text-underline-offset: 2px;
+}
+
+.settings-sheet {
+  max-width: 44rem;
+  margin-inline: auto;
+  padding: 14px;
+}
+
+.settings-section {
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.settings-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.settings-sheet .radio__content,
+.settings-switch .label,
+.settings-slider .label {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+.settings-sheet .description {
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.settings-styles[data-orientation="horizontal"] {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 6px 12px;
+}
+
+.settings-sheet .radio__content {
+  min-height: 26px;
+  gap: 8px;
+}
+
+.settings-styles .radio {
+  gap: 0;
+}
+
+.settings-styles .description {
+  padding-inline-start: 24px;
+}
+
+.settings-switch .switch__content {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 36px;
+  padding-block: 5px;
+}
+
+.settings-sheet .switch__control {
+  box-shadow: inset 0 0 0 1px var(--control-edge);
+}
+
+.settings-sheet .switch[data-selected="true"] .switch__control {
+  box-shadow: none;
+}
+
+.settings-sheet .button {
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.settings-sheet :is(.button--secondary, .button--tertiary, .button--ghost) {
+  border: 1px solid var(--control-edge);
+  --button-fg: var(--foreground);
+  --button-bg: var(--surface-secondary);
+  --button-bg-hover: var(--surface-tertiary);
+}
+
+.settings-sheet .button--danger-soft {
+  border: 1px solid var(--danger);
+}
+
+.settings-sheet .about-toggle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.settings-palettes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.settings-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 5px;
+  border: 1px solid var(--control-edge);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.settings-palette:hover {
+  background: var(--surface-secondary);
+}
+
+.settings-palette[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--cc98-comfort-accent-2);
+}
+
+.settings-sheet :is(.settings-palette, .settings-color-swatch):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.settings-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 8px 12px;
+}
+
+.settings-color-pair {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.settings-sheet .input,
+.settings-color-swatch {
+  height: 34px;
+  border-radius: 7px;
+}
+
+.settings-sheet .input {
+  padding: 4px 8px;
+}
+
+.settings-color-swatch {
+  width: 34px;
+  padding: 4px;
+  border: 1px solid var(--control-edge);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.settings-color-swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.settings-color-swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: 3px;
+}
+
+.settings-slider {
+  padding-block: 5px 9px;
+}
+
+@media (min-width: 600px) {
+  :root.cc98-reborn-embedded .settings-sheet {
+    padding: 20px 24px;
+  }
+  :root.cc98-reborn-embedded .settings-section {
+    padding: 16px 20px;
+  }
+}
