@@ -63,6 +63,19 @@ pnpm preview
 先执行 `wxt build`，再加载 `dist/chrome-mv3` 的完整生产产物。用于确认打包后的压缩、
 资源路径和 manifest 与开发模式一致；日常改代码仍用 `pnpm dev`。
 
+## 离线验证生产扩展
+
+```sh
+pnpm build
+node tests/thread-reader-build.test.cjs
+node tests/question-mark-build.test.cjs
+node tests/private-message-pins-build.test.cjs
+node tests/private-message-times-build.test.cjs
+node tests/profile-autosave.test.cjs
+```
+
+这些测试覆盖帖内搜索、对话与存档，问号隐私与计数，私信置顶排序与最近消息时间，以及个人资料的空白点击保存、原生校验与失败重试。它们在临时 Chromium 中加载构建产物，使用模拟帖子、账号和服务，无需登录论坛。
+
 ## 无界面自检：`pnpm dev:check`
 
 ```sh

@@ -748,12 +748,6 @@
 }
 
 :root.cc98-comfort[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app
-  .cc98-rebuild-read-later-button {
-  font-size: 0 !important;
-}
-
-:root.cc98-comfort[data-cc98-comfort-style="ascii"]
   .cc98-rebuild-post:not(.cc98-rebuild-conversation-post) {
   display: grid;
   grid-template-columns: 144px minmax(0, 1fr);
@@ -829,7 +823,6 @@
   pointer-events: auto !important;
   border: 0 !important;
   border-radius: 0 !important;
-  font-size: 0 !important;
   transform: none !important;
   background: transparent !important;
 }

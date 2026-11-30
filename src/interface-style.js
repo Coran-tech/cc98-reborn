@@ -75,8 +75,7 @@
   const glyphSelector = [
     ".cc98-rebuild-icon-action",
     ".cc98-rebuild-vote-action",
-    ".cc98-message-pin",
-    ".cc98-rebuild-read-later-button"
+    ".cc98-message-pin"
   ].join(",");
   const glyphs = {
     评分: "[+/-]",
@@ -220,15 +219,13 @@
         glyph = control.dataset.actionKind === "dislike" ? "v" : "^";
       else if (control.matches(".cc98-message-pin"))
         glyph = control.getAttribute("aria-pressed") === "true" ? "[*]" : "[P]";
-      else if (control.matches(".cc98-rebuild-read-later-button"))
-        glyph = control.classList.contains("is-saved") ? "[*]" : "[+]";
       else glyph = glyphs[control.title] || "[...]";
       if (control.dataset.cc98AsciiGlyph !== glyph) control.dataset.cc98AsciiGlyph = glyph;
     });
     eachIn(root, toolbarSelector, (control) => {
       if (
         control.closest("[contenteditable]") ||
-        control.matches(".ubb-button-fontSize, .ubb-button-color")
+        control.matches(".ubb-button-fontSize, .ubb-button-color, [data-icon]")
       )
         return;
       const signature = [control.title, control.getAttribute("aria-label"), control.className]

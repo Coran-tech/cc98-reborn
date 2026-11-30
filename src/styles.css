@@ -3799,6 +3799,10 @@
   box-shadow: var(--cc98-comfort-shadow);
 }
 
+:root.cc98-comfort .cc98-rebuild-topic-locked-card > .cc98-icon {
+  margin-inline-end: 0.4em;
+}
+
 :root.cc98-comfort[data-cc98-comfort-tone="dark"] .cc98-rebuild-topic-locked-card {
   border-color: color-mix(in srgb, #fb7185 54%, var(--cc98-comfort-border));
   background: color-mix(in srgb, #7f1d1d 46%, var(--cc98-comfort-surface));
@@ -9930,6 +9934,170 @@
   line-height: 1 !important;
 }
 
+:root.cc98-comfort .cc98-rebuild-native-editor .cc98-compose-toolbar {
+  --tool-edge: color-mix(in srgb, var(--cc98-comfort-border) 70%, var(--cc98-comfort-subtle));
+  --tool-radius: 7px;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 0 !important;
+  padding: 5px 8px !important;
+  background: var(--cc98-comfort-surface-2) !important;
+
+  .cc98-compose-band-break {
+    flex: 0 0 100% !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    pointer-events: none;
+  }
+
+  > :is(
+    [data-cc98-compose-group],
+    .ubb-button-fontSize,
+    .ubb-button-color,
+    .cc98-rebuild-font-family-control,
+    .cc98-rebuild-dual-ubb-toolbar-actions
+  ),
+  > .cc98-local-syntax-tools > .cc98-local-syntax-trigger {
+    align-items: center !important;
+    box-sizing: border-box !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    margin: 3px 6px 3px 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    border: 1px solid var(--tool-edge) !important;
+    border-radius: var(--tool-radius) !important;
+    background: var(--cc98-comfort-surface) !important;
+    box-shadow: none !important;
+  }
+
+  > [data-cc98-compose-group] {
+    color: var(--cc98-comfort-text) !important;
+    width: auto !important;
+    min-width: 32px !important;
+    margin-inline-end: 0 !important;
+    padding: 0 6px !important;
+    border-radius: 0 !important;
+    border-inline-color: transparent !important;
+    font-size: 0 !important;
+  }
+  > [data-cc98-compose-group].cc98-tool-start {
+    border-inline-start-color: var(--tool-edge) !important;
+    border-start-start-radius: var(--tool-radius) !important;
+    border-end-start-radius: var(--tool-radius) !important;
+  }
+  > [data-cc98-compose-group].cc98-tool-end {
+    margin-inline-end: 6px !important;
+    border-inline-end-color: var(--tool-edge) !important;
+    border-start-end-radius: var(--tool-radius) !important;
+    border-end-end-radius: var(--tool-radius) !important;
+  }
+  > label.ubb-button-icon[for] {
+    pointer-events: auto !important;
+  }
+  > [data-cc98-compose-group]::before {
+    font-size: 0.82rem !important;
+  }
+  [data-icon]:has(> .cc98-compose-icon) {
+    font-size: 0 !important;
+  }
+  [data-icon]:has(> .cc98-compose-icon)::before,
+  > [data-cc98-compose-group] > :is(i, .fa, .ubb-button-icon) {
+    display: none !important;
+  }
+
+  > :is(
+      .ubb-button-fontSize,
+      .ubb-button-color,
+      .cc98-rebuild-font-family-control,
+      .cc98-rebuild-dual-ubb-toolbar-actions
+    )
+    > :is(button, select),
+  > .cc98-local-syntax-tools > .cc98-local-syntax-trigger {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 30px !important;
+    height: 30px !important;
+    min-height: 0 !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 0 7px !important;
+    gap: 3px !important;
+    border: 0 !important;
+    border-radius: max(0px, calc(var(--tool-radius) - 2px)) !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--cc98-comfort-text) !important;
+    font: 500 0.82rem/1 var(--cc98-comfort-font-body) !important;
+    white-space: nowrap !important;
+  }
+
+  > .cc98-local-syntax-tools {
+    margin: 3px 6px 3px 0 !important;
+  }
+  > .cc98-local-syntax-tools > .cc98-local-syntax-trigger {
+    height: 32px !important;
+    border: 1px solid var(--tool-edge) !important;
+    border-radius: var(--tool-radius) !important;
+    background: var(--cc98-comfort-surface) !important;
+  }
+  .cc98-rebuild-font-family-control > .cc98-rebuild-editor-font-select {
+    width: 92px !important;
+  }
+  > :is(.ubb-button-fontSize, .ubb-button-color, .cc98-rebuild-font-family-control)
+    > :is(
+      select,
+      .cc98-rebuild-font-family-reset,
+      .cc98-rebuild-font-size-trigger,
+      .cc98-rebuild-color-chooser
+    ) {
+    border-inline-start: 1px solid var(--cc98-comfort-border) !important;
+    border-radius: 0 !important;
+  }
+  .cc98-rebuild-color-swatch {
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    border: 1px solid var(--tool-edge) !important;
+    border-radius: 3px !important;
+  }
+  .cc98-rebuild-dual-ubb-toolbar-actions > .cc98-local-syntax-experimental-badge {
+    margin-inline-end: 5px;
+  }
+  > [data-cc98-compose-group]:hover,
+  > :is(
+      .ubb-button-fontSize,
+      .ubb-button-color,
+      .cc98-rebuild-font-family-control,
+      .cc98-rebuild-dual-ubb-toolbar-actions,
+      .cc98-local-syntax-tools
+    )
+    > :is(button, select):is(:hover, .is-active, [aria-expanded="true"]):not(:disabled) {
+    background: var(--cc98-comfort-accent-2) !important;
+    color: var(--cc98-comfort-accent) !important;
+  }
+  :is(button, select, label):focus-visible {
+    outline: 2px solid var(--cc98-comfort-accent) !important;
+    outline-offset: -2px !important;
+  }
+}
+
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  .cc98-rebuild-native-editor
+  .cc98-compose-toolbar {
+  --tool-radius: 0;
+  [data-icon][data-cc98-ascii-glyph]:has(> .cc98-compose-icon)::before {
+    content: attr(data-cc98-ascii-glyph) !important;
+    display: inline !important;
+    font: 700 0.8rem/1 var(--cc98-comfort-font-body) !important;
+  }
+}
+
 :root.cc98-comfort .cc98-rebuild-native-editor button[data-cc98-editor-label] {
   min-width: 40px !important;
   min-height: 36px !important;
@@ -11853,9 +12021,7 @@
   cursor: pointer;
 }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  :is(label[for], .user-center-config-avatar button, .user-center-config-avatar .ant-btn) {
+:root.cc98-comfort .cc98-rebuild-native-user-router label[for] {
   min-width: 118px !important;
   min-height: 38px !important;
   display: inline-flex !important;
@@ -11865,454 +12031,220 @@
   white-space: nowrap !important;
 }
 
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar {
+:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar[data-avatar-mode] {
+  --avatar-radius: 10px;
   display: grid !important;
-  grid-template-columns: 96px minmax(220px, 1fr) !important;
-  align-items: start !important;
+  grid-template-columns: 64px minmax(0, 1fr) !important;
+  gap: 12px 16px !important;
+  align-items: center !important;
   align-content: start !important;
-  gap: 18px !important;
-  width: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
   height: auto !important;
-  min-height: 0 !important;
-  min-width: 0 !important;
-  overflow: visible !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar > img:first-child {
-  width: 76px !important;
-  height: 76px !important;
-  border-radius: 50% !important;
-  object-fit: cover !important;
-  background: var(--cc98-comfort-surface) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar > div:nth-child(2) {
-  display: grid !important;
-  gap: 10px !important;
-  align-content: start !important;
-  min-width: 0 !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  > div:nth-child(2)
-  > div {
-  display: flex !important;
-  flex-wrap: wrap !important;
-  gap: 10px !important;
-  align-items: center !important;
-  min-width: 0 !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  label[for="uploadAvatar"] {
-  min-width: 150px !important;
-  min-height: 40px !important;
-  padding: 0 14px !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  label[for="uploadAvatar"]
-  p {
-  margin: 0 !important;
-  line-height: 1 !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  .config-submit-button {
-  width: max-content !important;
-  min-width: 96px !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview {
-  --cc98-avatar-crop-stage-size: 850px;
-  position: relative !important;
-  grid-column: 1 / -1 !important;
-  width: min(100%, var(--cc98-avatar-crop-stage-size)) !important;
-  max-width: 100% !important;
-  height: min(78vh, 760px) !important;
-  min-height: 520px !important;
-  margin: 2px 0 0 !important;
-  padding: 0 !important;
-  overflow: auto !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 14px !important;
-  background:
-    linear-gradient(
-      45deg,
-      color-mix(in srgb, var(--cc98-comfort-surface-2) 72%, transparent) 25%,
-      transparent 25%
-    ),
-    linear-gradient(
-      -45deg,
-      color-mix(in srgb, var(--cc98-comfort-surface-2) 72%, transparent) 25%,
-      transparent 25%
-    ),
-    linear-gradient(
-      45deg,
-      transparent 75%,
-      color-mix(in srgb, var(--cc98-comfort-surface-2) 72%, transparent) 75%
-    ),
-    linear-gradient(
-      -45deg,
-      transparent 75%,
-      color-mix(in srgb, var(--cc98-comfort-surface-2) 72%, transparent) 75%
-    ),
-    var(--cc98-comfort-surface) !important;
-  background-position:
-    0 0,
-    0 10px,
-    10px -10px,
-    -10px 0 !important;
-  background-size: 20px 20px !important;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cc98-comfort-surface) 80%, transparent) !important;
-  scrollbar-gutter: stable both-edges;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar:not(.cc98-avatar-crop-active)
-  > .user-center-config-avatar-preview,
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar:not(.cc98-avatar-crop-active)
-  > div[style*="height: 850px"],
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar:not(.cc98-avatar-crop-active)
-  > div[style*="height:850px"] {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  overflow: hidden !important;
-  box-shadow: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview[style*="opacity: 0"],
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview[style*="opacity:0"] {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  overflow: hidden !important;
-  box-shadow: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  > div:first-child {
-  position: relative !important;
-  width: var(--cc98-avatar-crop-stage-size) !important;
-  max-width: none !important;
-  min-height: var(--cc98-avatar-crop-stage-size) !important;
-  padding-bottom: 50px !important;
-  overflow: visible !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  > div:first-child[style*="width: 824px"] {
-  width: var(--cc98-avatar-crop-stage-size) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview canvas {
-  max-width: none !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  :is(#cover, .imgdata) {
-  box-sizing: border-box !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview #cover {
-  position: absolute !important;
-  inset: 0 auto auto 0 !important;
-  z-index: 2 !important;
-  border-radius: 0 !important;
-  background: rgba(14, 24, 31, 0.34) !important;
-}
-
-:root.cc98-comfort[data-cc98-comfort-tone="dark"]
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #cover {
-  background: rgba(0, 0, 0, 0.46) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview .imgdata {
-  position: absolute !important;
-  z-index: 3 !important;
-  overflow: hidden !important;
-  border: 0 !important;
-  outline: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  cursor: move !important;
-  touch-action: none !important;
-}
-
-:root.cc98-comfort[data-cc98-comfort-tone="dark"]
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  .imgdata {
-  border-color: transparent !important;
-  outline-color: transparent !important;
-  box-shadow: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  .imgdata::before {
-  content: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  .imgdata::after {
-  content: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  .imgdata
-  img:not([style*="display: none"]) {
-  display: block !important;
   width: 100% !important;
-  height: 100% !important;
-  border-radius: inherit !important;
-  object-fit: cover !important;
-  opacity: 0 !important;
-}
 
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview img {
-  max-width: none !important;
-  border-radius: 0 !important;
-  object-fit: contain !important;
-  user-select: none !important;
-  -webkit-user-drag: none !important;
+  & > img:first-child {
+    display: block;
+    width: 64px !important;
+    height: 64px !important;
+    margin: 0 !important;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 1px solid var(--cc98-comfort-border);
+  }
+  & > div:nth-child(2) {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 0;
+    width: auto !important;
+    margin: 0 !important;
+  }
+  & > div:nth-child(2) > div {
+    display: contents !important;
+  }
+  & :is(label[for="uploadAvatar"], [id="chooseDefaultAvatar"], .config-submit-button) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    min-width: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 36px !important;
+    padding: 5px 12px !important;
+    border-radius: var(--avatar-radius) !important;
+    margin: 0 !important;
+    font: inherit !important;
+    line-height: 1.4 !important;
+    white-space: nowrap;
+  }
+  & label[for="uploadAvatar"] {
+    order: 0;
+  }
+  & label[for="uploadAvatar"] p {
+    color: inherit !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font: inherit !important;
+  }
+  & #chooseDefaultAvatar {
+    order: 1;
+  }
+  & .config-submit-button {
+    order: 2;
+  }
+  &:not([data-avatar-mode="crop"]) .config-submit-button {
+    display: none !important;
+  }
+  & [role="status"] {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0 !important;
+    color: var(--cc98-comfort-muted) !important;
+    line-height: 1.45;
+  }
+  & [role="status"]:is(:empty, [hidden]) {
+    display: none !important;
+  }
+  & :is(label[for], button, [role="button"], #selector, #resize):focus-visible {
+    outline: 2px solid var(--cc98-comfort-accent) !important;
+    outline-offset: 2px;
+  }
+  & .user-center-config-avatar-preview {
+    display: none !important;
+    grid-column: 1/-1;
+    justify-self: start;
+    position: relative !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: fit-content !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: clamp(240px, 64vh, 642px);
+    overflow: auto !important;
+    opacity: 1 !important;
+    transition: none !important;
+    border: 1px solid var(--cc98-comfort-border);
+    border-radius: var(--avatar-radius);
+    background: var(--cc98-comfort-surface-2);
+  }
+  &[data-avatar-mode="crop"] .user-center-config-avatar-preview {
+    display: block !important;
+  }
+  & .user-center-config-avatar-preview > div:first-child {
+    display: block !important;
+    position: relative !important;
+    width: max-content !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    zoom: var(--cc98-avatar-zoom, 1);
+  }
+  & .user-center-config-avatar-preview #newAvatar,
+  & .user-center-config-avatar-preview > img,
+  & .user-center-config-avatar-preview + div {
+    display: none !important;
+  }
+  & canvas:not(#newAvatar) {
+    display: block;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+  & #cover {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    opacity: 1 !important;
+    background: rgb(0 0 0 / 52%) !important;
+  }
+  & .imgdata {
+    position: absolute !important;
+    overflow: hidden !important;
+    pointer-events: none;
+  }
+  & .imgdata img {
+    display: block !important;
+    position: relative !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    opacity: 1 !important;
+    pointer-events: none;
+  }
+  & #selector {
+    position: absolute !important;
+    box-sizing: border-box;
+    opacity: 1 !important;
+    background: transparent !important;
+    border: 2px solid white !important;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 55%);
+    touch-action: none;
+    cursor: move !important;
+  }
+  & #resize {
+    display: grid !important;
+    place-items: center;
+    position: absolute !important;
+    box-sizing: border-box;
+    transform: translate(-50%, -50%);
+    margin: 0 !important;
+    width: calc(22px / var(--cc98-avatar-zoom, 1)) !important;
+    height: calc(22px / var(--cc98-avatar-zoom, 1)) !important;
+    background: var(--cc98-comfort-surface) !important;
+    color: var(--cc98-comfort-text);
+    border: 1px solid var(--cc98-comfort-border) !important;
+    border-radius: var(--avatar-radius);
+    opacity: 1 !important;
+    touch-action: none;
+    cursor: nwse-resize !important;
+  }
+  & #resize::before {
+    content: "↘";
+    font: 600 calc(14px / var(--cc98-avatar-zoom, 1))/1 system-ui;
+  }
+  & .cc98-avatar-presets {
+    display: none !important;
+    grid-column: 1/-1;
+    grid-template-columns: repeat(auto-fill, minmax(46px, 60px));
+    align-items: start;
+    gap: 8px;
+    justify-content: start !important;
+  }
+  &[data-avatar-mode="presets"] .cc98-avatar-presets {
+    display: grid !important;
+  }
+  & .cc98-avatar-presets img {
+    display: block;
+    width: 100% !important;
+    box-sizing: border-box;
+    aspect-ratio: 1;
+    height: auto !important;
+    object-fit: cover;
+    margin: 0 !important;
+    cursor: pointer;
+    border-radius: var(--avatar-radius);
+    border: 1px solid var(--cc98-comfort-border);
+    background: var(--cc98-comfort-surface-2);
+  }
+  & .cc98-avatar-presets img:is(:hover, [aria-current="true"]) {
+    outline: 2px solid var(--cc98-comfort-accent);
+    outline-offset: 1px;
+  }
 }
-
-:root.cc98-comfort
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
   .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  .imgdata
-  img {
-  pointer-events: none !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview #selector {
-  position: absolute !important;
-  z-index: 4 !important;
-  border: 1px solid rgba(255, 255, 255, 0.92) !important;
-  outline: 1px solid color-mix(in srgb, var(--cc98-comfort-accent) 56%, rgba(37, 49, 58, 0.26)) !important;
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.34)) 33.333% 0 / 1px 100%
-      no-repeat,
-    linear-gradient(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.34)) 66.666% 0 / 1px 100%
-      no-repeat,
-    linear-gradient(90deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.34)) 0 33.333% / 100%
-      1px no-repeat,
-    linear-gradient(90deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.34)) 0 66.666% / 100%
-      1px no-repeat !important;
-  box-shadow:
-    inset 0 0 0 1px rgba(14, 24, 31, 0.18),
-    0 0 0 1px rgba(255, 255, 255, 0.38) !important;
-  cursor: move !important;
-  touch-action: none !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview #resize {
-  position: absolute !important;
-  z-index: 5 !important;
-  width: 24px !important;
-  height: 24px !important;
-  margin: 0 !important;
-  border: 2px solid var(--cc98-comfort-surface) !important;
-  border-radius: 50% !important;
-  background: var(--cc98-comfort-accent) !important;
-  box-shadow:
-    0 6px 14px rgba(14, 24, 31, 0.28),
-    inset 0 0 0 1px color-mix(in srgb, var(--cc98-comfort-accent) 72%, #ffffff) !important;
-  cursor: nwse-resize !important;
-  transform: translate(-50%, -50%) !important;
-  touch-action: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #resize::before,
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #resize::after {
-  content: "" !important;
-  position: absolute !important;
-  right: 6px !important;
-  bottom: 6px !important;
-  width: 8px !important;
-  height: 2px !important;
-  border-radius: 999px !important;
-  background: var(--cc98-comfort-surface) !important;
-  transform-origin: right center !important;
-  pointer-events: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #resize::before {
-  transform: rotate(45deg) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #resize::after {
-  transform: translateY(-5px) rotate(45deg) !important;
-}
-
-:root.cc98-comfort[data-cc98-comfort-tone="dark"]
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #selector {
-  border-color: rgba(245, 250, 247, 0.88) !important;
-  outline-color: color-mix(
-    in srgb,
-    var(--cc98-comfort-accent) 64%,
-    rgba(245, 250, 247, 0.32)
-  ) !important;
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.32),
-    0 0 0 1px rgba(245, 250, 247, 0.18) !important;
-}
-
-:root.cc98-comfort[data-cc98-comfort-tone="dark"]
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  #resize {
-  border-color: var(--cc98-comfort-surface) !important;
-  box-shadow:
-    0 8px 18px rgba(0, 0, 0, 0.42),
-    inset 0 0 0 1px color-mix(in srgb, var(--cc98-comfort-accent) 72%, #ffffff) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  + div[style*="height: 850px"] {
-  display: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  > div[style*="height: 850px"],
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  > div[style*="height:850px"] {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  > div:last-child:not(:nth-child(2)):not(.user-center-config-avatar-preview):not(
-    [style*="display: none"]
-  ) {
-  grid-column: 1 / -1 !important;
-  display: flex !important;
-  flex-wrap: wrap !important;
-  gap: 12px !important;
-  align-items: center !important;
-  margin: 0 !important;
-  padding: 14px !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 14px !important;
-  background: var(--cc98-comfort-surface) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar
-  > div:last-child:not(:nth-child(2)):not(.user-center-config-avatar-preview)
-  img {
-  width: 104px !important;
-  height: 104px !important;
-  margin: 0 !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 18px !important;
-  background: var(--cc98-comfort-surface-2) !important;
-  object-fit: cover !important;
-  cursor: pointer !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  > div:first-child
-  > div:last-child:not(.imgdata):not(#cover) {
-  flex-wrap: wrap !important;
-  gap: 12px !important;
-  width: 100% !important;
-  max-width: 820px !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  > div:first-child
-  > div:last-child:not(.imgdata):not(#cover):not([style*="display: none"]) {
-  display: flex !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .user-center-config-avatar-preview
-  > div:first-child
-  > div:last-child:not(.imgdata):not(#cover)
-  img {
-  width: 104px !important;
-  height: 104px !important;
-  margin: 0 !important;
-  border-radius: 16px !important;
-  cursor: pointer !important;
-  object-fit: cover !important;
-  background: var(--cc98-comfort-surface-2) !important;
+  .user-center-config-avatar[data-avatar-mode] {
+  --avatar-radius: 0px;
 }
 
 :root.cc98-comfort
@@ -12401,94 +12333,126 @@
   color: var(--cc98-comfort-text) !important;
 }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-editor-toolbar {
-  display: flex !important;
-  flex-wrap: wrap !important;
+:root.cc98-comfort .cc98-rebuild-native-user-router .cc98-profile-toolbar {
+  --tool-edge: color-mix(in srgb, var(--cc98-comfort-border) 70%, var(--cc98-comfort-subtle));
+  --tool-height: 32px;
+  --tool-radius: 7px;
+  --tool-face: var(--cc98-comfort-surface);
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px !important;
-  align-items: center !important;
   padding: 8px !important;
+  border-radius: 13px 13px 0 0;
   border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-surface-2) 82%,
-    var(--cc98-comfort-accent-2)
-  ) !important;
+  background: var(--cc98-comfort-surface-2) !important;
+  font-family: var(--cc98-comfort-font-body);
 }
 
-:root.cc98-comfort
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
   .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-editor-button {
-  min-width: 32px !important;
-  min-height: 30px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 6px !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 10px !important;
-  background: var(--cc98-comfort-surface) !important;
-  color: var(--cc98-comfort-text) !important;
-  padding: 0 9px !important;
-  font-size: 0.86rem !important;
-  font-weight: 760 !important;
-  line-height: 1 !important;
-  cursor: pointer !important;
+  .cc98-profile-toolbar {
+  --tool-radius: 0;
+  border-radius: 0;
 }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-editor-button:hover {
-  border-color: var(--cc98-comfort-accent) !important;
-  background: var(--cc98-comfort-accent-2) !important;
-  color: var(--cc98-comfort-accent) !important;
-}
+:root.cc98-comfort .cc98-rebuild-native-user-router .cc98-profile-toolbar {
+  .cc98-profile-toolbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-editor-button.is-active {
-  border-color: color-mix(
-    in srgb,
-    var(--cc98-comfort-accent) 54%,
-    var(--cc98-comfort-border)
-  ) !important;
-  background: var(--cc98-comfort-accent-2) !important;
-  color: var(--cc98-comfort-accent) !important;
-}
+  :is(
+    .cc98-profile-tool-group,
+    .cc98-rebuild-font-family-control,
+    .cc98-rebuild-font-size-split,
+    .cc98-rebuild-color-split
+  ) {
+    display: inline-flex !important;
+    align-items: center !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    height: auto !important;
+    min-height: var(--tool-height);
+    margin: 0 !important;
+    gap: 0 !important;
+    padding: 0 !important;
+    border: 1px solid var(--tool-edge) !important;
+    border-radius: var(--tool-radius) !important;
+    background: var(--tool-face) !important;
+  }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-editor-select {
-  height: 30px !important;
-  min-height: 30px !important;
-  min-width: 66px !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 10px !important;
-  background: var(--cc98-comfort-surface) !important;
-  color: var(--cc98-comfort-text) !important;
-  padding: 0 8px !important;
-  font-size: 0.86rem !important;
-  font-weight: 700 !important;
-}
+  .cc98-profile-tool-group {
+    flex-wrap: wrap;
+  }
+  .cc98-rebuild-typography-group {
+    max-width: 100%;
+  }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-editor-color
-  .sp-preview {
-  width: 18px !important;
-  height: 14px !important;
-  display: inline-block !important;
-  border: 1px solid color-mix(in srgb, var(--cc98-comfort-border) 78%, transparent) !important;
-  border-radius: 5px !important;
-  background: #ff6666;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22) !important;
+  :is(
+      .cc98-profile-tool-group,
+      .cc98-rebuild-font-family-control,
+      .cc98-rebuild-font-size-split,
+      .cc98-rebuild-color-split
+    )
+    > :is(button, select) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    min-width: 30px !important;
+    height: calc(var(--tool-height) - 2px) !important;
+    min-height: 0 !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 0 7px !important;
+    gap: 3px !important;
+    border: 0 !important;
+    border-radius: max(0px, calc(var(--tool-radius) - 2px)) !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--cc98-comfort-text) !important;
+    font: 500 0.82rem/1 var(--cc98-comfort-font-body) !important;
+    white-space: nowrap !important;
+    cursor: pointer;
+  }
+
+  .cc98-rebuild-font-family-control > select {
+    width: 92px !important;
+  }
+  .cc98-rebuild-font-size-split > select {
+    width: 62px !important;
+  }
+  :is(.cc98-rebuild-font-family-control, .cc98-rebuild-font-size-split, .cc98-rebuild-color-split)
+    > :is(select, .cc98-rebuild-font-family-reset, .cc98-rebuild-color-chooser) {
+    border-inline-start: 1px solid var(--cc98-comfort-border) !important;
+    border-radius: 0 !important;
+  }
+  :is(button, select):is(:hover, [aria-pressed="true"], [aria-expanded="true"]):not(:disabled) {
+    background: var(--cc98-comfort-accent-2) !important;
+    color: var(--cc98-comfort-accent) !important;
+  }
+  :is(button, select):focus-visible {
+    outline: 2px solid var(--cc98-comfort-accent) !important;
+    outline-offset: -2px !important;
+  }
+  button:disabled {
+    opacity: 0.45 !important;
+    cursor: default !important;
+  }
+  .cc98-rebuild-message-editor-color-label {
+    display: inline-flex;
+    align-items: center;
+  }
+  .cc98-rebuild-color-swatch.sp-preview {
+    width: 12px !important;
+    height: 12px !important;
+    margin: 0 !important;
+    border: 1px solid var(--tool-edge) !important;
+    border-radius: 3px !important;
+  }
 }
 
 :root.cc98-comfort .cc98-rebuild-native-user-router .cc98-rebuild-profile-signature-workspace {
@@ -17742,6 +17706,35 @@
   cursor: pointer;
 }
 
+/* Reserve one metadata column without moving the site's name or preview nodes. */
+:root.cc98-comfort
+  #cc98-comfort-app
+  .cc98-rebuild-native-message
+  .message-message-pInfo:has(> .cc98-dm-contact-time) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name time" "preview preview";
+  align-items: baseline;
+  column-gap: 6px;
+}
+:root.cc98-comfort .message-message-pInfo:has(> .cc98-dm-contact-time) > .message-message-pName {
+  grid-area: name;
+  min-width: 0;
+  padding-right: 0 !important;
+}
+:root.cc98-comfort .message-message-pInfo:has(> .cc98-dm-contact-time) > .message-message-pMessage {
+  grid-area: preview;
+}
+:root.cc98-comfort .cc98-rebuild-native-message .cc98-dm-contact-time {
+  grid-area: time;
+  color: var(--cc98-comfort-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 :root.cc98-comfort .cc98-rebuild-native-message .cc98-message-pin svg {
   width: 16px;
   height: 16px;
@@ -19386,37 +19379,6 @@
 
   :root.cc98-comfort .cc98-rebuild-native-user-nav .center-nav-item {
     margin-inline-start: 0;
-  }
-
-  :root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar {
-    grid-template-columns: 1fr !important;
-    gap: 14px !important;
-  }
-
-  :root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar > img:first-child {
-    width: 72px !important;
-    height: 72px !important;
-  }
-
-  :root.cc98-comfort .cc98-rebuild-native-user-router .user-center-config-avatar-preview {
-    width: 100% !important;
-    height: min(66vh, 620px) !important;
-    min-height: 420px !important;
-  }
-
-  :root.cc98-comfort
-    .cc98-rebuild-native-user-router
-    .user-center-config-avatar
-    > div:nth-child(2)
-    > div {
-    align-items: stretch !important;
-  }
-
-  :root.cc98-comfort
-    .cc98-rebuild-native-user-router
-    .user-center-config-avatar
-    :is(label[for="uploadAvatar"], button, .ant-btn) {
-    min-width: 0 !important;
   }
 
   :root.cc98-comfort .cc98-rebuild-native-user-router .user-center-myfollowings-user,

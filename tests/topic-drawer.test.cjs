@@ -868,7 +868,8 @@ async function testCompactTopbar({ page, worker, errors }) {
           hit:
             document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") ===
             rocket,
-          svg: Boolean(rocket.querySelector("svg path")),
+          iconOnly: rocket.querySelectorAll("svg").length === 1 && rocket.textContent.trim() === "",
+          accessibleName: rocket.getAttribute("aria-label"),
           outsideTools: !rocket.closest("details")
         },
         divider: document.querySelector(".cc98-topic-drawer-panel").getBoundingClientRect().x,
@@ -919,9 +920,10 @@ async function testCompactTopbar({ page, worker, errors }) {
     );
     assert(!value.horizontalOverflow, `${label}: no horizontal document overflow`);
     assert(
-      value.rocket.hit && value.rocket.svg && value.rocket.outsideTools,
-      `${label}: independent SVG button receives clicks`
+      value.rocket.hit && value.rocket.iconOnly && value.rocket.outsideTools,
+      `${label}: independent, icon-only button receives clicks`
     );
+    assert.equal(value.rocket.accessibleName, "回到页面顶部");
     assert.equal(value.rocket.width, 48);
     assert.equal(value.rocket.height, 48);
     assert.equal(value.rocket.radius, "50%");
@@ -930,7 +932,7 @@ async function testCompactTopbar({ page, worker, errors }) {
       `${label}: rocket stays in main pane`
     );
     measurements.push({ label, ...value });
-    checks += 12;
+    checks += 13;
   }
   for (const [style, sideTopbar] of [
     ["modern", false],

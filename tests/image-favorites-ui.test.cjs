@@ -53,7 +53,123 @@ function documentFor(entry, url) {
 const art =
   '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#e0e9d9"/><path d="M0 320 150 100 270 230 390 75 640 320v40H0Z" fill="#4c8278"/><circle cx="495" cy="80" r="33" fill="#cf9c55"/><text x="32" y="335" font-size="22" fill="white" font-family="sans-serif">CC98 / Image favorite fixture</text></svg>';
 
+// Load the shipped content scripts and service worker in isolated extension
+// worlds. The raw-script fixtures below cannot detect a lost bundle boundary.
+async function testBuild() {
+  const extension = path.join(root, "dist/chrome-mv3");
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    executablePath: await executable(),
+    headless: true,
+    ignoreDefaultArgs: ["--disable-extensions"],
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    viewport: { width: 1280, height: 900 }
+  });
+  const errors = [];
+  try {
+    await context.setOffline(true);
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.protocol === "chrome-extension:") return route.continue();
+      if (url.origin !== origin) return route.abort();
+      if (route.request().resourceType() === "document")
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: documentFor({ css: [], js: [] }, url.pathname)
+        });
+      if (url.pathname.startsWith("/fixture/"))
+        return route.fulfill({ contentType: "image/svg+xml", body: art });
+      if (url.pathname === "/tests/fixtures/native-forum.css")
+        return route.fulfill({ path: path.join(__dirname, "fixtures/native-forum.css") });
+      return route.abort();
+    });
+    await context.addInitScript(() => {
+      if (location.origin === "https://www.cc98.org" && !localStorage.getItem("userInfo"))
+        localStorage.setItem("userInfo", JSON.stringify({ id: 1234, name: "测试用户" }));
+    });
+    const worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
+    await worker.evaluate(() =>
+      chrome.storage.local.set({
+        cc98ComfortSettings: {
+          enabled: true,
+          rebuildUi: true,
+          prewarmPostImages: false,
+          previsitFirstPageForTopicImages: false
+        },
+        "cc98RebornOpenIdBinding:v1": {
+          bound: true,
+          userId: "1234",
+          userName: "测试用户",
+          boundAt: Date.now()
+        },
+        "cc98RebornUpdateStatus:v1": { ok: true, checkedAt: Date.now() }
+      })
+    );
+    const page = context.pages()[0] || (await context.newPage());
+    page.on("pageerror", (error) => errors.push(error.message));
+    const cdp = await context.newCDPSession(page);
+    cdp.on("Runtime.exceptionThrown", ({ exceptionDetails }) =>
+      errors.push(exceptionDetails.exception?.description || exceptionDetails.text)
+    );
+    await cdp.send("Runtime.enable");
+    page.setDefaultTimeout(6500);
+    await page.goto(topic);
+    const image = page.locator('#cc98-comfort-app img[alt="图片收藏测试一"]').first();
+    const floatingStar = page.locator(".cc98-image-favorite-hover");
+    await image.hover();
+    await floatingStar.click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".cc98-image-favorite-hover")?.getAttribute("aria-pressed") ===
+        "true"
+    );
+    const saved = await worker.evaluate(
+      async () =>
+        (await chrome.storage.local.get("cc98RebornImageFavorites:v1:uid:1234"))[
+          "cc98RebornImageFavorites:v1:uid:1234"
+        ]
+    );
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].url, firstImage);
+    assert.equal(saved[0].code, `[img]${firstImage}[/img]`);
+    assert.equal(saved[0].sourceHref, topic + "#1");
+    await image.click();
+    const star = page.locator(viewer + " .cc98-image-viewer-favorite");
+    assert.equal(await star.getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await star.getAttribute("aria-pressed"), "false");
+    await page.keyboard.press("Escape");
+    await page.goto(favorites);
+    const region = page.locator(".cc98-image-favorites-region");
+    await region.locator("summary").click();
+    const card = region.locator(".cc98-image-favorites-card");
+    assert.equal(
+      await card.locator(".cc98-image-favorites-source").getAttribute("href"),
+      topic + "#1"
+    );
+    await card.locator(".cc98-image-favorites-view").click();
+    await page.locator(viewer).waitFor();
+    assert.equal(await star.getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() =>
+      localStorage.setItem("userInfo", JSON.stringify({ id: 5678, name: "另一测试用户" }))
+    );
+    await page.reload();
+    await region.locator("summary").click();
+    await region.getByText("暂无图片收藏", { exact: true }).waitFor();
+    assert.equal(await card.count(), 0);
+    assert.deepEqual(errors, []);
+    console.log("Built MV3: image hover, viewer, stored UBB and source, account isolation passed.");
+  } catch (error) {
+    if (errors.length) console.error(errors.join("\n"));
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
+  if (process.argv.includes("--built")) return testBuild();
   await fs.mkdir(out, { recursive: true });
   const manifest = JSON.parse(await fs.readFile(path.join(root, "manifest.json"), "utf8"));
   const entry = manifest.content_scripts.find((s) => s.js.includes("src/content.js"));

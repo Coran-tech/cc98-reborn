@@ -7,15 +7,12 @@
     pins = [],
     loaded = false,
     busy = false;
-  let root = null;
+  let root = null,
+    runtime;
 
   function currentOwner() {
     try {
-      if (typeof hasVisibleCc98GuestLoginEntry === "function" && hasVisibleCc98GuestLoginEntry())
-        return "";
-      return core.uid(
-        typeof getCurrentReadLaterUserId === "function" ? getCurrentReadLaterUserId() : ""
-      );
+      return core.uid(runtime.ownerId());
     } catch {
       return "";
     }
@@ -113,10 +110,7 @@
     row.append(person);
     row.setAttribute("role", "link");
     row.tabIndex = 0;
-    const open = () => {
-      if (typeof navigateToRebuiltHref === "function")
-        navigateToRebuiltHref(`/message/message?id=${pin.uid}`);
-    };
+    const open = () => runtime.navigate(`/message/message?id=${pin.uid}`);
     row.addEventListener("click", (event) => {
       if (event.defaultPrevented || event.target.closest("button")) return;
       open();
@@ -131,8 +125,7 @@
   }
   function render() {
     if (!root?.isConnected) return;
-    const enabled =
-      typeof lastSettings === "undefined" || (lastSettings?.enabled && lastSettings?.rebuildUi);
+    const enabled = runtime.enabled();
     root.querySelectorAll(".message-message-pList").forEach((list) => {
       list.classList.toggle("cc98-message-pins-list", Boolean(enabled));
       if (!enabled) {
@@ -187,8 +180,7 @@
       await storage("set", { [key]: next });
       if (token === generation) pins = next;
     } catch (error) {
-      if (typeof showRebuiltTransientToast === "function")
-        showRebuiltTransientToast(root, `置顶保存失败：${error.message}`);
+      runtime.toast(root, `置顶保存失败：${error.message}`);
     } finally {
       if (token === generation) {
         busy = false;
@@ -197,6 +189,7 @@
     }
   }
   function mount(source) {
+    if (!runtime) return;
     root = source;
     const next = currentOwner();
     if (next !== owner || !loaded) {
@@ -247,5 +240,10 @@
     }
     if (changes.cc98ComfortSettings && root) queueMicrotask(() => mount(root));
   });
-  globalThis.CC98RebornPrivateMessagePins = Object.freeze({ mount });
+  globalThis.CC98RebornPrivateMessagePins = Object.freeze({
+    configure(context) {
+      runtime = context;
+    },
+    mount
+  });
 })();

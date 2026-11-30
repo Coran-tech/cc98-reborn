@@ -10,6 +10,7 @@ import {
   Switch
 } from "@heroui/react";
 import {
+  ArrowUpRight,
   Download,
   ExternalLink,
   Code2,
@@ -286,14 +287,10 @@ export default function App() {
   );
 
   return (
-    <div
-      ref={root}
-      className={`mx-auto w-full px-3 py-3 ${EMBEDDED ? "" : "min-w-[360px]"}`}
-      data-tone={tone}
-    >
-      <header className="mb-3 flex items-start justify-between gap-3">
+    <div ref={root} className="settings-sheet" data-tone={tone}>
+      <header className="mb-4 flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-foreground">CC98 Reborn</h1>
+          <h1 className="text-xl leading-7 font-semibold tracking-tight">CC98 Reborn</h1>
           <p className="text-xs text-muted">
             {EMBEDDED ? "插件设置 · 修改后自动保存" : "舒适阅读设置"}
           </p>
@@ -324,30 +321,22 @@ export default function App() {
                   <strong className="text-sm">Coran</strong>
                 </div>
                 <div className="mt-2 flex flex-col gap-1 text-xs">
-                  <a
-                    className="text-accent hover:underline"
-                    href="https://www.cc98.org/user/id/795406"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    CC98 主页
-                  </a>
-                  <a
-                    className="text-accent hover:underline"
-                    href="https://github.com/Coran-tech"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    GitHub 主页
-                  </a>
-                  <a
-                    className="text-accent hover:underline"
-                    href="https://github.com/Coran-tech/cc98-reborn/issues"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Bug 反馈
-                  </a>
+                  {[
+                    ["CC98 主页", "https://www.cc98.org/user/id/795406"],
+                    ["GitHub 主页", "https://github.com/Coran-tech"],
+                    ["Bug 反馈", "https://github.com/Coran-tech/cc98-reborn/issues"]
+                  ].map(([label, href]) => (
+                    <a
+                      key={href}
+                      className="inline-flex items-center gap-1 text-accent hover:underline"
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {label}
+                      <ArrowUpRight size={12} aria-hidden="true" focusable="false" />
+                    </a>
+                  ))}
                 </div>
               </div>
             ) : null}
@@ -382,6 +371,8 @@ export default function App() {
       <Section title="界面风格">
         <RadioGroup
           name="themeStyle"
+          aria-label="界面风格"
+          className="settings-styles"
           value={settings.themeStyle}
           onChange={(value) => updateSettings({ themeStyle: value })}
           orientation="horizontal"
@@ -402,11 +393,11 @@ export default function App() {
               </Radio.Control>
               ASCII / BBS
             </Radio.Content>
-            <Description>复古字符界面（实验性）</Description>
+            <Description>复古字符界面</Description>
           </Radio>
         </RadioGroup>
 
-        <div className="mt-3 flex flex-col gap-1">
+        <div className="mt-3 border-t border-border pt-1">
           <SwitchRow
             label="首页只保留十大"
             checked={settings.homeHotOnly}
@@ -433,6 +424,7 @@ export default function App() {
       >
         <RadioGroup
           name="themeMode"
+          aria-label="明暗模式"
           value={settings.themeMode}
           onChange={(value) => updateSettings({ themeMode: value })}
           orientation="horizontal"
@@ -477,7 +469,7 @@ export default function App() {
           </p>
         ) : null}
 
-        <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="论坛页面配色">
+        <div className="settings-palettes mt-3" role="radiogroup" aria-label="论坛页面配色">
           {palettes.map((palette) => {
             const selected = settings.themePalette === palette.id;
             return (
@@ -492,13 +484,11 @@ export default function App() {
                     : `主色 ${palette.primary}，副色 ${palette.secondary}`
                 }
                 onClick={() => updateSettings({ themePalette: palette.id })}
-                className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${
-                  selected ? "border-accent bg-accent/10" : "border-border bg-surface"
-                }`}
+                className="settings-palette"
               >
-                <span className="flex gap-1">
-                  <i className="size-3 rounded-full" style={{ background: palette.primary }} />
-                  <i className="size-3 rounded-full" style={{ background: palette.secondary }} />
+                <span className="flex gap-[3px]">
+                  <i className="size-2.5 rounded-full" style={{ background: palette.primary }} />
+                  <i className="size-2.5 rounded-full" style={{ background: palette.secondary }} />
                 </span>
                 {palette.id === "custom" ? "自定义" : ""}
               </button>
@@ -507,7 +497,7 @@ export default function App() {
         </div>
 
         {settings.themePalette === "custom" ? (
-          <div id="themeCustomControls" className="mt-3 flex flex-col gap-2">
+          <div id="themeCustomControls" className="settings-colors mt-3">
             <ColorField
               id="themeCustomPrimary"
               label="主色"
@@ -521,7 +511,7 @@ export default function App() {
               onChange={(themeCustomSecondary) => updateSettings({ themeCustomSecondary })}
             />
             {colorError ? (
-              <p id="themeCustomColorError" className="text-xs text-danger">
+              <p id="themeCustomColorError" className="col-span-full text-xs text-danger">
                 {colorError}
               </p>
             ) : null}
@@ -530,7 +520,7 @@ export default function App() {
       </Section>
 
       <Section title="浏览与阅读">
-        <div className="flex flex-col gap-1">
+        <div>
           <SwitchRow
             label="帖子侧拉窗"
             description="所有帖子列表中的标题都在右侧打开"
@@ -864,9 +854,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="mb-3 rounded-xl border border-border bg-surface p-3">
-      <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</h2>
+    <section className="settings-section">
+      <div className="mb-2.5 flex items-baseline justify-between gap-2">
+        <h2 className="settings-title">{title}</h2>
         {subtitle ? (
           <span id={subtitleId} className="text-xs text-muted">
             {subtitle}
@@ -892,15 +882,21 @@ function SwitchRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <Switch id={id} isSelected={Boolean(checked)} onChange={onChange} size="sm">
+    <Switch
+      className="settings-switch"
+      id={id}
+      isSelected={Boolean(checked)}
+      onChange={onChange}
+      size="sm"
+    >
       <Switch.Content>
+        <span className="grid min-w-0 gap-0.5">
+          <Label>{label}</Label>
+          {description ? <Description>{description}</Description> : null}
+        </span>
         <Switch.Control>
           <Switch.Thumb />
         </Switch.Control>
-        <div className="flex flex-col">
-          <Label className="text-xs">{label}</Label>
-          {description ? <Description className="text-xs">{description}</Description> : null}
-        </div>
       </Switch.Content>
     </Switch>
   );
@@ -926,7 +922,7 @@ function SliderRow({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="mb-2">
+    <div className="settings-slider">
       <Slider
         minValue={min}
         maxValue={max}
@@ -937,10 +933,8 @@ function SliderRow({
           if (typeof next === "number") onChange(next);
         }}
       >
-        <div className="flex items-center justify-between">
-          <Label className="text-xs">{label}</Label>
-          <span className="text-xs tabular-nums text-muted">{output}</span>
-        </div>
+        <Label>{label}</Label>
+        <Slider.Output className="text-xs tabular-nums text-muted">{output}</Slider.Output>
         <Slider.Track>
           <Slider.Fill />
           <Slider.Thumb />
@@ -963,7 +957,9 @@ function TimeField({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <Label className="text-xs text-muted">{label}</Label>
+      <Label htmlFor={id} className="text-xs text-muted">
+        {label}
+      </Label>
       <Input
         id={id}
         type="time"
@@ -989,19 +985,19 @@ function ColorField({
 }) {
   const normalized = ThemeCore.normalizeColor(value, "#000000");
   return (
-    <div className="flex items-end gap-2">
-      <div className="flex flex-col gap-1">
-        <Label className="text-xs text-muted">{label}</Label>
+    <div className="grid min-w-0 gap-1">
+      <Label htmlFor={id} className="text-xs text-muted">
+        {label}
+      </Label>
+      <div className="settings-color-pair">
         <input
           id={id}
           type="color"
           value={normalized}
           aria-label={`选择${label}`}
-          className="h-8 w-10 cursor-pointer rounded border border-border bg-transparent p-0"
+          className="settings-color-swatch"
           onChange={(event) => onChange(event.target.value)}
         />
-      </div>
-      <div className="flex-1">
         <Input
           id={id ? `${id}Hex` : undefined}
           key={value}
@@ -1010,7 +1006,7 @@ function ColorField({
           autoComplete="off"
           placeholder="#1f7166"
           aria-label={`${label} HEX`}
-          className="font-mono text-xs"
+          className="min-w-0 w-full font-mono text-xs"
           onBlur={(event) => {
             const next = ThemeCore.normalizeColor(event.target.value);
             if (next) onChange(next);

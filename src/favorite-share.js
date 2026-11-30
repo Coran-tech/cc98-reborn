@@ -3,6 +3,7 @@
 
   const core = globalThis.CC98RebornFavoriteShareCore;
   const serviceFactory = globalThis.CC98RebornFavoriteShareService;
+  let runtime = null;
   let active = null;
 
   function element(tag, className, text, key) {
@@ -21,11 +22,11 @@
   }
 
   function scope() {
-    return `${location.origin}:${getCc98AccountId(getStoredCc98UserInfo()) || "guest"}`;
+    return `${location.origin}:${runtime.accountId() || "guest"}`;
   }
 
   function route() {
-    return getCurrentCc98RoutePath();
+    return runtime.route();
   }
 
   function apiBase() {
@@ -40,8 +41,12 @@
   }
 
   function assertSession(session) {
-    if (active !== session || scope() !== session.scope || route() !== session.route
-      || localStorage.getItem("accessToken") !== session.tokenSnapshot) {
+    if (
+      active !== session ||
+      scope() !== session.scope ||
+      route() !== session.route ||
+      localStorage.getItem("accessToken") !== session.tokenSnapshot
+    ) {
       const error = new Error("页面或登录账号已变化，请重新打开分享收藏夹");
       error.code = "ACCOUNT_CHANGED";
       error.status = 401;
@@ -65,14 +70,22 @@
       request: async (path, options = {}) => {
         assertSession(session);
         const method = options.method || "GET";
-        const allowed = method === "GET"
-          ? /^\/(?:me\/favorite-topic-group|topic\/me\/favorite\?[^#]*|topic\/\d+\/isfavorite)$/.test(path)
-          : method === "PUT" && /^\/me\/favorite\/\d+\?groupid=\d+$/.test(path);
+        const allowed =
+          method === "GET"
+            ? /^\/(?:me\/favorite-topic-group|topic\/me\/favorite\?[^#]*|topic\/\d+\/isfavorite)$/.test(
+                path
+              )
+            : method === "PUT" && /^\/me\/favorite\/\d+\?groupid=\d+$/.test(path);
         if (!allowed) throw new Error("无效的收藏请求");
         const response = await fetch(`${apiBase()}${path}`, {
-          method, signal: options.signal, headers: { Authorization: authorization(), Accept: "application/json" },
-          credentials: /(?:^|\.)webvpn\.zju\.edu\.cn$/.test(location.hostname) ? "include" : "same-origin",
-          redirect: "error", cache: "no-store"
+          method,
+          signal: options.signal,
+          headers: { Authorization: authorization(), Accept: "application/json" },
+          credentials: /(?:^|\.)webvpn\.zju\.edu\.cn$/.test(location.hostname)
+            ? "include"
+            : "same-origin",
+          redirect: "error",
+          cache: "no-store"
         });
         assertSession(session);
         return response;
@@ -103,10 +116,12 @@
       session.exportButton.disabled = !hasSelectedGroup(session, session.exportGroup);
       session.targetGroup.disabled = !session.groups.length;
       session.exportGroup.disabled = !session.groups.length;
-      session.importButton.disabled = !hasSelectedGroup(session, session.targetGroup) || !session.decoded?.topics.length;
+      session.importButton.disabled =
+        !hasSelectedGroup(session, session.targetGroup) || !session.decoded?.topics.length;
       session.copy.disabled = !session.output.value;
       session.retry.hidden = !session.retryTopics.length;
-      session.retry.disabled = !hasSelectedGroup(session, session.targetGroup) || !session.retryTopics.length;
+      session.retry.disabled =
+        !hasSelectedGroup(session, session.targetGroup) || !session.retryTopics.length;
     }
   }
 
@@ -118,7 +133,12 @@
       assertSession(session);
       await action(session.controller.signal);
     } catch (error) {
-      if (active === session) setStatus(session, error.name === "AbortError" ? "已停止" : error.message, error.name !== "AbortError");
+      if (active === session)
+        setStatus(
+          session,
+          error.name === "AbortError" ? "已停止" : error.message,
+          error.name !== "AbortError"
+        );
     } finally {
       if (active === session) setBusy(session, false);
     }
@@ -131,7 +151,11 @@
       const hadOptions = select.options.length > 0;
       select.replaceChildren();
       for (const group of session.groups) {
-        const option = element("option", "", `${group.name}${Number.isFinite(group.count) ? `（${group.count}）` : ""}`);
+        const option = element(
+          "option",
+          "",
+          `${group.name}${Number.isFinite(group.count) ? `（${group.count}）` : ""}`
+        );
         option.value = String(group.id);
         select.append(option);
       }
@@ -163,7 +187,13 @@
       session.groups = await session.service.listGroups({ signal });
       assertSession(session);
       fillGroups(session);
-      setStatus(session, session.groups.length ? "选择收藏分组，或粘贴分享字符串开始导入。" : "没有可用的收藏分组，请刷新页面后重试。", !session.groups.length);
+      setStatus(
+        session,
+        session.groups.length
+          ? "选择收藏分组，或粘贴分享字符串开始导入。"
+          : "没有可用的收藏分组，请刷新页面后重试。",
+        !session.groups.length
+      );
     });
   }
 
@@ -174,8 +204,10 @@
       const group = session.groups.find((item) => Number(item.id) === id);
       if (!group) throw new Error("请选择要分享的收藏分组");
       setStatus(session, "正在读取完整收藏分组…");
-      const topics = await session.service.exportGroup(id, { signal,
-        onProgress: (progress) => setStatus(session, `正在读取「${group.name}」：已读取 ${progress.loaded} 条…`)
+      const topics = await session.service.exportGroup(id, {
+        signal,
+        onProgress: (progress) =>
+          setStatus(session, `正在读取「${group.name}」：已读取 ${progress.loaded} 条…`)
       });
       assertSession(session);
       session.output.value = core.encode({ name: group.name, topics });
@@ -213,7 +245,11 @@
     try {
       const data = core.decode(session.input.value);
       session.decoded = data;
-      const heading = element("p", "cc98-favorite-share-preview-title", `${data.name || "未命名收藏夹"} · ${data.topics.length} 条收藏`);
+      const heading = element(
+        "p",
+        "cc98-favorite-share-preview-title",
+        `${data.name || "未命名收藏夹"} · ${data.topics.length} 条收藏`
+      );
       const list = element("ol", "cc98-favorite-share-list");
       for (const topic of data.topics.slice(0, 50)) {
         const row = element("li");
@@ -225,11 +261,18 @@
         list.append(row);
       }
       session.preview.append(heading, list);
-      if (data.topics.length > 50) session.preview.append(element("p", "cc98-favorite-share-hint", "仅预览前 50 条，导入包含全部帖子。"));
-      session.importButton.disabled = !data.topics.length || !hasSelectedGroup(session, session.targetGroup);
-      setStatus(session, data.topics.length
-        ? `解析成功${data.duplicates ? `，已合并 ${data.duplicates} 条重复记录` : ""}。请选择目标分组后开始导入。`
-        : "这个分享收藏夹是空的。");
+      if (data.topics.length > 50)
+        session.preview.append(
+          element("p", "cc98-favorite-share-hint", "仅预览前 50 条，导入包含全部帖子。")
+        );
+      session.importButton.disabled =
+        !data.topics.length || !hasSelectedGroup(session, session.targetGroup);
+      setStatus(
+        session,
+        data.topics.length
+          ? `解析成功${data.duplicates ? `，已合并 ${data.duplicates} 条重复记录` : ""}。请选择目标分组后开始导入。`
+          : "这个分享收藏夹是空的。"
+      );
     } catch (error) {
       setStatus(session, error.message, true);
     }
@@ -246,25 +289,57 @@
       session.retryTopics = [];
       session.retry.hidden = true;
       setStatus(session, `正在导入到「${group.name}」…`);
-      const result = await session.service.importTopics(topics, groupId, { signal,
-        onProgress: (progress) => setStatus(session, `正在导入 ${progress.completed}/${progress.total}：新增 ${progress.added}，已有 ${progress.skipped}，失败 ${progress.failed}`)
+      const result = await session.service.importTopics(topics, groupId, {
+        signal,
+        onProgress: (progress) =>
+          setStatus(
+            session,
+            `正在导入 ${progress.completed}/${progress.total}：新增 ${progress.added}，已有 ${progress.skipped}，失败 ${progress.failed}`
+          )
       });
       if (active !== session) return;
       const remaining = [...result.failed, ...result.pending];
-      session.retryTopics = [...new Map(remaining.map((item) => [String(item.id), { id: String(item.id), title: item.title || "" }])).values()];
+      session.retryTopics = [
+        ...new Map(
+          remaining.map((item) => [
+            String(item.id),
+            { id: String(item.id), title: item.title || "" }
+          ])
+        ).values()
+      ];
       session.targetId = groupId;
       session.view.hidden = !result.added.length && !result.skipped.length;
       const stopped = result.stopped ? result.reason : "";
       const summary = `${stopped ? "已暂停" : "导入完成"}：新增 ${result.added.length} 条，已有 ${result.skipped.length} 条，失败 ${result.failed.length} 条，待处理 ${result.pending.length} 条。`;
-      setStatus(session, summary + (stopped ? ` ${stopped}` : ""), Boolean(result.failed.length || stopped));
-      if (result.retryAfter) session.result.append(element("p", "cc98-favorite-share-hint", `请等待 ${result.retryAfter} 秒后再重试。`));
+      setStatus(
+        session,
+        summary + (stopped ? ` ${stopped}` : ""),
+        Boolean(result.failed.length || stopped)
+      );
+      if (result.retryAfter)
+        session.result.append(
+          element("p", "cc98-favorite-share-hint", `请等待 ${result.retryAfter} 秒后再重试。`)
+        );
       if (remaining.length) {
         const details = element("details", "cc98-favorite-share-failures");
         details.append(element("summary", "", `查看失败或待处理的帖子（${remaining.length}）`));
         const list = element("ul", "cc98-favorite-share-list");
-        remaining.slice(0, 100).forEach((item) => list.append(element("li", "", `${item.title || `帖子 ${item.id}`} · ${item.reason || "待处理"}`)));
+        remaining
+          .slice(0, 100)
+          .forEach((item) =>
+            list.append(
+              element("li", "", `${item.title || `帖子 ${item.id}`} · ${item.reason || "待处理"}`)
+            )
+          );
         details.append(list);
-        if (remaining.length > 100) details.append(element("p", "cc98-favorite-share-hint", "仅显示前 100 条；重试会处理全部失败及待处理的帖子。"));
+        if (remaining.length > 100)
+          details.append(
+            element(
+              "p",
+              "cc98-favorite-share-hint",
+              "仅显示前 100 条；重试会处理全部失败及待处理的帖子。"
+            )
+          );
         session.result.append(details);
       }
     });
@@ -282,7 +357,7 @@
   }
 
   function open(trigger) {
-    if (!core || !serviceFactory) return;
+    if (!runtime || !core || !serviceFactory) return;
     close();
     const layer = element("div", "cc98-favorite-share-layer");
     const panel = element("section", "cc98-favorite-share-dialog");
@@ -301,8 +376,18 @@
     const exportPanel = element("section", "cc98-favorite-share-section");
     const importPanel = element("section", "cc98-favorite-share-section");
     importPanel.hidden = true;
-    const session = { layer, panel, trigger, scope: scope(), route: route(), tokenSnapshot: localStorage.getItem("accessToken"),
-      groups: [], retryTopics: [], decoded: null, busy: false };
+    const session = {
+      layer,
+      panel,
+      trigger,
+      scope: scope(),
+      route: route(),
+      tokenSnapshot: localStorage.getItem("accessToken"),
+      groups: [],
+      retryTopics: [],
+      decoded: null,
+      busy: false
+    };
     active = session;
     const switchTab = (mode) => {
       if (session.busy) return;
@@ -325,7 +410,13 @@
       return control;
     };
     session.exportGroup = field(exportPanel, "要分享的收藏分组", "select", "export-group");
-    exportPanel.append(element("p", "cc98-favorite-share-hint", "导出所选分组的全部分页，包含分组名称、帖子编号和标题。"));
+    exportPanel.append(
+      element(
+        "p",
+        "cc98-favorite-share-hint",
+        "导出所选分组的全部分页，包含分组名称、帖子编号和标题。"
+      )
+    );
     session.exportButton = button("生成分享字符串", "export", () => exportGroup(session));
     exportPanel.append(session.exportButton);
     session.output = field(exportPanel, "分享字符串", "textarea", "output");
@@ -334,14 +425,20 @@
     session.output.placeholder = "生成后即可复制给其他人";
     session.copy = button("复制字符串", "copy", () => copyOutput(session));
     exportPanel.append(session.copy);
-    session.exportGroup.addEventListener("change", () => { session.output.value = ""; setBusy(session, false); });
+    session.exportGroup.addEventListener("change", () => {
+      session.output.value = "";
+      setBusy(session, false);
+    });
 
     session.input = field(importPanel, "粘贴分享字符串", "textarea", "input");
     session.input.rows = 5;
     session.input.maxLength = core.MAX_SHARE_LENGTH;
     session.input.placeholder = "CC98F1.…";
     session.input.spellcheck = false;
-    session.input.addEventListener("input", () => { resetPreview(session); setStatus(session, "点击解析，查看分享收藏夹内容。"); });
+    session.input.addEventListener("input", () => {
+      resetPreview(session);
+      setStatus(session, "点击解析，查看分享收藏夹内容。");
+    });
     importPanel.append(button("解析字符串", "decode", () => decodeInput(session)));
     session.preview = element("div", "cc98-favorite-share-preview", undefined, "preview");
     importPanel.append(session.preview);
@@ -353,13 +450,17 @@
       session.result.replaceChildren();
       setBusy(session, false);
     });
-    importPanel.append(element("p", "cc98-favorite-share-hint", "已收藏的帖子会跳过，并保留原分组。"));
+    importPanel.append(
+      element("p", "cc98-favorite-share-hint", "已收藏的帖子会跳过，并保留原分组。")
+    );
     const actions = element("div", "cc98-favorite-share-actions");
     session.importButton = button("开始导入", "import", () => importTopics(session));
     session.retry = button("重试失败 / 继续剩余", "retry", () => importTopics(session, true));
     session.retry.hidden = true;
     session.view = button("查看目标分组", "view", () => {
-      const href = makeAbsoluteCc98Url(`/usercenter/myfavorites/order/2/group/${session.targetId}/1`);
+      const href = runtime.absoluteUrl(
+        `/usercenter/myfavorites/order/2/group/${session.targetId}/1`
+      );
       close();
       location.assign(href);
     });
@@ -382,23 +483,51 @@
     footer.append(session.status, session.stop, reloadGroups);
     panel.append(header, tabs, body, footer);
     layer.append(panel);
-    layer.addEventListener("click", (event) => { if (event.target === layer) close(); });
-    layer.addEventListener("wheel", (event) => {
-      if (!body.contains(event.target)) event.preventDefault();
-      event.stopPropagation();
-    }, { passive: false });
+    layer.addEventListener("click", (event) => {
+      if (event.target === layer) close();
+    });
+    layer.addEventListener(
+      "wheel",
+      (event) => {
+        if (!body.contains(event.target)) event.preventDefault();
+        event.stopPropagation();
+      },
+      { passive: false }
+    );
     session.onKeydown = (event) => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); close(); return; }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        close();
+        return;
+      }
       if (event.key !== "Tab") return;
-      const controls = [...panel.querySelectorAll("button, select, textarea, a[href], summary")].filter((node) => !node.disabled && node.getClientRects().length);
-      const first = controls[0], last = controls[controls.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      const controls = [
+        ...panel.querySelectorAll("button, select, textarea, a[href], summary")
+      ].filter((node) => !node.disabled && node.getClientRects().length);
+      const first = controls[0],
+        last = controls[controls.length - 1];
+      if (
+        event.shiftKey &&
+        (document.activeElement === first || !panel.contains(document.activeElement))
+      ) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
     document.addEventListener("keydown", session.onKeydown, true);
     session.guard = setInterval(() => {
-      if (scope() !== session.scope || route() !== session.route || localStorage.getItem("accessToken") !== session.tokenSnapshot
-        || !layer.isConnected || lastSettings?.enabled === false) close();
+      if (
+        scope() !== session.scope ||
+        route() !== session.route ||
+        localStorage.getItem("accessToken") !== session.tokenSnapshot ||
+        !layer.isConnected ||
+        !runtime.enabled()
+      )
+        close();
     }, 500);
     session.service = makeService(session);
     document.body.append(layer);
@@ -407,6 +536,7 @@
   }
 
   function mount(router) {
+    if (!runtime) return;
     const existing = router.querySelector("[data-favorite-share-open]");
     if (!/^\/usercenter\/myfavorites(?:\/|$)/i.test(route())) {
       existing?.remove();
@@ -421,5 +551,12 @@
     else router.prepend(trigger);
   }
 
-  globalThis.CC98RebornFavoriteShare = { open, close, mount };
+  globalThis.CC98RebornFavoriteShare = {
+    open,
+    close,
+    mount,
+    configure(services) {
+      runtime = services;
+    }
+  };
 })();

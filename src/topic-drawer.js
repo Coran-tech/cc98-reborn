@@ -409,7 +409,7 @@
       typeof createBackTop === "function"
         ? createBackTop()
         : (() => {
-            const button = node("button", "cc98-topic-drawer-back-top", "回到顶部");
+            const button = node("button", "cc98-topic-drawer-back-top");
             button.type = "button";
             button.title = "回到页面顶部";
             button.setAttribute("aria-label", "回到页面顶部");
@@ -419,9 +419,12 @@
             return button;
           })();
     backTop.className = "cc98-topic-drawer-back-top";
-    const backTopIcon = globalThis.CC98RebornIcons?.create?.("arrow-up", { size: 20 });
-    if (backTopIcon) backTop.append(backTopIcon);
-    else
+    if (globalThis.CC98RebornIcons?.set) {
+      const icon = node("span", "cc98-icon-button");
+      icon.setAttribute("aria-hidden", "true");
+      globalThis.CC98RebornIcons.set(icon, "arrow-up", { size: 24 });
+      backTop.replaceChildren(icon);
+    } else
       backTop.innerHTML =
         '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 16V9c0-3 4-7 4-7s4 4 4 7v7H8Z"/><circle cx="12" cy="9" r="1.5"/><path d="m8 11-3 4v4l3-2m8-6 3 4v4l-3-2M10 19l-1 3m3-3v2m2-2 1 3"/></svg>';
     layer.append(backTop);

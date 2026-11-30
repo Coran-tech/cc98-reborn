@@ -1,5 +1,6 @@
 (() => {
   "use strict";
+  let runtime;
   let bound = false,
     hover = null,
     activeImage = null;
@@ -18,26 +19,18 @@
       conversation?.querySelector(".cc98-rebuild-conversation-link")?.href ||
       reply?.dataset.cc98ReplyHref ||
       "";
-    if (
-      !sourceHref &&
-      /\/topic\/\d+/.test(
-        typeof getCurrentCc98RoutePath === "function"
-          ? getCurrentCc98RoutePath()
-          : location.pathname
-      )
-    ) {
+    if (!sourceHref && /\/topic\/\d+/.test(runtime.route())) {
       sourceHref = location.href.split("#")[0];
       const floor = node?.closest?.("[data-post-floor]")?.dataset.postFloor;
       if (floor) sourceHref += `#${floor}`;
     }
-    if (sourceHref && typeof makeAbsoluteCc98Url === "function")
-      sourceHref = makeAbsoluteCc98Url(sourceHref);
+    if (sourceHref) sourceHref = runtime.absoluteUrl(sourceHref);
     const sourceTitle =
       item?.sourceTitle ||
       node?.dataset.cc98FavoriteSourceTitle ||
       titleLink?.textContent ||
       (sourceHref ? document.title.replace(/\s*[-–|]\s*CC98论坛.*$/, "") : "");
-    return { url: item?.src || (node ? getViewerImageSrc(node) : ""), sourceHref, sourceTitle };
+    return { url: item?.src || (node ? runtime.imageSrc(node) : ""), sourceHref, sourceTitle };
   }
 
   function refresh(button) {
@@ -74,8 +67,7 @@
       try {
         await library().toggle(data);
       } catch (error) {
-        if (typeof showRebuiltTransientToast === "function")
-          showRebuiltTransientToast(button, error.message || "图片收藏失败");
+        runtime.toast(button, error.message || "图片收藏失败");
       } finally {
         button.disabled = false;
         refreshControls();
@@ -102,11 +94,10 @@
       )
     )
       return false;
-    if (typeof lastSettings !== "undefined" && (!lastSettings?.enabled || !lastSettings?.rebuildUi))
-      return false;
+    if (!runtime.enabled()) return false;
     // Existing emojis are already reusable in the six native categories. Only
     // forum-hosted images enter URL-based favorites, never extension assets.
-    return isImageViewerCandidate(image) && /^https?:/i.test(getViewerImageSrc(image));
+    return runtime.isCandidate(image) && /^https?:/i.test(runtime.imageSrc(image));
   }
 
   function show(image) {
@@ -137,7 +128,7 @@
   }
 
   function bind() {
-    if (bound || !library()) return;
+    if (bound || !runtime || !library()) return;
     bound = true;
     library().subscribe(refreshControls);
     // One delegated control, not a wrapper/listener for every image. Lazy loads,
@@ -183,7 +174,7 @@
   function viewerButton() {
     bind();
     hide();
-    if (!library()) return null;
+    if (!runtime || !library()) return null;
     const button = createButton("cc98-image-viewer-favorite");
     library()
       .list()
@@ -198,5 +189,12 @@
     refresh(button);
   }
 
-  globalThis.CC98RebornImageFavoriteControls = Object.freeze({ bind, viewerButton, setViewerItem });
+  globalThis.CC98RebornImageFavoriteControls = Object.freeze({
+    configure(context) {
+      runtime = context;
+    },
+    bind,
+    viewerButton,
+    setViewerItem
+  });
 })();

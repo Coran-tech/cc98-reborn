@@ -35,12 +35,23 @@ function declarations(file) {
   return names;
 }
 
-// These scripts intentionally run in the same classic-script context; unlike
-// a module bundle, their lexical declarations are shared across files.
+// Features wired through configure() must not borrow globals from other files.
+// Keep the legacy allowances only for scripts that still depend on them.
+const isolatedFeatures = new Set([
+  "src/image-favorite-controls.js",
+  "src/image-favorites.js",
+  "src/new-topics-virtual.js",
+  "src/conversation.js",
+  "src/topic-search.js",
+  "src/topic-archive.js"
+]);
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 const content = manifest.content_scripts.find((item) => item.js?.includes("src/content.js")).js;
 const groups = [
-  [...content.filter((file) => !file.includes("/vendor/")), "src/topic-drawer.js"],
+  [
+    ...content.filter((file) => !file.includes("/vendor/") && !isolatedFeatures.has(file)),
+    "src/topic-drawer.js"
+  ],
   [
     "src/background.js",
     "experiments/question-mark/background.js",

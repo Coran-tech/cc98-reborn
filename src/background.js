@@ -1344,8 +1344,8 @@ async function requestCc98OpenIdBinding({
       normalizedTransport
     );
     const profile = await fetchCc98Profile(tokenPayload.access_token, normalizedTransport);
-    if (normalizedTransport === "direct" && typeof questionMaybeUpdateOfficialKeys === "function") {
-      await questionMaybeUpdateOfficialKeys().catch(() => {
+    if (normalizedTransport === "direct" && globalThis.CC98RebornQuestionBackground) {
+      await globalThis.CC98RebornQuestionBackground.updateOfficialKeys().catch(() => {
         console.warn("CC98 question public-key synchronization was skipped");
       });
     }
@@ -2146,6 +2146,15 @@ async function initializeTopicDrawerFrame(message, sender) {
   await chrome.scripting.executeScript({ target, files: runtime.js, injectImmediately: true });
   return { ok: true };
 }
+
+globalThis.CC98RebornQuestionBackground?.configure({
+  isCc98WebPageTabUrl,
+  isWebVpnPageUrl,
+  getOpenIdBinding,
+  requestCc98OpenIdBinding,
+  requireSameCc98UserId,
+  base64UrlFromBytes
+});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "CC98_IMAGE_FAVORITES") {

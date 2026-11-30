@@ -46,7 +46,12 @@
 
 `semantic-background.js` 是例外：只有 `entrypoints/background.ts` 会挂载
 `CC98RebornSemanticBackground`。它在 service worker 中自动启动消息泵，popup 不应
-导入并创建第二份实例。
+导入并创建第二份实例。图片收藏的写入队列也由后台独占：生产构建在该入口调用
+`createStore()`，所有收藏消息都交给同一个实例。
+
+帖内扫描（全文搜索、追溯对话和存档）、新帖虚拟列表、图片收藏和私信置顶通过 `configure()` 接收各自需要的接口。
+注册放在 `src/content.js` 的页面启动前；设置、路由和账号在实际操作时读取。
+问号的后台模块同样由 `src/background.js` 显式传入设置、账号和授权接口。
 
 ## 图标规则
 

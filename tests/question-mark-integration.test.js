@@ -79,6 +79,14 @@ async function checkFrameRequests() {
     accounts = [],
     listeners = [];
   let accountId = "123";
+  let activeFrame;
+  const storage = (records) => ({
+    get: async (key) => ({ [key]: records[key] }),
+    set: async (values) => Object.assign(records, values),
+    remove: async (key) => {
+      delete records[key];
+    }
+  });
   const context = vm.createContext({
     URL,
     Date,
@@ -87,22 +95,16 @@ async function checkFrameRequests() {
     Number,
     String,
     Error,
-    isCc98WebPageTabUrl: new Function(
-      "URL",
-      background.match(/function isCc98WebPageTabUrl\(value\) \{[\s\S]*?\n\}/)[0] +
-        ";return isCc98WebPageTabUrl;"
-    )(URL),
-    isWebVpnPageUrl: (value) => new URL(value).hostname.endsWith("webvpn.zju.edu.cn"),
-    readLocalStorage: async (key) => ({ [key]: local[key] }),
-    writeLocalStorage: async (value) => Object.assign(local, value),
-    readSessionStorage: async (key) => ({ [key]: session[key] }),
-    removeSessionStorage: async (key) => {
-      delete session[key];
-    },
-    getOpenIdBinding: async () => ({ binding: { bound: true, userId: "123", boundAt: 42 } }),
     fetch: async (url, options) => {
-      const body = JSON.parse(options.body);
+      const body = options.body ? JSON.parse(options.body) : undefined;
       calls.push({ url, body });
+      if (url.endsWith("/challenge"))
+        return { ok: true, json: async () => ({ id: "challenge1", nonce: "nonce1" }) };
+      if (url.endsWith("/session"))
+        return {
+          ok: true,
+          json: async () => ({ token: "synthetic-session", expiresAt: Date.now() + 60000 })
+        };
       return {
         ok: true,
         json: async () =>
@@ -112,6 +114,8 @@ async function checkFrameRequests() {
       };
     },
     chrome: {
+      storage: { local: storage(local), session: storage(session) },
+      webNavigation: { getFrame: async () => activeFrame },
       runtime: { onMessage: { addListener: (fn) => listeners.push(fn) } },
       tabs: {
         sendMessage: (tabId, message, target, callback) => {
@@ -122,12 +126,38 @@ async function checkFrameRequests() {
     }
   });
   vm.runInContext(questionBackground, context);
+  context.CC98RebornQuestionBackground.configure({
+    isCc98WebPageTabUrl: new Function(
+      "URL",
+      background.match(/function isCc98WebPageTabUrl\(value\) \{[\s\S]*?\n\}/)[0] +
+        ";return isCc98WebPageTabUrl;"
+    )(URL),
+    isWebVpnPageUrl: (value) => new URL(value).hostname.endsWith("webvpn.zju.edu.cn"),
+    getOpenIdBinding: async () => ({ binding: { bound: true, userId: "123", boundAt: 42 } }),
+    requestCc98OpenIdBinding: async ({
+      authTransport,
+      expectedAccount,
+      oidcNonce,
+      interactive
+    }) => {
+      assert.equal(authTransport, "direct");
+      assert.equal(expectedAccount.userId, "123");
+      assert.equal(oidcNonce, "nonce1");
+      assert.equal(interactive, true);
+      return {
+        binding: { userId: "123" },
+        tokenPayload: { id_token: "synthetic-id-token", access_token: "unused" }
+      };
+    },
+    requireSameCc98UserId: (binding, account) => assert.equal(binding.userId, account.userId)
+  });
   const child = {
     tab: { id: 7, url: "https://www.cc98.org/newTopics" },
     frameId: 3,
     documentId: "drawer-document",
     url: "https://www.cc98.org/topic/6500000/2"
   };
+  activeFrame = { ...child };
   const message = { type: "CC98_REBORN_QUESTION_GET", topicId: 6500000, floors: [11, 12] };
   const result = await context.questionHandle(message, child);
   assert.equal(result.items[11].count, 0);
@@ -152,8 +182,13 @@ async function checkFrameRequests() {
       url: "ftp://www.cc98.org/topic/6500000",
       tab: { id: 7, url: "ftp://www.cc98.org/" }
     }
-  ])
+  ]) {
+    activeFrame = { ...invalid };
     await assert.rejects(context.questionHandle(message, invalid), /无效的帖子地址/);
+  }
+  activeFrame = { ...child, documentId: "replacement" };
+  await assert.rejects(context.questionHandle(message, child), /无效的帖子地址/);
+  activeFrame = { ...child };
   assert.equal(calls.length, count, "invalid documents must not contact the question service");
   local["cc98RebornQuestionPrivacyAccepted:v1"] = false;
   const consent = await new Promise((resolve) =>
@@ -177,6 +212,22 @@ async function checkFrameRequests() {
     ),
     /当前网页账号/
   );
+  accountId = "123";
+  const beforeAuth = calls.length;
+  await context.questionHandle(
+    { type: "CC98_REBORN_QUESTION_TOGGLE", topicId: 6500000, floor: 11 },
+    child
+  );
+  assert.deepEqual(
+    calls.slice(beforeAuth).map(({ url }) => new URL(url).pathname),
+    ["/api/auth/challenge", "/api/auth/session", "/api/questions/toggle"]
+  );
+  assert.deepEqual(calls[beforeAuth + 1].body, {
+    challengeId: "challenge1",
+    idToken: "synthetic-id-token"
+  });
+  assert.equal(session["cc98RebornQuestionSession:v1"].token, "synthetic-session");
+  assert.equal(local["cc98RebornQuestionAuthorized:v1"].userId, "123");
   console.log(
     "Question integration: drawer URL/count/toggle/consent, document targeting, invalid URLs and account mismatch passed"
   );

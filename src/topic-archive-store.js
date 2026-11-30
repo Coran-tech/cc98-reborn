@@ -97,6 +97,21 @@
         Boolean(forumUrl(sender.url))
       );
     }
+    async function currentForumDocument(sender) {
+      // A content script's sender.url may still name the page before pushState.
+      // Read the current frame, not the top-level tab (which may host a drawer).
+      const frame = await chrome.webNavigation
+        .getFrame({ tabId: sender.tab.id, frameId: sender.frameId })
+        .catch(() => null);
+      const url = forumUrl(frame?.url);
+      if (
+        !url ||
+        url.origin !== forumUrl(sender.url)?.origin ||
+        (sender.documentId && frame.documentId !== sender.documentId)
+      )
+        throw error("帖子页面已变更，请在当前帖子重新开始存档");
+      return url;
+    }
     function uiSender(sender) {
       try {
         const url = new URL(sender?.url);
@@ -217,9 +232,8 @@
       cause.code = "ARCHIVE_STORAGE_LIMIT";
       return cause;
     }
-    function updateIdentity(snapshot, owner, sender) {
-      const source = forumUrl(sender.url),
-        original = forumUrl(snapshot?.url);
+    function updateIdentity(snapshot, owner, source) {
+      const original = forumUrl(snapshot?.url);
       if (
         !snapshot ||
         snapshot.updateBaseId ||
@@ -269,10 +283,10 @@
           )
       );
     }
-    async function updateInfo(message, sender) {
+    async function updateInfo(message, source) {
       return transaction(["snapshots", "pages"], "readonly", async (tx) => {
         const snapshot = await request(tx.objectStore("snapshots").get(message.id));
-        updateIdentity(snapshot, cleanString(message.owner, 200), sender);
+        updateIdentity(snapshot, cleanString(message.owner, 200), source);
         const keys = await request(
           tx.objectStore("pages").index("snapshotId").getAllKeys(message.id)
         );
@@ -313,7 +327,7 @@
         })
       );
     }
-    async function beginUpdate(meta, sender) {
+    async function beginUpdate(meta, sender, source) {
       if (!validId(meta.baseId)) throw error("无效的存档编号");
       const id = crypto.randomUUID();
       // Register before waiting for the clone transaction, so tab/document
@@ -342,7 +356,7 @@
               if (pending.cancelled) throw error("更新已停止，原备份未修改");
               const snapshots = tx.objectStore("snapshots"),
                 base = await request(snapshots.get(meta.baseId));
-              updateIdentity(base, cleanString(meta.owner, 200), sender);
+              updateIdentity(base, cleanString(meta.owner, 200), source);
               if (String(meta.topicId) !== base.topicId) throw error("存档与帖子不一致");
               for (const previous of await request(snapshots.getAll()))
                 if (previous.updateBaseId === base.id) {
@@ -426,7 +440,7 @@
 
     async function begin(meta, sender) {
       const url = forumUrl(meta?.url),
-        source = forumUrl(sender.url);
+        source = await currentForumDocument(sender);
       const topicId = String(meta?.topicId || "");
       if (
         !numericId(topicId) ||
@@ -436,7 +450,7 @@
         source.pathname.match(/\/topic\/([1-9]\d*)(?:\/\d+)?\/?$/i)?.[1] !== topicId
       )
         throw error("无效的帖子地址");
-      if (meta.baseId !== undefined) return beginUpdate(meta, sender);
+      if (meta.baseId !== undefined) return beginUpdate(meta, sender, source);
       const id = crypto.randomUUID(),
         startedAt = finiteTime(meta.startedAt, clock());
       const snapshot = {
@@ -1219,7 +1233,8 @@
         if (action !== "BEGIN" && action !== "LIST" && action !== "OPEN" && !validId(message.id))
           throw error("无效的存档编号");
         if (action === "BEGIN") return await begin(message.meta, sender);
-        if (action === "UPDATE_INFO") return await updateInfo(message, sender);
+        if (action === "UPDATE_INFO")
+          return await updateInfo(message, await currentForumDocument(sender));
         if (action === "UPDATE_OPEN") {
           const snapshot = await getSnapshot(message.id),
             url = forumUrl(snapshot?.url);

@@ -4,7 +4,6 @@ import * as ExtendedUbbCore from "../extended-ubb-core.js";
 import * as FavoriteShareCore from "../favorite-share-core.js";
 import * as FavoriteShareService from "../favorite-share-service.js";
 import * as ImageFavoritesCore from "../image-favorites-core.js";
-import * as ImageFavoritesStore from "../image-favorites-store.js";
 import * as MarkupConverter from "../markup-converter.js";
 import * as PrivateMessagePinsCore from "../private-message-pins-core.js";
 import * as SemanticClient from "../semantic-client.js";
@@ -32,7 +31,6 @@ const APIs: Record<string, unknown> = {
   CC98RebornFavoriteShareCore: apiOf(FavoriteShareCore),
   CC98RebornFavoriteShareService: apiOf(FavoriteShareService),
   CC98RebornImageFavoritesCore: apiOf(ImageFavoritesCore),
-  CC98RebornImageFavoritesStore: apiOf(ImageFavoritesStore),
   CC98RebornMarkupConverter: apiOf(MarkupConverter),
   CC98RebornPrivateMessagePinsCore: apiOf(PrivateMessagePinsCore),
   CC98RebornSemanticClient: apiOf(SemanticClient),

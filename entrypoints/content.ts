@@ -43,6 +43,7 @@ import "../src/user-notes-core.js";
 import "../src/user-notes.js";
 import "../src/private-message-pins-core.js";
 import "../src/private-message-pins.js";
+import "../src/private-message-times.js";
 import "../src/content-filter-core.js";
 import "../src/content-filter.js";
 import "../src/semantic-filter-core.js";

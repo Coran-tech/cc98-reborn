@@ -6,7 +6,7 @@ import "../src/semantic-filter-core.js";
 import * as SemanticBackground from "../src/semantic-background.js";
 import "../src/topic-archive-store.js";
 import "../src/image-favorites-core.js";
-import "../src/image-favorites-store.js";
+import * as ImageFavoritesStore from "../src/image-favorites-store.js";
 import "../experiments/question-mark/admin-key-store.js";
 import "../experiments/question-mark/background.js";
 import "../src/background.js";
@@ -23,6 +23,15 @@ const semanticBackgroundUsable =
 if (semanticBackgroundUsable) {
   (globalThis as unknown as Record<string, unknown>).CC98RebornSemanticBackground =
     semanticBackground;
+}
+
+// The bundled UMD exports a factory; classic scripts already install the store.
+// Keep one instance in the worker so writes for each account share the same queue.
+const imageFavoritesStore =
+  (ImageFavoritesStore as { default?: typeof ImageFavoritesStore }).default ?? ImageFavoritesStore;
+if (typeof imageFavoritesStore.createStore === "function") {
+  (globalThis as unknown as Record<string, unknown>).CC98RebornImageFavoritesStore =
+    imageFavoritesStore.createStore();
 }
 
 export default defineBackground(() => {});
