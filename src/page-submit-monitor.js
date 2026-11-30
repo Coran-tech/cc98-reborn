@@ -558,6 +558,63 @@
     return key ? node[key] : null;
   }
 
+  // The forum uses the preview coordinates both for the source rectangle and
+  // for the PNG/JPEG dimensions. Preserve the native pixel scale for detailed
+  // crops; limit only the output, and only on this cropper's hidden canvas.
+  const avatarOutputs = new WeakSet();
+  function keepNativeAvatarOutputLimit(output) {
+    if (avatarOutputs.has(output)) return;
+    const encode = output.toBlob;
+    output.toBlob = function (...args) {
+      if (this !== output || this.width <= 500) return encode.apply(this, args);
+      const thumbnail = document.createElement("canvas");
+      thumbnail.width = thumbnail.height = 500;
+      const context = thumbnail.getContext("2d");
+      context.imageSmoothingQuality = "high";
+      context.drawImage(output, 0, 0, 500, 500);
+      return encode.apply(thumbnail, args);
+    };
+    avatarOutputs.add(output);
+  }
+
+  document.addEventListener("cc98-reborn-avatar-crop", (event) => {
+    const handle = event.target;
+    if (!(handle instanceof Element) || handle.id !== "resize") return;
+    const preview = handle.closest("#cc98-comfort-app .user-center-config-avatar-preview");
+    if (!preview) return;
+    for (let fiber = getReactFiber(handle); fiber; fiber = fiber.return) {
+      const owner = fiber.stateNode;
+      if (owner?.resize !== handle || typeof owner.handleIMGLoad !== "function") continue;
+      const state = owner.state,
+        img = state.img;
+      if (
+        !state.isShown ||
+        !img?.complete ||
+        img !== preview.querySelector(":scope > img") ||
+        img.naturalWidth < 160 ||
+        img.naturalHeight < 160
+      )
+        return;
+      if (event.detail !== "ready") {
+        if (typeof event.detail !== "string") return;
+        const values = event.detail.split(",").map(Number);
+        if (values.length !== 3 || !values.every(Number.isFinite)) return;
+        const [requested, cx, cy] = values;
+        const max = Math.min(state.naturalWidth, state.naturalHeight);
+        if (!(max > 0)) return;
+        const size = Math.min(max, Math.max(100, requested));
+        if (size > 500) keepNativeAvatarOutputLimit(owner.newAvatar);
+        owner.setState({
+          selectorWidth: size,
+          selectorLeft: Math.max(0, Math.min(state.naturalWidth - size, cx - size / 2)),
+          selectorTop: Math.max(0, Math.min(state.naturalHeight - size, cy - size / 2))
+        });
+      }
+      event.preventDefault();
+      return;
+    }
+  });
+
   function collectReactPostProps(reply) {
     const candidates = [
       reply,

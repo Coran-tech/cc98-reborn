@@ -1922,6 +1922,11 @@ function getViewerImageSrc(image) {
   return makeWebVpnCc98ResourceUrl(getMediaUrl(image) || image.currentSrc || image.src || "");
 }
 
+// Images in the editable preview are document content, not reader controls.
+function isEditableUbbPreviewImage(image) {
+  return Boolean(image.closest(".cc98-rebuild-dual-ubb-visual"));
+}
+
 function isImageViewerCandidate(image) {
   if (
     !(image instanceof HTMLImageElement) ||
@@ -7832,6 +7837,7 @@ function removeDownloadImageFrame(image) {
 
 function setupRebuiltImagePlaceholders(root) {
   root.querySelectorAll("img.cc98-rebuild-content-image").forEach((image) => {
+    if (isEditableUbbPreviewImage(image)) return;
     if (isDownloadFileUrl(image.src || getMediaUrl(image))) {
       removeDownloadImageFrame(image);
       return;
@@ -9056,7 +9062,7 @@ function removeDecorativeFrameImages(root = document) {
       image.currentSrc ||
       image.src ||
       getOwnMediaUrl(image);
-    if (isDecorativeFrameImageUrl(rawSrc)) {
+    if (isDecorativeFrameImageUrl(rawSrc) && !isEditableUbbPreviewImage(image)) {
       image.remove();
     }
   });
@@ -9847,7 +9853,7 @@ function stabilizeDualUbbLeadingEmojiLayout(root) {
       inspect(child);
     });
   };
-  inspect(root);
+  if (emojiImages.length === 1) inspect(root);
   const isSingleLeadingEmoji = emojiImages.length === 1 && !hasOtherContent;
   root.classList.toggle("cc98-rebuild-leading-emoji-only", isSingleLeadingEmoji);
   const styleProperties = ["margin", "padding", "border", "box-sizing"];
@@ -10487,7 +10493,7 @@ function appendInlineUbbText(target, text, options = {}) {
   let lastIndex = 0;
 
   const appendText = (value) => {
-    if (!value) {
+    if (!value && !options.onText) {
       return;
     }
     const currentNode = stack.at(-1).node;
@@ -10496,10 +10502,14 @@ function appendInlineUbbText(target, text, options = {}) {
       return;
     }
     const lines = String(value).replace(/\r\n?/g, "\n").split("\n");
+    let offset = lastIndex;
     lines.forEach((line, index) => {
-      if (line) {
-        currentNode.append(document.createTextNode(line));
+      const node = line ? document.createTextNode(line) : null;
+      if (options.onText) {
+        options.onText(currentNode, currentNode.lastChild, node, offset, offset + line.length);
+        offset += line.length + 1;
       }
+      if (node) currentNode.append(node);
       if (index < lines.length - 1) {
         currentNode.append(document.createElement("br"));
       }
@@ -18374,7 +18384,7 @@ function triggerNativeEditorUpload(editor, control) {
       const selection = isNativeDualUbbSourceActive(state)
         ? getProfileSignatureSourceSelection(state.sourceEditor) || state.sourceSelection
         : getEditorColorSourceSelectionForApply(
-            editor.__cc98WysiwygLogicalSelection,
+            readEditorVisualLogicalSelection(editor),
             state.textarea.value
           );
       if (selection) {
@@ -19786,6 +19796,13 @@ function buildEditorColorVisualLogicalSelection(editor, wysiwyg, range) {
   };
 }
 
+function readEditorVisualLogicalSelection(editor) {
+  const saved = editor?.__cc98WysiwygLogicalSelection;
+  if (!saved?.caretRange) return saved;
+  if (!saved.wysiwyg.contains(saved.caretRange.commonAncestorContainer)) return null;
+  return rememberEditorColorVisualLogicalSelection(editor, saved.wysiwyg, saved.caretRange);
+}
+
 function rememberEditorColorVisualLogicalSelection(editor, wysiwyg, range) {
   const snapshot = buildEditorColorVisualLogicalSelection(editor, wysiwyg, range);
   if (!snapshot) {
@@ -19796,7 +19813,7 @@ function rememberEditorColorVisualLogicalSelection(editor, wysiwyg, range) {
 }
 
 function promoteEditorColorLogicalSelection(editor, wysiwyg, sourceValue) {
-  const logical = editor?.__cc98WysiwygLogicalSelection;
+  const logical = readEditorVisualLogicalSelection(editor);
   if (!logical || logical.surface !== "visual" || logical.wysiwyg !== wysiwyg) {
     return null;
   }
@@ -20178,150 +20195,18 @@ function applyEditorColor(editor, color, selection = null) {
   return true;
 }
 
-function collectEditorColorTagIntervals(source) {
-  const value = String(source ?? "");
-  const pattern = /\[color(?:=([^\]]+))?\]|\[\/color\]/gi;
-  const stack = [];
-  const intervals = [];
-  let match;
-  while ((match = pattern.exec(value))) {
-    const token = match[0];
-    if (/^\[\//i.test(token)) {
-      const opener = stack.pop();
-      if (opener) {
-        intervals.push({
-          ...opener,
-          closeStart: match.index,
-          closeEnd: match.index + token.length,
-          closeText: token
-        });
-      }
-      continue;
-    }
-    stack.push({
-      openStart: match.index,
-      openEnd: match.index + token.length,
-      openText: token,
-      color: match[1] || "",
-      depth: stack.length
-    });
-  }
-  stack.forEach((opener) => {
-    intervals.push({
-      ...opener,
-      closeStart: value.length,
-      closeEnd: value.length,
-      closeText: ""
-    });
-  });
-  return intervals.sort((left, right) => left.openStart - right.openStart);
-}
-
-function removeEditorColorTagsFromSource(source, start, end) {
-  const value = String(source ?? "");
-  const max = value.length;
-  const from = Math.max(0, Math.min(max, Number(start) || 0));
-  const to = Math.max(from, Math.min(max, Number(end) || from));
-  if (from === to) {
-    return { value, start: from, end: to, changed: false };
-  }
-
-  const edits = [];
-  const editKeys = new Set();
-  const addEdit = (editStart, editEnd, replacement = "", order = 0) => {
-    const safeStart = Math.max(0, Math.min(max, editStart));
-    const safeEnd = Math.max(safeStart, Math.min(max, editEnd));
-    const key = `${safeStart}:${safeEnd}:${replacement}:${order}`;
-    if (editKeys.has(key)) {
-      return;
-    }
-    editKeys.add(key);
-    edits.push({ start: safeStart, end: safeEnd, replacement });
-  };
-  const intersects = (left, right) => Math.max(left, from) < Math.min(right, to);
-  const intervals = collectEditorColorTagIntervals(value);
-
-  intervals.forEach((interval) => {
-    const contentStart = interval.openEnd;
-    const contentEnd = interval.closeStart;
-    const contentIntersects = intersects(contentStart, contentEnd);
-    if (!contentIntersects) {
-      const openTokenIntersects = intersects(interval.openStart, interval.openEnd);
-      const closeTokenIntersects =
-        interval.closeEnd > interval.closeStart &&
-        intersects(interval.closeStart, interval.closeEnd);
-      if (openTokenIntersects || closeTokenIntersects) {
-        addEdit(interval.openStart, interval.openEnd);
-        if (interval.closeEnd > interval.closeStart) {
-          addEdit(interval.closeStart, interval.closeEnd);
-        }
-      }
-      return;
-    }
-    const coversContent = from <= contentStart && to >= contentEnd;
-    const startsInside = from > contentStart && from < contentEnd;
-    const endsInside = to > contentStart && to < contentEnd;
-    if (coversContent) {
-      addEdit(interval.openStart, interval.openEnd);
-      if (interval.closeEnd > interval.closeStart) {
-        addEdit(interval.closeStart, interval.closeEnd);
-      }
-      return;
-    }
-    if (startsInside && endsInside) {
-      addEdit(from, from, interval.closeText || "[/color]", interval.depth);
-      addEdit(to, to, interval.openText, -interval.depth);
-      return;
-    }
-    if (!startsInside && endsInside) {
-      addEdit(interval.openStart, interval.openEnd);
-      addEdit(to, to, interval.openText, -interval.depth);
-      return;
-    }
-    if (startsInside && !endsInside) {
-      addEdit(from, from, interval.closeText || "[/color]", interval.depth);
-      if (interval.closeEnd > interval.closeStart) {
-        addEdit(interval.closeStart, interval.closeEnd);
-      }
-    }
-  });
-
-  const colorTokenPattern = /\[\/?color(?:=[^\]]+)?\]/gi;
-  let tokenMatch;
-  while ((tokenMatch = colorTokenPattern.exec(value))) {
-    const tokenStart = tokenMatch.index;
-    const tokenEnd = tokenStart + tokenMatch[0].length;
-    if (tokenStart < to && tokenEnd > from) {
-      addEdit(tokenStart, tokenEnd);
-    }
-  }
-  if (!edits.length) {
-    return { value, start: from, end: to, changed: false };
-  }
-
-  edits.sort(
-    (left, right) => right.start - left.start || right.end - left.end || left.order - right.order
+function removeEditorColorTagsFromSource(value, start, end) {
+  // Use the balanced formatting tree: a partial selection may cut through
+  // both a color wrapper and a nested font, bold span or link.
+  const result = window.CC98RebornExtendedUbbCore?.applyTypographyToSource(
+    value,
+    { start, end },
+    "color",
+    null
   );
-  let nextValue = value;
-  edits.forEach((edit) => {
-    nextValue = `${nextValue.slice(0, edit.start)}${edit.replacement}${nextValue.slice(edit.end)}`;
-  });
-  const shiftAt = (position, includeAtPosition) =>
-    edits.reduce((shift, edit) => {
-      const affectsPosition =
-        edit.end < position ||
-        (edit.end === position && (edit.start !== edit.end || includeAtPosition));
-      if (affectsPosition) {
-        return shift + edit.replacement.length - (edit.end - edit.start);
-      }
-      return shift;
-    }, 0);
-  return {
-    value: nextValue,
-    start: Math.max(0, from + shiftAt(from, true)),
-    end: Math.max(0, to + shiftAt(to, false)),
-    changed: nextValue !== value
-  };
+  return result
+    ? { ...result, changed: result.value !== value }
+    : { value, start, end, changed: false };
 }
 
 function clearEditorColor(editor, selection = null) {
@@ -21092,6 +20977,15 @@ function ensureEditorColorPopover(editor, button) {
   return panel;
 }
 
+function createEditorColorReset() {
+  const reset = createElement("button", "cc98-rebuild-color-reset", "Ax");
+  reset.type = "button";
+  reset.title = "取消颜色";
+  reset.setAttribute("aria-label", reset.title);
+  applyRebornIcon(reset, "remove-color", reset.title, 16);
+  return reset;
+}
+
 function stabilizeEditorColorButton(editor) {
   ensureLegacyColorPickerSuppressor();
   bindGlobalEditorColorInterceptor();
@@ -21130,6 +21024,9 @@ function stabilizeEditorColorButton(editor) {
         chooser.setAttribute("aria-label", chooser.title);
         chooser.append(createCaretIcon());
         button.append(chooser);
+      }
+      if (!button.querySelector(":scope > .cc98-rebuild-color-reset")) {
+        chooser.after(createEditorColorReset());
       }
     }
     ensureNativeColorInput(editor, button);
@@ -21450,7 +21347,7 @@ function openEditorColorPicker(colorButton, editor = findEditorForColorButton(co
   return true;
 }
 
-function applyCurrentEditorColor(editor, button) {
+function applyCurrentEditorColor(editor, button, { clear = false } = {}) {
   if (!editor.__cc98ColorSelectionSnapshot) {
     rememberEditorSelection(editor, button, {
       preserveNonCollapsed: true,
@@ -21462,11 +21359,14 @@ function applyCurrentEditorColor(editor, button) {
   if (panel) panel.__cc98ColorCommitting = true;
   let applied;
   try {
-    applied = applyEditorColorChoice(editor, getEditorColorState(button).committed, selection);
+    applied = clear
+      ? clearEditorColor(editor, selection)
+      : applyEditorColorChoice(editor, getEditorColorState(button).committed, selection);
   } finally {
     if (panel) panel.__cc98ColorCommitting = false;
   }
-  if (panel) closeEditorColorPopover(panel, false);
+  if (clear && applied) delete editor.__cc98WysiwygLogicalSelection;
+  if (panel) closeEditorColorPopover(panel, !applied && clear);
   clearEditorColorSelectionSnapshot(editor);
   renderEditorColorButton(button);
   return applied;
@@ -21503,6 +21403,7 @@ function bindGlobalEditorColorInterceptor() {
     }
     stopEditorColorEvent(event);
     suppressLegacyEditorColorPickers(editor);
+    const isReset = Boolean(target.closest(".cc98-rebuild-color-reset"));
     const isApply = Boolean(
       target.closest(".cc98-rebuild-color-apply, .cc98-rebuild-message-editor-color")
     );
@@ -21512,7 +21413,7 @@ function bindGlobalEditorColorInterceptor() {
         event.type === "touchstart" ||
         event.type === "mousedown"
       ) {
-        if (isApply) {
+        if (isApply || isReset) {
           if (!editor.__cc98ColorSelectionSnapshot) {
             rememberEditorSelection(editor, colorButton, {
               preserveNonCollapsed: true,
@@ -21525,8 +21426,8 @@ function bindGlobalEditorColorInterceptor() {
       }
       return;
     }
-    if (isApply) {
-      applyCurrentEditorColor(editor, colorButton);
+    if (isApply || isReset) {
+      applyCurrentEditorColor(editor, colorButton, { clear: isReset });
     } else {
       openEditorColorPicker(colorButton, editor);
     }
@@ -21572,12 +21473,12 @@ function hasInlineUbbFormatting(text) {
   );
 }
 
-function buildNativeEditorUbbPreview(source) {
+function buildNativeEditorUbbPreview(source, onText) {
   const article = document.createElement("article");
   article.className = "cc98-rebuild-ubb-preview-rendered";
   const extendedUbb = window.CC98RebornExtendedUbb;
   if (extendedUbb?.shouldHandle?.(source)) {
-    const rendered = extendedUbb.render(source);
+    const rendered = extendedUbb.render(source, onText);
     if (rendered instanceof HTMLElement) {
       return rendered;
     }
@@ -21585,7 +21486,7 @@ function buildNativeEditorUbbPreview(source) {
   // Keep source newlines as explicit BR nodes in the dual editor preview.
   // This avoids depending only on inherited white-space rules, which can be
   // overridden by original-editor styles around emoji/media nodes.
-  appendInlineUbbText(article, String(source ?? ""), { preserveLineBreaks: true });
+  appendInlineUbbText(article, String(source ?? ""), { preserveLineBreaks: true, onText });
   return article;
 }
 
@@ -21647,7 +21548,7 @@ function appendEditorColorSplitButton(editor, toolbar) {
   chooser.title = "选择颜色";
   chooser.setAttribute("aria-label", chooser.title);
   chooser.append(createCaretIcon());
-  group.append(colorButton, chooser);
+  group.append(colorButton, chooser, createEditorColorReset());
   toolbar.append(group);
   ensureNativeColorInput(editor, colorButton);
   ensureEditorColorPopover(editor, colorButton);
@@ -22428,6 +22329,9 @@ function teardownNativeDualUbbEditor(editor) {
     return;
   }
   editor.__cc98ConversionDialogClose?.();
+  state.visualSerializer.disconnect();
+  if (state.gutterFrame) window.cancelAnimationFrame(state.gutterFrame);
+  if (state.sourceHighlightFrame) window.cancelAnimationFrame(state.sourceHighlightFrame);
   state.gutterResizeObserver?.disconnect?.();
   state.workspace?.__cc98DualPaneResizeFrame?.();
   state.workspace?.__cc98DualPaneResizeObserver?.disconnect?.();
@@ -22530,7 +22434,8 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
     visualIsComposing: false,
     sourceHighlightFrame: 0,
     originalTabIndex: textarea.tabIndex,
-    lastNativeValue: textarea.value
+    lastNativeValue: textarea.value,
+    visualSerializer: createEditorVisualSerializer(visual)
   };
 
   const updateVisualMeta = () => {
@@ -22544,9 +22449,26 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
     renderLegacy031UbbPreview(legacyPreview, textarea.value);
   };
   let refreshSourceGutter = null;
-  const renderSource = (preserveSelection = true) => {
-    renderEditableProfileSignatureSource(sourceEditor, textarea.value, preserveSelection);
-    renderDualUbbLogicalLineGutter(sourceGutter, sourceEditor, textarea.value);
+  const renderSource = (preserveSelection = true, typingInVisual = false) => {
+    renderEditableProfileSignatureSource(
+      sourceEditor,
+      textarea.value,
+      preserveSelection,
+      typingInVisual
+    );
+    // The text is already mirrored. Measure wrapped line heights once per frame,
+    // outside the active visual editor's input event.
+    if (typingInVisual) {
+      if (!state.gutterFrame)
+        state.gutterFrame = window.requestAnimationFrame(() => {
+          state.gutterFrame = 0;
+          renderDualUbbLogicalLineGutter(sourceGutter, sourceEditor, textarea.value);
+        });
+    } else {
+      if (state.gutterFrame) window.cancelAnimationFrame(state.gutterFrame);
+      state.gutterFrame = 0;
+      renderDualUbbLogicalLineGutter(sourceGutter, sourceEditor, textarea.value);
+    }
   };
   const renderVisual = () => {
     renderProfileSignatureWysiwygFromUbb(visual, textarea.value);
@@ -22628,21 +22550,25 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
       normalizeEmptyWysiwygFormatting(visual);
     }
     stabilizeDualUbbLeadingEmojiLayout(visual);
-    const nextValue = serializeProfileSignatureWysiwyg(visual);
+    rememberProfileSignatureWysiwygRange(editor, visual, { deferCaret: true });
+    const nextValue = state.visualSerializer.read();
     writeNativeSource(nextValue);
     updateVisualMeta();
-    renderSource(false);
-    rememberProfileSignatureWysiwygRange(editor, visual);
+    renderSource(false, true);
     scheduleNativeEditorDraftSave(editor);
   };
   const syncFromSource = (rehighlight = !state.sourceIsComposing) => {
     const nextValue = getProfileSignatureSourceText(sourceEditor);
+    if (!state.sourceIsComposing) {
+      state.sourceSelection =
+        getProfileSignatureSourceSelection(sourceEditor) || state.sourceSelection;
+    }
     writeNativeSource(nextValue);
+    // Let the IME own its editing range until compositionend. The native value is already current.
+    if (state.sourceIsComposing) return;
     renderProfileSignatureWysiwygFromUbb(visual, nextValue);
     editor.__cc98WysiwygRange = null;
     updateVisualMeta();
-    state.sourceSelection =
-      getProfileSignatureSourceSelection(sourceEditor) || state.sourceSelection;
     if (rehighlight) {
       scheduleSourceHighlight();
     }
@@ -22788,7 +22714,7 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
       ? buildEditorColorVisualLogicalSelection(editor, visual, liveVisualRange)
       : null;
     const savedVisualSelection =
-      editor.__cc98WysiwygLogicalSelection || editor.__cc98ColorSelectionSnapshot;
+      readEditorVisualLogicalSelection(editor) || editor.__cc98ColorSelectionSnapshot;
     const visualSelection = syntaxToolsCore?.preferSavedSelection
       ? syntaxToolsCore.preferSavedSelection(liveVisualSelection, savedVisualSelection)
       : liveVisualSelection || savedVisualSelection;
@@ -23078,6 +23004,8 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
   });
   sourceEditor.addEventListener("input", () => syncFromSource(!state.sourceIsComposing));
   sourceEditor.addEventListener("compositionstart", () => {
+    if (state.sourceHighlightFrame) window.cancelAnimationFrame(state.sourceHighlightFrame);
+    state.sourceHighlightFrame = 0;
     state.sourceIsComposing = true;
   });
   sourceEditor.addEventListener("compositionend", () => {
@@ -23120,12 +23048,15 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
   });
   visual.addEventListener("focus", () => {
     state.activeSurface = "visual";
-    rememberProfileSignatureWysiwygRange(editor, visual, { preserveNonCollapsed: true });
+    rememberProfileSignatureWysiwygRange(editor, visual, {
+      preserveNonCollapsed: true,
+      deferCaret: true
+    });
   });
   ["keyup", "mouseup"].forEach((type) => {
     visual.addEventListener(type, () => {
       state.activeSurface = "visual";
-      rememberProfileSignatureWysiwygRange(editor, visual);
+      rememberProfileSignatureWysiwygRange(editor, visual, { deferCaret: true });
     });
   });
   visual.addEventListener("compositionstart", () => {
@@ -25731,6 +25662,7 @@ function bindProfileAvatarPicker(block) {
   status.after(decodeError);
   let dismissed = false,
     badImage = false,
+    nativeCrop = false,
     zoom = 1,
     drag = null;
 
@@ -25768,7 +25700,9 @@ function bindProfileAvatarPicker(block) {
       zoom = fit;
       preview.style.setProperty("--cc98-avatar-zoom", String(zoom));
     }
-    const max = Math.min(500, w - selector.offsetLeft, h - selector.offsetTop);
+    const max = nativeCrop
+      ? Math.min(w, h)
+      : Math.min(500, w - selector.offsetLeft, h - selector.offsetTop);
     resize.setAttribute("aria-valuemax", String(Math.max(max, selector.offsetWidth)));
     resize.setAttribute("aria-valuemin", String(Math.min(100, max, selector.offsetWidth)));
     resize.setAttribute("aria-valuenow", String(selector.offsetWidth));
@@ -25781,10 +25715,40 @@ function bindProfileAvatarPicker(block) {
     });
   observe.observe(status, { childList: true, subtree: true, characterData: true });
   new ResizeObserver(sync).observe(block);
+  function cropCommand(detail) {
+    return !resize.dispatchEvent(
+      new CustomEvent("cc98-reborn-avatar-crop", {
+        detail,
+        bubbles: true,
+        cancelable: true
+      })
+    );
+  }
+  function prepareCrop() {
+    // Let the native decoder initialise the source and its crop model first.
+    requestAnimationFrame(() => {
+      if (!block.isConnected) return;
+      nativeCrop = cropCommand("ready");
+      sync();
+    });
+  }
+  if (decoder.complete && decoder.naturalWidth) prepareCrop();
   decoder.addEventListener("load", () => {
     badImage = false;
+    prepareCrop();
     sync();
   });
+  function selection() {
+    const size = parseFloat(selector.style.width);
+    return {
+      size,
+      cx: parseFloat(selector.style.left) + size / 2,
+      cy: parseFloat(selector.style.top) + size / 2
+    };
+  }
+  function resizeAround({ cx, cy }, size) {
+    cropCommand([size, cx, cy].join(","));
+  }
   decoder.addEventListener("error", () => {
     if (submit.style.display === "none" || !decoder.getAttribute("src")?.startsWith("data:"))
       return;
@@ -25846,6 +25810,19 @@ function bindProfileAvatarPicker(block) {
         ArrowUp: [0, -step],
         ArrowDown: [0, step]
       }[e.key];
+    if (nativeCrop && e.target === resize && (delta || e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      const s = selection();
+      resizeAround(
+        s,
+        e.key === "Home"
+          ? 0
+          : e.key === "End"
+            ? Math.max(canvas.width, canvas.height) + 1
+            : s.size + delta[0] - delta[1]
+      );
+      return;
+    }
     if (!delta) return;
     e.preventDefault();
     const [dx, dy] = delta;
@@ -25867,8 +25844,8 @@ function bindProfileAvatarPicker(block) {
   }
   function finishDrag(e) {
     if (!drag || drag.id !== e.pointerId) return;
+    if (!drag.selection) mouse(cover, "mouseup", 0, 0);
     drag = null;
-    mouse(cover, "mouseup", 0, 0);
   }
   for (const handle of [selector, resize]) {
     handle.addEventListener("pointerdown", (e) => {
@@ -25876,17 +25853,25 @@ function bindProfileAvatarPicker(block) {
       e.preventDefault();
       handle.focus({ preventScroll: true });
       handle.setPointerCapture(e.pointerId);
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, scale: zoom };
-      mouse(handle, "mousedown", 0, 0);
+      const r = canvas.getBoundingClientRect();
+      drag = { id: e.pointerId, x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom };
+      if (nativeCrop && handle === resize) drag.selection = selection();
+      else mouse(handle, "mousedown", 0, 0);
     });
     handle.addEventListener("pointermove", (e) => {
-      if (drag?.id === e.pointerId)
-        mouse(
-          cover,
-          "mousemove",
-          (e.clientX - drag.x) / drag.scale,
-          (e.clientY - drag.y) / drag.scale
-        );
+      if (drag?.id !== e.pointerId) return;
+      const r = canvas.getBoundingClientRect();
+      const dx = (e.clientX - r.left) / zoom - drag.x,
+        dy = (e.clientY - r.top) / zoom - drag.y;
+      if (drag.selection) {
+        // Grow around the centre until the leading edge touches the image.
+        // Then anchor that edge so the grip still tracks the pointer.
+        const horizontal = Math.abs(dx) >= Math.abs(dy),
+          delta = horizontal ? dx : dy;
+        const s = drag.selection,
+          leading = (horizontal ? s.cx : s.cy) - s.size / 2;
+        resizeAround(s, s.size + delta + Math.min(delta, leading));
+      } else mouse(cover, "mousemove", dx, dy);
     });
     for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
       handle.addEventListener(name, finishDrag);
@@ -26098,75 +26083,218 @@ function appendProfileSignatureSyntaxPlainText(target, value = "", boundary = fa
   return span;
 }
 
+// Keep line wrappers and token spans attached. This also keeps a live native
+// selection intact when the browser edits a different part of the same pane.
+function reconcileEditorChildren(parent, nodes) {
+  const keep = new Set(nodes);
+  for (let node = parent.firstChild, next; node; node = next) {
+    next = node.nextSibling;
+    if (!keep.has(node)) node.remove();
+  }
+  let cursor = parent.firstChild;
+  for (const node of nodes) {
+    if (node === cursor) cursor = cursor.nextSibling;
+    else parent.insertBefore(node, cursor);
+  }
+}
+
+function equalProfileSyntaxContext(a, b) {
+  if (a.color !== b.color) return false;
+  let left = a.stack,
+    right = b.stack;
+  while (left !== right) {
+    if (!left || !right || left.tag !== right.tag || left.color !== right.color) return false;
+    left = left.parent;
+    right = right.parent;
+  }
+  return true;
+}
+
+function highlightProfileSyntaxLine(line, before, previous) {
+  const node =
+    previous?.node || createElement("span", "cc98-rebuild-profile-signature-syntax-line");
+  const parts = [];
+  let stack = before.stack,
+    color = before.color,
+    cursor = 0;
+  const boundary = () => parts.push({ key: "boundary", text: "\u200b" });
+  const plain = (text) => parts.push({ key: "plain", text });
+  boundary();
+  const pattern = new RegExp(PROFILE_SIGNATURE_UBB_SYNTAX_TOKEN_SOURCE, "gi");
+  let match;
+  while ((match = pattern.exec(line))) {
+    if (match.index > cursor) plain(line.slice(cursor, match.index));
+    boundary();
+    let pair = null;
+    if (!match[4]) {
+      const tag = match[2].toLowerCase();
+      let frame = stack;
+      if (match[1]) while (frame && frame.tag !== tag) frame = frame.parent;
+      if (match[1] && frame) {
+        pair = frame.color;
+        stack = frame.parent;
+      } else {
+        pair = color;
+        color = (color + 1) % 8;
+        if (!match[1]) stack = { tag, color: pair, parent: stack };
+      }
+    }
+    parts.push({ key: "tag:" + pair, text: match[0], match, pair });
+    boundary();
+    cursor = pattern.lastIndex;
+  }
+  if (cursor < line.length) plain(line.slice(cursor));
+  boundary();
+
+  const old = previous?.parts || [];
+  const reusable = (a, b) =>
+    a.key === b.key &&
+    a.text === b.text &&
+    b.node.parentNode === node &&
+    b.node.textContent === b.rendered;
+  let first = 0,
+    end = parts.length,
+    oldEnd = old.length;
+  while (first < end && first < oldEnd && reusable(parts[first], old[first])) {
+    parts[first] = old[first];
+    first++;
+  }
+  while (end > first && oldEnd > first && reusable(parts[end - 1], old[oldEnd - 1])) {
+    parts[--end] = old[--oldEnd];
+  }
+  const scratch = document.createDocumentFragment();
+  for (let i = first; i < end; i++) {
+    const p = parts[i];
+    // Native typing usually already changed the correct plain text node.
+    if (
+      p.key === "plain" &&
+      end - first === oldEnd - first &&
+      old[i]?.key === "plain" &&
+      old[i].node.parentNode === node &&
+      old[i].node.childNodes.length === 1 &&
+      old[i].node.firstChild.nodeType === Node.TEXT_NODE
+    ) {
+      p.node = old[i].node;
+      if (p.node.firstChild.data !== p.text) p.node.firstChild.data = p.text;
+    } else if (p.match) {
+      appendProfileSignatureSyntaxToken(scratch, p.match, p.pair);
+      p.node = scratch.lastChild;
+    } else {
+      p.node = appendProfileSignatureSyntaxPlainText(scratch, p.text, p.key === "boundary");
+    }
+    p.rendered = p.node.textContent;
+    // A RegExp match retains the entire source line in its input property.
+    delete p.match;
+  }
+  reconcileEditorChildren(
+    node,
+    parts.map((p) => p.node)
+  );
+  return {
+    source: line,
+    before,
+    after: { stack, color },
+    parts,
+    node,
+    newline: previous?.newline,
+    rendered: parts.map((p) => p.rendered).join("")
+  };
+}
+
 function renderProfileSignatureSyntaxLayer(layer, source) {
-  if (!(layer instanceof HTMLElement)) {
-    return [];
-  }
+  if (!(layer instanceof HTMLElement)) return [];
   const value = String(source ?? "").replace(/\r\n?/g, "\n");
-  // Keep the empty source truly empty.  The syntax layer uses a pseudo-element
-  // for its placeholder; inserting the usual zero-width boundary marker here
-  // turns that placeholder into a real (and selectable) text node, which moves
-  // the caret to the right of the hint on an empty editor.
-  if (!value) {
-    if (layer.__cc98SignatureSyntaxSource !== value || layer.childNodes.length > 0) {
-      layer.__cc98SignatureSyntaxSource = value;
-      layer.replaceChildren();
-    }
-    return [];
-  }
-  if (layer.__cc98SignatureSyntaxSource === value) {
-    return [...layer.querySelectorAll(".cc98-rebuild-profile-signature-syntax-line")];
-  }
-  layer.__cc98SignatureSyntaxSource = value;
-  const fragment = document.createDocumentFragment();
-  const stack = [];
-  let nextColorIndex = 0;
-  const lines = value.split("\n");
-  lines.forEach((line, lineIndex) => {
-    const lineNode = createElement("span", "cc98-rebuild-profile-signature-syntax-line");
-    appendProfileSignatureSyntaxPlainText(lineNode, "", true);
-    const pattern = new RegExp(PROFILE_SIGNATURE_UBB_SYNTAX_TOKEN_SOURCE, "gi");
-    let cursor = 0;
-    let match;
-    while ((match = pattern.exec(line))) {
-      if (match.index > cursor) {
-        appendProfileSignatureSyntaxPlainText(lineNode, line.slice(cursor, match.index));
+  const last = layer.__cc98SignatureSyntax;
+  const old = last?.rows || [];
+  // Browser typing, paste and range deletion can mutate a cached line even
+  // when its logical text still matches (e.g. splitting duplicate lines).
+  let edits = layer.__cc98SyntaxEdits;
+  if (!edits && layer.isContentEditable) {
+    edits = { first: Infinity, last: -1, root: false };
+    const collect = (records) => {
+      for (const { target } of records) {
+        const index = (
+          target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement
+        )?.closest(".cc98-rebuild-profile-signature-syntax-line")?.__cc98SyntaxLineIndex;
+        if (Number.isInteger(index)) {
+          edits.first = Math.min(edits.first, index);
+          edits.last = Math.max(edits.last, index);
+        } else edits.root = true;
       }
-      appendProfileSignatureSyntaxPlainText(lineNode, "", true);
-      let colorIndex = null;
-      if (!match[4]) {
-        const isClosing = Boolean(match[1]);
-        const tag = String(match[2] || "").toLowerCase();
-        if (isClosing) {
-          const index = stack.map((item) => item.tag).lastIndexOf(tag);
-          if (index >= 0) {
-            colorIndex = stack[index].colorIndex;
-            stack.length = index;
-          } else {
-            colorIndex = nextColorIndex % 8;
-            nextColorIndex += 1;
-          }
-        } else {
-          colorIndex = nextColorIndex % 8;
-          nextColorIndex += 1;
-          stack.push({ tag, colorIndex });
-        }
-      }
-      appendProfileSignatureSyntaxToken(lineNode, match, colorIndex);
-      appendProfileSignatureSyntaxPlainText(lineNode, "", true);
-      cursor = match.index + match[0].length;
+    };
+    edits.observer = new MutationObserver(collect);
+    edits.collect = collect;
+    edits.observer.observe(layer, { childList: true, subtree: true, characterData: true });
+    layer.__cc98SyntaxEdits = edits;
+  }
+  if (edits) edits.collect(edits.observer.takeRecords());
+  if (last?.value === value && !edits?.root && !(edits?.last >= 0) && (value || !layer.firstChild))
+    return last.nodes;
+  // A truly empty contenteditable is required for its placeholder and caret.
+  const texts = value ? value.split("\n") : [];
+  let start = 0,
+    end = texts.length,
+    oldEnd = old.length;
+  while (
+    start < end &&
+    start < oldEnd &&
+    start < (edits?.first ?? Infinity) &&
+    old[start].source === texts[start] &&
+    old[start].node.parentNode === layer
+  )
+    start++;
+  // Inserting a line break can leave the nominally unchanged boundary line
+  // containing both halves until it is reconciled with contenteditable.
+  while (start && old[start - 1].node.textContent !== old[start - 1].rendered) start--;
+  while (
+    end > start &&
+    oldEnd > start &&
+    oldEnd - 1 > (edits?.last ?? -1) &&
+    old[oldEnd - 1].source === texts[end - 1] &&
+    old[oldEnd - 1].node.parentNode === layer
+  ) {
+    end--;
+    oldEnd--;
+  }
+  while (oldEnd < old.length && old[oldEnd].node.textContent !== old[oldEnd].rendered) {
+    oldEnd++;
+    end++;
+  }
+  const rows = old.slice(0, start);
+  let context = rows.at(-1)?.after || { stack: null, color: 0 };
+  for (let i = start; i < texts.length; i++) {
+    const prev = i >= end ? old[oldEnd + i - end] : i - start < oldEnd - start ? old[i] : null;
+    if (i >= end && equalProfileSyntaxContext(context, prev.before)) {
+      for (let j = oldEnd + i - end; j < old.length; j++) rows.push(old[j]);
+      break;
     }
-    if (cursor < line.length) {
-      appendProfileSignatureSyntaxPlainText(lineNode, line.slice(cursor));
+    const row = highlightProfileSyntaxLine(texts[i], context, prev);
+    rows.push(row);
+    context = row.after;
+  }
+  const nodes = rows.map((row) => row.node);
+  const children = [];
+  let lineStart = 0;
+  rows.forEach((row, i) => {
+    row.start = lineStart;
+    lineStart += row.source.length + 1;
+    children.push(row.node);
+    if (i < rows.length - 1) {
+      row.newline ||= document.createTextNode("\n");
+      if (row.newline.data !== "\n") row.newline.data = "\n";
+      children.push(row.newline);
     }
-    appendProfileSignatureSyntaxPlainText(lineNode, "", true);
-    fragment.append(lineNode);
-    if (lineIndex < lines.length - 1) {
-      fragment.append(document.createTextNode("\n"));
-    }
+    row.node.__cc98SyntaxLineIndex = i;
   });
-  layer.replaceChildren(fragment);
-  return [...layer.querySelectorAll(".cc98-rebuild-profile-signature-syntax-line")];
+  reconcileEditorChildren(layer, children);
+  if (edits) {
+    edits.observer.takeRecords(); // Discard the highlighter's own mutations.
+    edits.first = Infinity;
+    edits.last = -1;
+    edits.root = false;
+  }
+  layer.__cc98SignatureSyntax = { value, rows, nodes };
+  return nodes;
 }
 
 function getProfileSignatureSourceText(sourceEditor) {
@@ -26191,20 +26319,31 @@ function getProfileSignatureSourceSelection(sourceEditor) {
   if (!(container === sourceEditor || sourceEditor.contains(container))) {
     return null;
   }
+  const edits = sourceEditor.__cc98SyntaxEdits;
+  if (edits) edits.collect(edits.observer.takeRecords());
   const offsetTo = (node, offset) => {
+    const line = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest(
+      ".cc98-rebuild-profile-signature-syntax-line"
+    );
+    const index = line?.__cc98SyntaxLineIndex;
+    // Text before the earliest native edit still has its cached logical offset.
+    // Root-level paste/deletion falls back to a range across the whole editor.
+    const row =
+      !edits?.root && index <= (edits?.first ?? Infinity)
+        ? sourceEditor.__cc98SignatureSyntax?.rows[index]
+        : null;
+    const local = row && row.node === line && line.parentNode === sourceEditor;
     const measure = document.createRange();
-    measure.selectNodeContents(sourceEditor);
+    measure.selectNodeContents(local ? line : sourceEditor);
     try {
       measure.setEnd(node, offset);
     } catch {
       measure.collapse(false);
     }
-    return measure.toString().replace(/[\u200b\uFEFF]/g, "").length;
+    return (local ? row.start : 0) + measure.toString().replace(/[\u200b\uFEFF]/g, "").length;
   };
-  return {
-    start: offsetTo(range.startContainer, range.startOffset),
-    end: offsetTo(range.endContainer, range.endOffset)
-  };
+  const start = offsetTo(range.startContainer, range.startOffset);
+  return { start, end: range.collapsed ? start : offsetTo(range.endContainer, range.endOffset) };
 }
 
 function resolveProfileSignatureSourceOffset(
@@ -26213,8 +26352,27 @@ function resolveProfileSignatureSourceOffset(
   preferNeutralBoundary = true
 ) {
   const safeOffset = Math.max(0, Number(targetOffset) || 0);
-  const walker = document.createTreeWalker(sourceEditor, NodeFilter.SHOW_TEXT);
-  let remaining = safeOffset;
+  let remaining = safeOffset,
+    root = sourceEditor;
+  const rows = sourceEditor.__cc98SignatureSyntax?.rows;
+  const edits = sourceEditor.__cc98SyntaxEdits;
+  if (edits) edits.collect(edits.observer.takeRecords());
+  if (rows?.length && !edits?.root) {
+    let lo = 0,
+      hi = rows.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (rows[mid].start <= safeOffset) lo = mid + 1;
+      else hi = mid;
+    }
+    const index = Math.max(0, lo - 1),
+      row = rows[index];
+    if (index < (edits?.first ?? Infinity) && row.node.parentNode === sourceEditor) {
+      root = row.node;
+      remaining -= row.start;
+    }
+  }
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let lastTextNode = null;
   while (walker.nextNode()) {
     const textNode = walker.currentNode;
@@ -26251,7 +26409,10 @@ function restoreProfileSignatureSourceSelection(sourceEditor, selectionState) {
     return;
   }
   const start = resolveProfileSignatureSourceOffset(sourceEditor, selectionState.start, true);
-  const end = resolveProfileSignatureSourceOffset(sourceEditor, selectionState.end, true);
+  const end =
+    selectionState.start === selectionState.end
+      ? start
+      : resolveProfileSignatureSourceOffset(sourceEditor, selectionState.end, true);
   const range = document.createRange();
   try {
     range.setStart(start.node, start.offset);
@@ -26294,7 +26455,12 @@ function insertProfileSignatureSourceTextAtSelection(sourceEditor, value) {
   return true;
 }
 
-function renderEditableProfileSignatureSource(sourceEditor, source, preserveSelection = true) {
+function renderEditableProfileSignatureSource(
+  sourceEditor,
+  source,
+  preserveSelection = true,
+  typingInVisual = false
+) {
   if (!(sourceEditor instanceof HTMLElement)) {
     return;
   }
@@ -26303,12 +26469,20 @@ function renderEditableProfileSignatureSource(sourceEditor, source, preserveSele
     preserveSelection && document.activeElement === sourceEditor
       ? getProfileSignatureSourceSelection(sourceEditor)
       : null;
-  const scrollTop = sourceEditor.scrollTop;
-  const scrollLeft = sourceEditor.scrollLeft;
-  sourceEditor.dataset.cc98SourceEmpty = normalizedSource.length ? "false" : "true";
+  // Incremental line edits keep the scroll container and its anchor attached.
+  // Do not force layout in the other pane merely to write its scroll offset back.
+  const preserveScroll =
+    !typingInVisual ||
+    sourceEditor.__cc98SignatureSyntax?.rows.length !== normalizedSource.split("\n").length;
+  const scrollTop = preserveScroll ? sourceEditor.scrollTop : 0;
+  const scrollLeft = preserveScroll ? sourceEditor.scrollLeft : 0;
+  const empty = normalizedSource.length ? "false" : "true";
+  if (sourceEditor.dataset.cc98SourceEmpty !== empty) sourceEditor.dataset.cc98SourceEmpty = empty;
   renderProfileSignatureSyntaxLayer(sourceEditor, normalizedSource);
-  sourceEditor.scrollTop = scrollTop;
-  sourceEditor.scrollLeft = scrollLeft;
+  if (preserveScroll) {
+    sourceEditor.scrollTop = scrollTop;
+    sourceEditor.scrollLeft = scrollLeft;
+  }
   if (selectionState) {
     restoreProfileSignatureSourceSelection(sourceEditor, selectionState);
   }
@@ -26327,34 +26501,68 @@ function getDualUbbSourceActiveLine(sourceEditor, source) {
   );
 }
 
+function updateDualUbbActiveLine(gutter, sourceEditor, source) {
+  const selection = window.getSelection();
+  const endNode = selection?.rangeCount ? selection.getRangeAt(0).endContainer : null;
+  const line = (
+    endNode?.nodeType === Node.ELEMENT_NODE ? endNode : endNode?.parentElement
+  )?.closest(".cc98-rebuild-profile-signature-syntax-line");
+  const active =
+    line?.parentNode === sourceEditor && Number.isInteger(line.__cc98SyntaxLineIndex)
+      ? line.__cc98SyntaxLineIndex
+      : getDualUbbSourceActiveLine(sourceEditor, source);
+  const row = active >= 0 ? gutter.children[active] : null;
+  if (row === gutter.__cc98ActiveLine) return;
+  gutter.__cc98ActiveLine?.classList.remove("is-active");
+  row?.classList.add("is-active");
+  gutter.__cc98ActiveLine = row;
+}
+
 function renderDualUbbLogicalLineGutter(gutter, sourceEditor, source) {
-  if (!(gutter instanceof HTMLElement) || !(sourceEditor instanceof HTMLElement)) {
-    return;
+  if (!(gutter instanceof HTMLElement) || !(sourceEditor instanceof HTMLElement)) return;
+  const rows = sourceEditor.__cc98SignatureSyntax?.rows || [];
+  const initial = { heights: new WeakMap(), rows: null, layout: null };
+  const state = (gutter.__cc98LineGutter ||= initial);
+  const style = getComputedStyle(sourceEditor);
+  const layout = [sourceEditor.clientWidth, style.font, style.lineHeight, style.letterSpacing].join(
+    "|"
+  );
+  if (state.rows !== rows || state.layout !== layout) {
+    const lineHeight = Number.parseFloat(style.lineHeight) || 24;
+    if (state.layout !== layout) state.heights = new WeakMap();
+    // Measure each changed line once before applying any gutter writes.
+    const heights = rows.map((row) => {
+      let height = state.heights.get(row);
+      if (height === undefined) {
+        height = Math.max(lineHeight, Math.ceil(row.node.getBoundingClientRect().height));
+        state.heights.set(row, height);
+      }
+      return height;
+    });
+    if (!heights.length) heights.push(lineHeight); // empty source still has line 1
+    const count = gutter.childElementCount;
+    if (count < heights.length) {
+      const fragment = document.createDocumentFragment();
+      for (let i = count; i < heights.length; i++) {
+        const row = createElement("div", "cc98-rebuild-dual-ubb-source-gutter-row");
+        row.append(
+          createElement("span", "cc98-rebuild-dual-ubb-source-line-number", String(i + 1))
+        );
+        fragment.append(row);
+      }
+      gutter.append(fragment);
+    }
+    while (gutter.childElementCount > heights.length) gutter.lastElementChild.remove();
+    const elements = gutter.children;
+    heights.forEach((height, i) => {
+      if (state.sizes?.[i] !== height)
+        elements[i].style.setProperty("--cc98-dual-source-logical-line-height", height + "px");
+    });
+    state.sizes = heights;
+    state.layout = layout;
+    state.rows = rows;
   }
-  const normalizedSource = String(source ?? "").replace(/\r\n?/g, "\n");
-  const logicalLines = normalizedSource.split("\n");
-  const syntaxLines = [
-    ...sourceEditor.querySelectorAll(".cc98-rebuild-profile-signature-syntax-line")
-  ];
-  const computedLineHeight = Number.parseFloat(getComputedStyle(sourceEditor).lineHeight) || 24;
-  const activeLine = getDualUbbSourceActiveLine(sourceEditor, normalizedSource);
-  const fragment = document.createDocumentFragment();
-
-  logicalLines.forEach((_line, index) => {
-    const row = createElement("div", "cc98-rebuild-dual-ubb-source-gutter-row");
-    row.classList.toggle("is-active", index === activeLine);
-    const measuredHeight = syntaxLines[index]?.getBoundingClientRect?.().height || 0;
-    row.style.setProperty(
-      "--cc98-dual-source-logical-line-height",
-      `${Math.max(computedLineHeight, Math.ceil(measuredHeight))}px`
-    );
-    row.append(
-      createElement("span", "cc98-rebuild-dual-ubb-source-line-number", String(index + 1))
-    );
-    fragment.append(row);
-  });
-
-  gutter.replaceChildren(fragment);
+  updateDualUbbActiveLine(gutter, sourceEditor, source);
   gutter.scrollTop = sourceEditor.scrollTop;
 }
 
@@ -26381,7 +26589,13 @@ function bindDualUbbLogicalLineGutter(gutter, sourceEditor, getSource) {
     { passive: true }
   );
   ["focus", "keyup", "mouseup"].forEach((type) => {
-    sourceEditor.addEventListener(type, refresh);
+    sourceEditor.addEventListener(type, () =>
+      updateDualUbbActiveLine(
+        gutter,
+        sourceEditor,
+        typeof getSource === "function" ? getSource() : ""
+      )
+    );
   });
   return refresh;
 }
@@ -26463,7 +26677,7 @@ function renderProfileSignatureCodeChrome(
 }
 
 function isProfileSignatureWysiwygBlock(node) {
-  if (!(node instanceof HTMLElement)) {
+  if (!(node instanceof HTMLElement) || node.classList.contains("cc98-rebuild-image-frame")) {
     return false;
   }
   if (node.dataset.cc98UbbTag === "align") {
@@ -26503,12 +26717,47 @@ function wrapProfileSignatureUbb(tag, value, content) {
   return `[${normalizedTag}${suffix}]${content}[/${normalizedTag}]`;
 }
 
-function serializeProfileSignatureWysiwygChildren(parent) {
+// Cache serialization only for the live post editor. Drain pending mutations
+// synchronously: input and an immediate submit may occur before the observer runs.
+function createEditorVisualSerializer(root) {
+  const values = new WeakMap();
+  const invalidate = (records) => {
+    for (const { target, addedNodes } of records) {
+      // Undo and paste can reattach a subtree that was edited while detached.
+      for (const added of addedNodes) {
+        if (!values.has(added)) continue;
+        const walker = document.createTreeWalker(added, NodeFilter.SHOW_ALL);
+        values.delete(added);
+        while (walker.nextNode()) values.delete(walker.currentNode);
+      }
+      for (let node = target; node && node !== root; node = node.parentNode) values.delete(node);
+    }
+  };
+  const observer = new MutationObserver(invalidate);
+  observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+  return {
+    read() {
+      invalidate(observer.takeRecords());
+      return serializeProfileSignatureWysiwyg(root, values);
+    },
+    disconnect() {
+      observer.disconnect();
+    }
+  };
+}
+
+function serializeProfileSignatureWysiwygChildren(parent, cache) {
   const children = [...(parent?.childNodes || [])];
   let output = "";
   let previousWasBlock = false;
   let previousWasPlaceholder = false;
   children.forEach((child) => {
+    // Reader chrome can also arrive by pasting a selection from a post.
+    if (
+      child.nodeType === Node.ELEMENT_NODE &&
+      child.classList.contains("cc98-rebuild-image-status")
+    )
+      return;
     const block = isProfileSignatureWysiwygBlock(child);
     const placeholder = block && isProfileSignatureWysiwygPlaceholderBlock(child);
     if (block) {
@@ -26520,13 +26769,13 @@ function serializeProfileSignatureWysiwygChildren(parent) {
         output += "\n";
       }
       if (!placeholder) {
-        output += serializeProfileSignatureWysiwygNode(child);
+        output += serializeProfileSignatureWysiwygNode(child, cache);
       }
     } else {
       if (previousWasBlock && !(child instanceof HTMLBRElement) && !output.endsWith("\n")) {
         output += "\n";
       }
-      output += serializeProfileSignatureWysiwygNode(child);
+      output += serializeProfileSignatureWysiwygNode(child, cache);
     }
     previousWasBlock = block;
     previousWasPlaceholder = placeholder;
@@ -26534,7 +26783,13 @@ function serializeProfileSignatureWysiwygChildren(parent) {
   return output;
 }
 
-function serializeProfileSignatureWysiwygNode(node) {
+function serializeProfileSignatureWysiwygNode(node, cache) {
+  if (!cache) return serializeEditorUbbNode(node);
+  if (!cache.has(node)) cache.set(node, serializeEditorUbbNode(node, cache));
+  return cache.get(node);
+}
+
+function serializeEditorUbbNode(node, cache) {
   if (node instanceof Text) {
     return String(node.nodeValue || "")
       .replace(/[\u200b\uFEFF]/g, "")
@@ -26574,12 +26829,12 @@ function serializeProfileSignatureWysiwygNode(node) {
     return explicitValue ? wrapProfileSignatureUbb(explicitTag, "", explicitValue) : "";
   }
 
-  let content = serializeProfileSignatureWysiwygChildren(node);
+  let content = serializeProfileSignatureWysiwygChildren(node, cache);
   const extendedUbbTag = String(node.dataset.cc98LocalUbbTag || "").toLowerCase();
   if (extendedUbbTag === "code") {
     const codeLines = [...node.querySelectorAll(":scope > ol > li")];
     const codeContent = codeLines
-      .map((line) => serializeProfileSignatureWysiwygChildren(line).replace(/\n+$/g, ""))
+      .map((line) => serializeProfileSignatureWysiwygChildren(line, cache).replace(/\n+$/g, ""))
       .join("\n");
     return wrapProfileSignatureUbb("code", "", codeContent);
   }
@@ -26655,8 +26910,8 @@ function serializeProfileSignatureWysiwygNode(node) {
   return content;
 }
 
-function serializeProfileSignatureWysiwyg(root) {
-  const output = serializeProfileSignatureWysiwygChildren(root)
+function serializeProfileSignatureWysiwyg(root, cache) {
+  const output = serializeProfileSignatureWysiwygChildren(root, cache)
     .replace(/\r\n?/g, "\n")
     .replace(/[\u200b\uFEFF]/g, "")
     .replace(/\uE000cc98-color-(?:start|end)-\d+\uE001/g, "");
@@ -26679,27 +26934,171 @@ function serializeProfileSignatureWysiwyg(root) {
     : output;
 }
 
-function renderProfileSignatureWysiwygFromUbb(wysiwyg, source) {
-  if (!(wysiwyg instanceof HTMLElement)) {
-    return;
+// Positions come from the actual UBB parser, not from searching for repeated captions or URLs.
+const editorPreviewMaps = new WeakMap();
+
+function getEditorPreviewMap(root) {
+  let map = editorPreviewMaps.get(root);
+  if (!map) {
+    map = { source: null, runs: [] };
+    map.observer = new MutationObserver(() => {
+      map.source = null;
+    });
+    map.observer.observe(root, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "src",
+        "href",
+        "style",
+        "data-cc98-ubb-tag",
+        "data-cc98-ubb-value",
+        "data-cc98-local-ubb-source"
+      ]
+    });
+    editorPreviewMaps.set(root, map);
   }
-  const article = buildNativeEditorUbbPreview(source);
+  // A toolbar or the WYSIWYG can edit the DOM and switch panes in the same event.
+  if (map.observer.takeRecords().length) map.source = null;
+  return map;
+}
+
+function patchEditorPreviewText(root, map, source) {
+  const prev = map.source;
+  if (prev == null) return false;
+  if (prev === source) return true;
+  let start = 0,
+    end = prev.length,
+    nextEnd = source.length;
+  while (start < end && start < nextEnd && prev[start] === source[start]) start++;
+  while (end > start && nextEnd > start && prev[end - 1] === source[nextEnd - 1]) {
+    end--;
+    nextEnd--;
+  }
+  const inserted = source.slice(start, nextEnd);
+  if (/[[\]\r\n]/.test(inserted)) return false;
+  const i = map.runs.findIndex((r) => r.start <= start && r.end >= end);
+  if (i < 0) return false;
+  const run = map.runs[i];
+  const literal = prev.slice(run.start, run.end);
+  // Incomplete/unknown tags can become grammar merely by editing a letter.
+  if (/[[\]\r\n]/.test(literal) || prev[run.start - 1] === "[" || prev[run.end] === "]")
+    return false;
+  const { parent, node, previous } = run;
+  if (
+    !root.contains(parent) ||
+    (node
+      ? node.parentNode !== parent || node.data !== literal
+      : previous && previous.parentNode !== parent) ||
+    parent.closest(
+      "a, [contenteditable='false'], .cc98-rebuild-inline-emoji-wrap, [data-cc98-ubb-media-tag]"
+    )
+  )
+    return false;
+  const value = literal.slice(0, start - run.start) + inserted + literal.slice(end - run.start);
+  if (
+    Boolean(literal.trim()) !== Boolean(value.trim()) &&
+    parent !== root &&
+    parent.querySelector("img.cc98-rebuild-inline-emoji")
+  )
+    return false;
+  if (node && !value) {
+    run.previous = node.previousSibling;
+    node.remove();
+    run.node = null;
+  } else if (node) {
+    node.replaceData(start - run.start, end - start, inserted);
+  } else {
+    const text = document.createTextNode(value);
+    parent.insertBefore(text, previous ? previous.nextSibling : parent.firstChild);
+    run.node = text;
+  }
+  const delta = nextEnd - end;
+  run.end += delta;
+  if (delta)
+    for (let j = i + 1; j < map.runs.length; j++) {
+      map.runs[j].start += delta;
+      map.runs[j].end += delta;
+    }
+  if (map.hasEmoji && (!literal.trim() || !value.trim())) stabilizeDualUbbLeadingEmojiLayout(root);
+  map.observer.takeRecords();
+  map.source = source;
+  return true;
+}
+
+// Preserve image identity on structural edits as well. Keep interactive raw UBB
+// (e.g. a click-to-reveal image) together with the handlers that own its children.
+function reuseEditorPreviewImages(root, article) {
+  const groups = new Map();
+  const reused = new Map();
+  const unit = (image) =>
+    image.closest("[data-cc98-local-ubb-source],[data-cc98-ubb-emotion-tag]") || image;
+  const key = (el) =>
+    el.dataset.cc98LocalUbbSource || el.dataset.cc98UbbEmotionTag || el.getAttribute("src");
+  for (const el of new Set(Array.from(root.querySelectorAll("img"), unit).reverse())) {
+    const id = key(el);
+    if (!id) continue;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(el);
+  }
+  for (const el of new Set(Array.from(article.querySelectorAll("img"), unit))) {
+    const old = groups.get(key(el))?.pop();
+    if (old?.isEqualNode(el)) {
+      el.replaceWith(old);
+      reused.set(el, old);
+    }
+  }
+  return reused;
+}
+
+function renderProfileSignatureWysiwygFromUbb(wysiwyg, source) {
+  if (!(wysiwyg instanceof HTMLElement)) return;
+  source = String(source ?? "");
+  const map =
+    wysiwyg.closest(".cc98-rebuild-native-dual-ubb-workspace") &&
+    !source.includes("\r") &&
+    /\[img[=\]]|\[upload[=\]]|!\[/i.test(source)
+      ? getEditorPreviewMap(wysiwyg)
+      : null;
+  if (!map && editorPreviewMaps.has(wysiwyg)) {
+    editorPreviewMaps.get(wysiwyg).observer.disconnect();
+    editorPreviewMaps.delete(wysiwyg);
+  }
+  if (map && patchEditorPreviewText(wysiwyg, map, source)) return;
+  const runs = [];
+  const onText = map
+    ? (parent, previous, node, start, end) => {
+        runs.push({ parent, previous, node, start, end });
+      }
+    : undefined;
+  const article = buildNativeEditorUbbPreview(source, onText);
   markInlineUbbStyleClasses(article);
   strengthenInlineTextStyles(article);
   markInlineEmojiContainers(article);
   stabilizeEmojiRendering(article);
-  const fragment = document.createDocumentFragment();
-  while (article.firstChild) {
-    fragment.append(article.firstChild);
-  }
-  wysiwyg.replaceChildren(fragment);
-  stabilizeDualUbbLeadingEmojiLayout(wysiwyg);
-  wysiwyg.querySelectorAll("img, audio, video, .aplayer").forEach((media) => {
+  article.querySelectorAll("img, audio, video, .aplayer").forEach((media) => {
     if (media instanceof HTMLElement) {
       media.contentEditable = "false";
       media.draggable = false;
     }
   });
+  const reused = map && reuseEditorPreviewImages(wysiwyg, article);
+  const fragment = document.createDocumentFragment();
+  while (article.firstChild) fragment.append(article.firstChild);
+  wysiwyg.replaceChildren(fragment);
+  stabilizeDualUbbLeadingEmojiLayout(wysiwyg);
+  if (map) {
+    for (const run of runs) {
+      if (run.parent === article) run.parent = wysiwyg;
+      if (reused.has(run.previous)) run.previous = reused.get(run.previous);
+    }
+    map.source = source;
+    map.runs = runs;
+    map.hasEmoji = Boolean(wysiwyg.querySelector("img.cc98-rebuild-inline-emoji"));
+    map.observer.takeRecords();
+  }
 }
 
 function getProfileSignatureWysiwygRange(wysiwyg) {
@@ -26796,7 +27195,18 @@ function rememberProfileSignatureWysiwygRange(editor, wysiwyg, options = {}) {
       !hasMeaningfulProfileSignatureWysiwygRange(effectiveRange)
     )) {
       editor.__cc98WysiwygRange = effectiveRange.cloneRange();
-      rememberEditorColorVisualLogicalSelection(editor, wysiwyg, effectiveRange);
+      if (options.deferCaret && effectiveRange.collapsed) {
+        // Keyboard input only needs a live caret. Map it to a UBB offset on demand
+        // for toolbar/upload operations, rather than cloning every image twice per key.
+        editor.__cc98WysiwygLogicalSelection = {
+          surface: "visual",
+          wysiwyg,
+          collapsed: true,
+          caretRange: editor.__cc98WysiwygRange
+        };
+      } else {
+        rememberEditorColorVisualLogicalSelection(editor, wysiwyg, effectiveRange);
+      }
     }
   }
   return effectiveRange;
@@ -33616,14 +34026,6 @@ function getBlacklistGroups() {
   const rules = getBlacklistRules(lastSettings);
   return [
     {
-      key: "content",
-      title: "发言屏蔽条件",
-      description:
-        "可组合正文文本、表情与数值条件。正文统计不含引用和签名；多条规则任一命中即折叠。文本不区分大小写，次数按不重叠匹配统计。",
-      values: rules.contentRules,
-      placeholder: '"[ac01]" > 3 AND NOT "正常讨论"'
-    },
-    {
       key: "users",
       title: "屏蔽用户 ID",
       description:
@@ -33644,6 +34046,14 @@ function getBlacklistGroups() {
       description: "匹配版面名称或版面 ID。",
       values: rules.boards,
       placeholder: "输入版面名或版面 ID"
+    },
+    {
+      key: "content",
+      title: "发言屏蔽条件",
+      description:
+        "可组合正文文本、表情与数值条件。正文统计不含引用和签名；多条规则任一命中即折叠。文本不区分大小写，次数按不重叠匹配统计。",
+      values: rules.contentRules,
+      placeholder: '"[ac01]" > 3 AND NOT "正常讨论"'
     }
   ];
 }
@@ -33719,9 +34129,11 @@ function getBlacklistVisibleGroups() {
 
 function renderBlacklistTabs(section) {
   const tabs = createElement("div", "cc98-rebuild-blacklist-tabs");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "规则类别");
   [
     ["all", "全部"],
-    ["users", "UID"],
+    ["users", "用户"],
     ["keywords", "标题"],
     ["boards", "版面"],
     ["content", "发言条件"]
@@ -33732,6 +34144,7 @@ function renderBlacklistTabs(section) {
     });
     button.type = "button";
     button.classList.toggle("is-active", blacklistFilterType === key);
+    button.setAttribute("aria-pressed", String(blacklistFilterType === key));
     tabs.append(button);
   });
   section.append(tabs);
@@ -33784,12 +34197,11 @@ function createContentRulePatternControl(pattern) {
 function renderBlacklistGroup(group) {
   const card = createElement("article", "cc98-rebuild-card cc98-rebuild-blacklist-group");
   const head = createElement("div", "cc98-rebuild-card-top cc98-rebuild-blacklist-group-head");
-  head.append(createElement("strong", "cc98-rebuild-blacklist-group-title", group.title));
+  head.append(createElement("h3", "cc98-rebuild-blacklist-group-title", group.title));
   head.append(createElement("span", "cc98-rebuild-muted", `${group.values.length} 条`));
   card.append(head);
-  if (group.description)
-    card.append(createElement("p", "cc98-rebuild-card-meta", group.description));
   if (group.key === "content") {
+    card.append(createElement("h4", "cc98-rule-section-label", "文本与表情"));
     card.dataset.contentRules = "true";
     const quick = createElement("form", "cc98-rebuild-blacklist-form cc98-content-rule-quick");
     const pattern = createElement("input");
@@ -33830,7 +34242,7 @@ function renderBlacklistGroup(group) {
       );
     });
     card.append(quick);
-    card.append(createElement("strong", "cc98-rebuild-blacklist-group-title", "数值条件"));
+    card.append(createElement("h4", "cc98-rule-section-label", "数值条件"));
     const numeric = createElement("form", "cc98-rebuild-blacklist-form cc98-content-rule-quick");
     const metric = createElement("select");
     metric.setAttribute("aria-label", "屏蔽指标");
@@ -33917,20 +34329,7 @@ function renderBlacklistGroup(group) {
       );
     });
     card.append(combine);
-    card.append(
-      createElement(
-        "p",
-        "cc98-rebuild-card-meta",
-        "风评为本楼完整评分记录中的风评值净增减；赞踩比为赞数 ÷ 踩数。零赞零踩时比例不判定；有赞无踩视为无限大。数据缺失或评分记录未展开完整时不判定，不额外请求服务器。赞踩总数下限可减少小样本波动。"
-      )
-    );
-    card.append(
-      createElement(
-        "p",
-        "cc98-rebuild-card-meta",
-        "高级表达式：AND / OR / NOT（且 / 或 / 非），支持括号；/正则/i 按匹配次数判断。单独写文本或正则表示至少出现 1 次。"
-      )
-    );
+    card.append(createElement("h4", "cc98-rule-section-label", "高级表达式"));
   }
 
   const form = createElement("form", "cc98-rebuild-blacklist-form");
@@ -33944,6 +34343,8 @@ function renderBlacklistGroup(group) {
     input.spellcheck = false;
     input.setAttribute("aria-label", "内容规则表达式");
   }
+  if (group.key === "boards" || group.key === "users")
+    input.setAttribute("aria-label", group.title);
   if (group.key === "keywords") {
     input.maxLength = 1024;
     input.spellcheck = false;
@@ -34031,6 +34432,16 @@ function renderBlacklistGroup(group) {
       );
     });
     card.append(samples);
+    const help = createElement("details", "cc98-rule-help");
+    help.append(createElement("summary", "", "匹配与表达式说明"));
+    for (const note of [
+      group.description,
+      "风评为本楼完整评分记录中的风评值净增减；赞踩比为赞数 ÷ 踩数。零赞零踩时比例不判定，有赞无踩视为无限大。数据缺失或评分记录未展开完整时不判定，不额外请求服务器。赞踩总数下限可减少小样本波动。",
+      "AND / OR / NOT（且 / 或 / 非）可配合括号；/正则/i 按匹配次数判断。单独写文本或正则表示至少出现 1 次。"
+    ]) {
+      help.append(createElement("p", "cc98-rebuild-card-meta", note));
+    }
+    card.append(help);
     const status = createElement("p", "cc98-rebuild-card-meta");
     status.dataset.contentRuleStatus = "true";
     status.setAttribute("role", "status");
@@ -34060,11 +34471,12 @@ function renderBlacklistGroup(group) {
 function renderBlacklistPlaceholderEditor(section) {
   const rules = getBlacklistRules(lastSettings);
   const card = createElement("article", "cc98-rebuild-card cc98-rebuild-blacklist-placeholder");
-  card.append(createElement("strong", "cc98-rebuild-blacklist-group-title", "折叠占位文案"));
+  card.append(createElement("h3", "cc98-rebuild-blacklist-group-title", "折叠占位文案"));
   const form = createElement("form", "cc98-rebuild-blacklist-form");
   const input = createElement("input", "");
   input.type = "text";
   input.value = rules.placeholderText;
+  input.setAttribute("aria-label", "折叠占位文案");
   input.placeholder = DEFAULT_SETTINGS.placeholderText;
   const submit = createElement("button", "cc98-rebuild-search-submit", "保存");
   submit.type = "submit";
@@ -34096,18 +34508,20 @@ function renderBlacklistPage(app, options = {}) {
     heading.append(actions);
   }
   section.append(heading);
-  section.append(
-    createElement(
-      "p",
-      "cc98-rebuild-card-meta",
-      "规则仅存储在本地。支持用户、标题、版面及发言条件；原有屏蔽配置继续生效。用户 ID 按文本精确匹配，纯数字旧规则继续按 UID 兼容匹配。"
-    )
-  );
   renderBlacklistTabs(section);
-  renderBlacklistPlaceholderEditor(section);
   const list = createElement("div", "cc98-rebuild-blacklist-groups");
   getBlacklistVisibleGroups().forEach((group) => list.append(renderBlacklistGroup(group)));
   section.append(list);
+  renderBlacklistPlaceholderEditor(section);
+  const help = createElement("details", "cc98-rule-help");
+  help.append(
+    createElement("summary", "", "规则说明"),
+    createElement("p", "cc98-rebuild-card-meta", "规则仅存储在本地，原有屏蔽配置继续生效。"),
+    ...getBlacklistGroups()
+      .filter((group) => group.key === "users" || group.key === "boards")
+      .map((group) => createElement("p", "cc98-rebuild-card-meta", group.description))
+  );
+  section.append(help);
   const semanticCard = createElement(
     "article",
     "cc98-rebuild-card cc98-rebuild-semantic-settings-card"

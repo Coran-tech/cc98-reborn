@@ -54,6 +54,12 @@ import {
   X
 } from "lucide";
 
+// Pair an A with the small cancellation mark used by the font-family control.
+const removeColor: typeof RemoveFormatting = [
+  ["path", { d: "m3 18 6-14 6 14M5 13h8" }],
+  ["path", { d: "m16 15 5 6m0-6-5 6" }]
+];
+
 const ICONS = {
   alert: CircleAlert,
   "align-center": TextAlignCenter,
@@ -94,6 +100,7 @@ const ICONS = {
   quote: Quote,
   "redo-2": Redo2,
   "refresh-cw": RefreshCw,
+  "remove-color": removeColor,
   "remove-formatting": RemoveFormatting,
   "rotate-ccw": RotateCcw,
   "rotate-cw": RotateCw,
@@ -156,6 +163,7 @@ export const ASCII_LABELS: Record<IconName, string> = {
   quote: "[Q]",
   "redo-2": "[REDO]",
   "refresh-cw": "[R]",
+  "remove-color": "Ax",
   "remove-formatting": "[-F]",
   "rotate-ccw": "[L]",
   "rotate-cw": "[R]",

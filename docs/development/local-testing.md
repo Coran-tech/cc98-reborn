@@ -72,9 +72,11 @@ node tests/question-mark-build.test.cjs
 node tests/private-message-pins-build.test.cjs
 node tests/private-message-times-build.test.cjs
 node tests/profile-autosave.test.cjs
+node tests/dual-editor-images-build.test.cjs
+node tests/editor-source-highlight.test.cjs
 ```
 
-这些测试覆盖帖内搜索、对话与存档，问号隐私与计数，私信置顶排序与最近消息时间，以及个人资料的空白点击保存、原生校验与失败重试。它们在临时 Chromium 中加载构建产物，使用模拟帖子、账号和服务，无需登录论坛。
+这些测试覆盖帖内搜索、对话与存档，问号隐私与计数，私信置顶排序与最近消息时间，以及个人资料的空白点击保存、原生校验与失败重试，以及百图帖子在双区编辑器中的输入、选区、源码高亮与图片复用。它们在临时 Chromium 中加载构建产物，使用模拟帖子、账号和服务，无需登录论坛。
 
 ## 无界面自检：`pnpm dev:check`
 

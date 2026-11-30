@@ -2,6 +2,14 @@
 
 All notable changes to CC98 Reborn are documented here.
 
+## 0.4.7 - 2026-11-30
+
+- 感谢 [@EveSunMaple](https://github.com/EveSunMaple) 贡献 [PR #3](https://github.com/Coran-tech/cc98-reborn/pull/3)：重写插件弹窗和设置页，统一使用 Lucide 图标，并引入 WXT、TypeScript 和 pnpm 构建流程。
+- 双区编辑器保留上区图片预览，编辑文字时只更新变动部分，减少多图长帖的输入卡顿；新增 `Aₓ`，可清除选中文字的纯色和渐变，保留其他格式。
+- 屏蔽规则页宽屏分栏、窄屏单列，发言条件独占一行，说明按需展开；隐藏该页右上角的铃铛。
+- 私信会话列表显示最近一条消息的时间；个人资料修改后点击空白处即可保存。
+- 头像支持预览、裁剪后上传，选框可拉满图片短边；Reborn 顶栏头像改为正圆。
+
 ## 0.4.6 - 2026-11-16
 
 - 修复 Edge 偶发的屏蔽规则加载失败，恢复标题和正文正则匹配。

@@ -54,9 +54,9 @@
     const after = String(options.after || "");
     const hasReplacement = Object.prototype.hasOwnProperty.call(options, "replacement");
     const inserted = hasReplacement
-      ? (typeof options.replacement === "function"
+      ? typeof options.replacement === "function"
         ? String(options.replacement(selected) ?? "")
-        : String(options.replacement ?? ""))
+        : String(options.replacement ?? "")
       : `${before}${selected}${after}`;
     const nextValue = `${sourceValue.slice(0, selection.start)}${inserted}${sourceValue.slice(selection.end)}`;
     const defaultStartOffset = hasReplacement ? inserted.length : before.length;
@@ -65,9 +65,17 @@
     const startOffset = Number.isFinite(requestedStart) ? requestedStart : defaultStartOffset;
     const endOffset = Number.isFinite(requestedEnd)
       ? requestedEnd
-      : (selected && !hasReplacement ? before.length + selected.length : startOffset);
-    const nextStart = Math.max(selection.start, Math.min(selection.start + inserted.length, selection.start + startOffset));
-    const nextEnd = Math.max(nextStart, Math.min(selection.start + inserted.length, selection.start + endOffset));
+      : selected && !hasReplacement
+        ? before.length + selected.length
+        : startOffset;
+    const nextStart = Math.max(
+      selection.start,
+      Math.min(selection.start + inserted.length, selection.start + startOffset)
+    );
+    const nextEnd = Math.max(
+      nextStart,
+      Math.min(selection.start + inserted.length, selection.start + endOffset)
+    );
 
     return {
       applied: true,
@@ -96,17 +104,34 @@
     const value = String(source ?? "");
     const clear = setting === null;
     const normalized = String(setting ?? "").trim();
-    if (!["font", "size"].includes(property) || (!clear && (
-      property === "font"
-        ? (!normalized || normalized.length > 80 || /[\[\]\r\n;{}<>]/.test(normalized))
-        : !/^[1-7]$/.test(normalized)
-    ))) {
+    const clearColor = clear && property === "color";
+    if (
+      (!clearColor && !["font", "size"].includes(property)) ||
+      (!clear &&
+        (property === "font"
+          ? !normalized || normalized.length > 80 || /[\[\]\r\n;{}<>]/.test(normalized)
+          : !/^[1-7]$/.test(normalized)))
+    ) {
       return null;
     }
     let { start, end } = normalizeRange(range, value.length);
-    const propertyTags = new Set(property === "font" ? ["font", "english"] : ["size"]);
-    const rawTags = new Set(["code", "md", "noubb", "img", "upload", "audio", "mp3", "video", "bili", "bilibili", "math", "m"]);
-    const tokens = /\[(\/?)(b|i|u|s|del|url|color|size|font|align|left|center|right|quote|table|tr|th|td|replyview|english|cursor|topic|board|pm|user|code|md|noubb|img|upload|audio|mp3|video|bili|bilibili|math|m)(?:=[^\]]*)?\]/ig;
+    const propertyTags = new Set(property === "font" ? ["font", "english"] : [property]);
+    const rawTags = new Set([
+      "code",
+      "md",
+      "noubb",
+      "img",
+      "upload",
+      "audio",
+      "mp3",
+      "video",
+      "bili",
+      "bilibili",
+      "math",
+      "m"
+    ]);
+    const tokens =
+      /\[(\/?)(b|i|u|s|del|url|color|size|font|align|left|center|right|quote|table|tr|th|td|replyview|english|cursor|topic|board|pm|user|code|md|noubb|img|upload|audio|mp3|video|bili|bilibili|math|m)(?:=[^\]]*)?\]/gi;
     const stack = [];
     const nodes = [];
     let match;
@@ -117,8 +142,15 @@
         closing.lastIndex = tokens.lastIndex;
         const close = closing.exec(value);
         if (close) {
-          nodes.push({ tag, start: match.index, contentStart: tokens.lastIndex,
-            contentEnd: close.index, end: closing.lastIndex, raw: true, children: [] });
+          nodes.push({
+            tag,
+            start: match.index,
+            contentStart: tokens.lastIndex,
+            contentEnd: close.index,
+            end: closing.lastIndex,
+            raw: true,
+            children: []
+          });
           tokens.lastIndex = closing.lastIndex;
         }
       } else if (!match[1]) {
@@ -141,10 +173,16 @@
       if (!node.raw) {
         parents.push(node);
       }
-      if (node.raw && ((start > node.start && start < node.end) || (end > node.start && end < node.end))) {
+      if (
+        node.raw &&
+        ((start > node.start && start < node.end) || (end > node.start && end < node.end))
+      ) {
         return null;
       }
-      for (const [tokenStart, tokenEnd] of [[node.start, node.contentStart], [node.contentEnd, node.end]]) {
+      for (const [tokenStart, tokenEnd] of [
+        [node.start, node.contentStart],
+        [node.contentEnd, node.end]
+      ]) {
         if (start > tokenStart && start < tokenEnd) {
           if (start === end) {
             return null;
@@ -157,10 +195,24 @@
       }
     }
 
+    if (
+      clearColor &&
+      (start === end ||
+        !nodes.some((node) => node.tag === "color" && start < node.end && end > node.start))
+    ) {
+      return null;
+    }
     let scope = root;
     let child;
-    while ((child = scope.children.find((node) => !node.raw && !propertyTags.has(node.tag)
-      && start >= node.contentStart && end <= node.contentEnd))) {
+    while (
+      (child = scope.children.find(
+        (node) =>
+          !node.raw &&
+          !propertyTags.has(node.tag) &&
+          start >= node.contentStart &&
+          end <= node.contentEnd
+      ))
+    ) {
       scope = child;
     }
     const sliceChildren = (parent, from, to, stripProperty) => {
@@ -177,11 +229,19 @@
           if (node.raw || (full && !stripProperty)) {
             result += value.slice(node.start, node.end);
           } else {
-            const content = sliceChildren(node, Math.max(from, node.contentStart), Math.min(to, node.contentEnd), stripProperty);
+            const content = sliceChildren(
+              node,
+              Math.max(from, node.contentStart),
+              Math.min(to, node.contentEnd),
+              stripProperty
+            );
             if (stripProperty && propertyTags.has(node.tag)) {
               result += content;
             } else if (content || full) {
-              result += value.slice(node.start, node.contentStart) + content + value.slice(node.contentEnd, node.end);
+              result +=
+                value.slice(node.start, node.contentStart) +
+                content +
+                value.slice(node.contentEnd, node.end);
             }
           }
         }
@@ -191,9 +251,11 @@
       const tailEnd = Math.min(to, parent.contentEnd);
       return result + (tailEnd > tailStart ? value.slice(tailStart, tailEnd) : "");
     };
-    const before = value.slice(0, scope.contentStart) + sliceChildren(scope, scope.contentStart, start, false);
+    const before =
+      value.slice(0, scope.contentStart) + sliceChildren(scope, scope.contentStart, start, false);
     const selected = sliceChildren(scope, start, end, true);
-    const after = sliceChildren(scope, end, scope.contentEnd, false) + value.slice(scope.contentEnd);
+    const after =
+      sliceChildren(scope, end, scope.contentEnd, false) + value.slice(scope.contentEnd);
     const opening = clear ? "" : `[${property}=${normalized}]`;
     const closing = clear ? "" : `[/${property}]`;
     return {

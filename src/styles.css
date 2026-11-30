@@ -2343,6 +2343,21 @@
   color: var(--cc98-comfort-accent) !important;
 }
 
+:root.cc98-comfort
+  #cc98-comfort-app:is(
+    [data-page-kind="blacklist"],
+    [data-page-kind="userCenter"]:has(.cc98-rebuild-user-blacklist-panel:not([hidden]))
+  )
+  > .cc98-rebuild-topbar {
+  & :is(.topBarMessage, .messageTopBar, .topBarBell) {
+    display: none !important;
+  }
+
+  & .cc98-rebuild-search-submit {
+    white-space: nowrap;
+  }
+}
+
 :root.cc98-comfort .cc98-rebuild-native-user-entry .topBarBell {
   display: inline-flex !important;
   align-items: center !important;
@@ -2373,6 +2388,12 @@
   max-height: 30px !important;
   border-radius: 50% !important;
   object-fit: cover !important;
+}
+
+:root.cc98-comfort[data-cc98-comfort-style="modern"]
+  .cc98-rebuild-topbar
+  :is(.topBarUserImg img, .topBarUserInfo > img) {
+  border-radius: 50% !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-native-user-entry :is(a, button) {
@@ -7863,116 +7884,216 @@
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-page {
-  width: min(920px, 100%);
+  width: min(1040px, 100%);
+  min-width: 0;
+  margin-inline: auto;
+  display: grid;
+  gap: 14px;
+  container: rule-page / inline-size;
+}
+
+:root.cc98-comfort .cc98-rebuild-shell > .cc98-rebuild-blacklist-page {
+  margin-block-start: 24px;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-page > .cc98-rebuild-section-heading {
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-page > .cc98-rebuild-section-heading h2 {
+  font-size: clamp(1.35rem, 2vw, 1.8rem) !important;
+  font-weight: 700 !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-tabs,
+:root.cc98-comfort .cc98-rebuild-blacklist-group-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 14px 0;
+  border-bottom: 1px solid var(--cc98-comfort-border);
+  padding-bottom: 12px;
 }
 
+:root.cc98-comfort .cc98-rebuild-blacklist-tabs [aria-pressed="true"] {
+  border-color: var(--cc98-comfort-accent) !important;
+  background: var(--cc98-comfort-accent-2) !important;
+  color: var(--cc98-comfort-accent) !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-groups,
+:root.cc98-comfort .cc98-rebuild-blacklist-group,
 :root.cc98-comfort .cc98-rebuild-blacklist-placeholder {
+  min-width: 0;
   display: grid;
+  align-content: start;
   gap: 10px;
-  margin-bottom: 14px;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-groups {
-  display: grid;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 14px;
 }
 
-:root.cc98-comfort .cc98-rebuild-blacklist-group {
-  display: grid;
-  gap: 10px;
+@container rule-page (min-width: 850px) {
+  :root.cc98-comfort .cc98-rebuild-blacklist-groups:has(> :nth-child(2)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+  :root.cc98-comfort .cc98-rebuild-blacklist-group[data-content-rules] {
+    grid-column: 1 / -1;
+  }
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  :is(.cc98-rebuild-blacklist-group, .cc98-rebuild-blacklist-placeholder) {
+  font-family: var(--cc98-comfort-font-body) !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-group-head {
   justify-content: space-between;
 }
 
-:root.cc98-comfort .cc98-rebuild-blacklist-group-title {
+:root.cc98-comfort .cc98-rebuild-blacklist-group-title,
+:root.cc98-comfort .cc98-rule-section-label {
+  margin: 0;
   color: var(--cc98-comfort-text) !important;
-  font-size: 0.98rem !important;
-  font-weight: 760 !important;
+  font-size: 1rem !important;
+  font-weight: 650 !important;
+  line-height: 1.45 !important;
+}
+
+:root.cc98-comfort .cc98-rule-section-label {
+  font-size: 0.875rem !important;
+}
+
+:root.cc98-comfort .cc98-rule-section-label ~ .cc98-rule-section-label {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cc98-comfort-border);
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  :is(.cc98-rebuild-blacklist-form, .cc98-content-rule-examples, .cc98-content-rule-emotion) {
+  background: transparent !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-page .cc98-rebuild-card-meta {
+  margin: 0;
+  font-size: 0.84rem !important;
+  line-height: 1.55 !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-page [data-content-rule-status]:empty {
+  display: none;
+}
+
+:root.cc98-comfort .cc98-rule-help {
+  color: var(--cc98-comfort-muted);
+  font-size: 0.84rem;
+}
+
+:root.cc98-comfort .cc98-rule-help summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--cc98-comfort-link);
+  line-height: 1.65;
+}
+
+:root.cc98-comfort .cc98-rule-help[open] > p {
+  margin: 6px 0 0;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-form {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
 }
 
-:root.cc98-comfort .cc98-rebuild-blacklist-form input {
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  :is(.cc98-rebuild-blacklist-form, .cc98-metric-rule-guard)
+  :is(input, select, textarea) {
+  width: 100%;
   min-width: 0;
-  height: 40px;
-  padding: 0 13px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 12px !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-surface) 78%,
-    var(--cc98-comfort-bg)
-  ) !important;
+  border-radius: var(--cc98-comfort-radius) !important;
+  background: var(--cc98-comfort-surface) !important;
   color: var(--cc98-comfort-text) !important;
   font: inherit;
-}
-
-:root.cc98-comfort .cc98-rebuild-blacklist-form input:focus {
-  outline: none;
-  border-color: color-mix(
-    in srgb,
-    var(--cc98-comfort-accent) 56%,
-    var(--cc98-comfort-border)
-  ) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cc98-comfort-accent) 16%, transparent);
-}
-
-:root.cc98-comfort .cc98-rebuild-blacklist-form .cc98-rebuild-search-submit {
-  min-width: 72px;
-  height: 40px;
-  border-radius: 12px !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-accent-2) 70%,
-    var(--cc98-comfort-surface)
-  ) !important;
-  color: var(--cc98-comfort-text) !important;
   font-size: 0.9rem !important;
-  font-weight: 720;
+  line-height: 1.45;
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  :is(input, select, textarea, summary, button):focus-visible {
+  outline: 2px solid var(--cc98-comfort-accent) !important;
+  outline-offset: 2px;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-page .cc98-metric-rule-guard input {
+  width: 6em;
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  .cc98-rebuild-blacklist-form
+  button:not(.cc98-rebuild-message-emoji-option, .cc98-rebuild-message-emoji-tab) {
+  white-space: nowrap;
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  .cc98-rebuild-blacklist-form
+  .cc98-rebuild-search-submit {
+  min-width: 0;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 12px !important;
+  border-radius: var(--cc98-comfort-radius) !important;
+  font-size: 0.875rem !important;
+  line-height: 1.45;
+}
+
+:root.cc98-comfort .cc98-rebuild-blacklist-page .cc98-content-rule-emotion > button {
+  min-height: 36px !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-list {
   display: grid;
-  gap: 8px;
+  min-width: 0;
+  max-height: 19rem;
+  overflow-y: auto;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-item {
-  min-height: 38px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--cc98-comfort-border) 74%, transparent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--cc98-comfort-surface-2) 76%, transparent);
+  padding: 6px 0;
+  border-top: 1px solid var(--cc98-comfort-border);
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-value {
   min-width: 0;
   color: var(--cc98-comfort-text) !important;
-  font-size: 0.92rem !important;
+  font-size: 0.9rem !important;
   overflow-wrap: anywhere;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-delete {
-  color: #b6473f !important;
+  color: var(--cc98-comfort-danger) !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-blacklist-nav-entry {
@@ -9746,7 +9867,8 @@
     .cc98-rebuild-font-size-apply,
     .cc98-rebuild-font-size-trigger,
     .cc98-rebuild-color-apply,
-    .cc98-rebuild-color-chooser
+    .cc98-rebuild-color-chooser,
+    .cc98-rebuild-color-reset
   ) {
   display: inline-flex !important;
   align-items: center !important;
@@ -9763,11 +9885,13 @@
   cursor: pointer !important;
 }
 
-:root.cc98-comfort :is(.cc98-rebuild-font-size-split, .cc98-rebuild-color-split) > :last-child,
+:root.cc98-comfort
+  :is(.cc98-rebuild-font-size-split, .cc98-rebuild-color-split)
+  > :not(:first-child),
 :root.cc98-comfort
   .cc98-rebuild-native-editor
   :is(.ubb-button-fontSize, .ubb-button-color)
-  > :is(.cc98-rebuild-font-size-trigger, .cc98-rebuild-color-chooser) {
+  > :is(.cc98-rebuild-font-size-trigger, .cc98-rebuild-color-chooser, .cc98-rebuild-color-reset) {
   border-left: 1px solid var(--cc98-comfort-border) !important;
 }
 
@@ -9781,7 +9905,8 @@
     .cc98-rebuild-font-size-apply,
     .cc98-rebuild-font-size-trigger,
     .cc98-rebuild-color-apply,
-    .cc98-rebuild-color-chooser
+    .cc98-rebuild-color-chooser,
+    .cc98-rebuild-color-reset
   ):hover {
   background: var(--cc98-comfort-accent-2) !important;
   color: var(--cc98-comfort-accent) !important;
@@ -10054,7 +10179,8 @@
       select,
       .cc98-rebuild-font-family-reset,
       .cc98-rebuild-font-size-trigger,
-      .cc98-rebuild-color-chooser
+      .cc98-rebuild-color-chooser,
+      .cc98-rebuild-color-reset
     ) {
     border-inline-start: 1px solid var(--cc98-comfort-border) !important;
     border-radius: 0 !important;
@@ -12196,7 +12322,7 @@
     place-items: center;
     position: absolute !important;
     box-sizing: border-box;
-    transform: translate(-50%, -50%);
+    transform: translate(-100%, -100%);
     margin: 0 !important;
     width: calc(22px / var(--cc98-avatar-zoom, 1)) !important;
     height: calc(22px / var(--cc98-avatar-zoom, 1)) !important;
@@ -12426,7 +12552,12 @@
     width: 62px !important;
   }
   :is(.cc98-rebuild-font-family-control, .cc98-rebuild-font-size-split, .cc98-rebuild-color-split)
-    > :is(select, .cc98-rebuild-font-family-reset, .cc98-rebuild-color-chooser) {
+    > :is(
+      select,
+      .cc98-rebuild-font-family-reset,
+      .cc98-rebuild-color-chooser,
+      .cc98-rebuild-color-reset
+    ) {
     border-inline-start: 1px solid var(--cc98-comfort-border) !important;
     border-radius: 0 !important;
   }
@@ -18282,6 +18413,14 @@
   :root.cc98-comfort #cc98-comfort-app[data-page-kind="message"] {
     width: calc(100% - 16px) !important;
     padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  :root.cc98-comfort
+    #cc98-comfort-app:is(
+      [data-page-kind="message"],
+      [data-page-kind="blacklist"],
+      [data-page-kind="userCenter"]:where(:has(.cc98-rebuild-user-blacklist-panel:not([hidden])))
+    ) {
     & > .cc98-rebuild-topbar {
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-rows: repeat(3, auto);
@@ -19639,8 +19778,7 @@
 }
 
 :root.cc98-comfort .cc98-content-rule-quick {
-  grid-template-columns: minmax(140px, 1fr) 88px 90px auto;
-  margin-bottom: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(6em, auto) 5.5em auto;
 }
 :root.cc98-comfort .cc98-content-rule-emotion {
   display: grid;
@@ -19682,18 +19820,20 @@
 :root.cc98-comfort .cc98-content-rule-examples {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 6px;
 }
 :root.cc98-comfort .cc98-content-rule-error {
-  color: var(--cc98-comfort-danger);
+  color: var(--cc98-comfort-danger) !important;
   overflow-wrap: anywhere;
 }
 :root.cc98-comfort .cc98-content-rule-error.is-valid {
-  color: var(--cc98-comfort-accent);
+  color: var(--cc98-comfort-accent) !important;
 }
-:root.cc98-comfort .cc98-content-rule-advanced [aria-invalid="true"] {
-  border-color: var(--cc98-comfort-danger);
+:root.cc98-comfort
+  .cc98-rebuild-blacklist-page
+  .cc98-content-rule-advanced
+  :is(input, textarea)[aria-invalid="true"] {
+  border-color: var(--cc98-comfort-danger) !important;
 }
 :root.cc98-comfort [data-content-rules] .cc98-rebuild-blacklist-value {
   white-space: pre-wrap;
@@ -19719,18 +19859,18 @@
   color: var(--cc98-comfort-text);
   font: inherit;
 }
-@media (max-width: 700px) {
+@container rule-page (max-width: 620px) {
   :root.cc98-comfort .cc98-content-rule-quick {
-    grid-template-columns: minmax(0, 1fr) 90px;
+    grid-template-columns: minmax(0, 1fr) minmax(4.5em, 0.7fr) auto;
   }
   :root.cc98-comfort .cc98-content-rule-quick > :first-child {
     grid-column: 1 / -1;
   }
-  :root.cc98-comfort .cc98-content-rule-quick > button {
-    grid-column: 1 / -1;
-  }
-  :root.cc98-comfort .cc98-content-rule-advanced {
+  :root.cc98-comfort .cc98-content-rule-advanced:has(textarea) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  :root.cc98-comfort .cc98-content-rule-advanced:has(textarea) > button {
+    justify-self: end;
   }
 }
 

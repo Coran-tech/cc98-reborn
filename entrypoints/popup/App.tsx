@@ -10,7 +10,6 @@ import {
   Switch
 } from "@heroui/react";
 import {
-  ArrowUpRight,
   Download,
   ExternalLink,
   Code2,
@@ -52,6 +51,7 @@ import {
   RELEASES_PAGE_URL,
   ThemeCore
 } from "./theme";
+import { AboutPanel } from "./AboutPanel";
 import { useSettings } from "./use-settings";
 
 const EMBEDDED = new URLSearchParams(location.search).get("embedded") === "1";
@@ -288,7 +288,7 @@ export default function App() {
 
   return (
     <div ref={root} className="settings-sheet" data-tone={tone}>
-      <header className="mb-4 flex items-center justify-between gap-3">
+      <header className="relative mb-4 flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl leading-7 font-semibold tracking-tight">CC98 Reborn</h1>
           <p className="text-xs text-muted">
@@ -296,50 +296,20 @@ export default function App() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative">
+          <div>
             <Button
               isIconOnly
               size="sm"
               variant="tertiary"
               aria-label="关于 CC98 Reborn"
+              aria-expanded={aboutOpen}
+              aria-controls={aboutOpen ? "cc98-popup-about" : undefined}
               className="about-toggle"
               onPress={() => setAboutOpen((open) => !open)}
             >
               <Info size={15} />
             </Button>
-            {aboutOpen ? (
-              <div className="about-panel absolute right-0 top-9 z-20 w-64 rounded-xl border border-border bg-surface p-3 shadow-xl">
-                <p className="text-xs text-muted">
-                  当前版本 <strong className="text-foreground">{VERSION}</strong>
-                </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <img
-                    src={chrome.runtime.getURL("images/avatar/avatar.jpg")}
-                    alt=""
-                    className="size-7 rounded-full"
-                  />
-                  <strong className="text-sm">Coran</strong>
-                </div>
-                <div className="mt-2 flex flex-col gap-1 text-xs">
-                  {[
-                    ["CC98 主页", "https://www.cc98.org/user/id/795406"],
-                    ["GitHub 主页", "https://github.com/Coran-tech"],
-                    ["Bug 反馈", "https://github.com/Coran-tech/cc98-reborn/issues"]
-                  ].map(([label, href]) => (
-                    <a
-                      key={href}
-                      className="inline-flex items-center gap-1 text-accent hover:underline"
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {label}
-                      <ArrowUpRight size={12} aria-hidden="true" focusable="false" />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+            {aboutOpen ? <AboutPanel version={VERSION} /> : null}
           </div>
           <Switch
             id="enabled"

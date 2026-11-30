@@ -68,7 +68,7 @@ $stagedManifestPath = Join-Path $stage 'manifest.json'
 $stagedManifest = [IO.File]::ReadAllText((Join-Path $built 'manifest.json'))
 if ($TestBuild) {
   $label = "beta $version (build $Build)"
-  $stagedManifest = [regex]::Replace($stagedManifest, '"version"\s*:\s*"([^"]+)"', ('"version": "$1",' + "`n  `"version_name`": `"$label`""), 'One')
+  $stagedManifest = [regex]::new('"version"\s*:\s*"([^"]+)"').Replace($stagedManifest, ('"version": "$1",' + "`n  `"version_name`": `"$label`""), 1)
 } else {
   if (($stagedManifest | ConvertFrom-Json).PSObject.Properties['version_name']) {
     throw 'Release manifest must not contain version_name'

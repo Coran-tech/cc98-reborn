@@ -364,6 +364,13 @@
   border-bottom: 1px dashed var(--cc98-comfort-border) !important;
 }
 
+/* Rule forms have no trailing topic actions to reserve space for. */
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  .cc98-rebuild-blacklist-page
+  .cc98-rebuild-card {
+  padding-inline: 12px !important;
+}
+
 :root.cc98-comfort[data-cc98-comfort-style="ascii"]
   .cc98-rebuild-card:not(.cc98-rebuild-post, .cc98-rebuild-conversation-post)
   .cc98-rebuild-card-title {

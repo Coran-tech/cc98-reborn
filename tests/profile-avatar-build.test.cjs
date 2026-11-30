@@ -89,7 +89,9 @@ async function test(context, worker, style, width) {
     async function snap(phase) {
       if (!screenshotDir) return;
       await fs.mkdir(screenshotDir, { recursive: true });
-      await block.scrollIntoViewIfNeeded();
+      if (phase === "full-square")
+        await crop.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      else await block.scrollIntoViewIfNeeded();
       await page.screenshot({
         path: path.join(screenshotDir, [style, width, phase].join("-") + ".png")
       });
@@ -237,6 +239,140 @@ async function test(context, worker, style, width) {
         !(await block.innerText()).includes("无法读取这张图片"),
       "saving a valid crop must show success without a stale decode error"
     );
+    const detailCases = style === "modern" && width === 1280 ? [100, 400] : [];
+    for (const size of detailCases) {
+      await input.setInputFiles(makeFile("detail.png", [720, 720]));
+      await block.getByText("请选择要显示的区域", { exact: true }).waitFor();
+      await handle.scrollIntoViewIfNeeded();
+      if (size === 100) await handle.press("Home");
+      else for (let i = 0; i < 4; i++) await handle.press("Shift+ArrowRight"); // 360 -> 400
+      const picked = await coords();
+      assert.equal(picked.size, size);
+      const side = (720 - size) / 2;
+      assert.deepEqual(
+        [picked.x, picked.y],
+        [side, side],
+        "the native preview must keep its original pixel scale"
+      );
+      const sent = page.waitForRequest(
+        (r) => r.method() === "POST" && r.url().endsWith("/offline/file/portrait")
+      );
+      await submit.click();
+      const request = await sent;
+      const form = await new Response(request.postDataBuffer(), {
+        headers: { "content-type": request.headers()["content-type"] }
+      }).formData();
+      const png = PNG.sync.read(Buffer.from(await form.get("files").arrayBuffer()));
+      assert.equal(png.width, size);
+      assert.equal(png.height, size);
+      for (const [index, coord] of [
+        [0, side],
+        [png.data.length - 4, side + size - 1]
+      ])
+        assert.deepEqual(
+          [...png.data.slice(index, index + 4)],
+          [coord % 256, coord % 256, 160, 255],
+          "small crops upload exact original edge pixels"
+        );
+      await block.getByText("修改成功", { exact: true }).waitFor();
+    }
+    // A full crop selects the complete short side, even on originals much larger
+    // than the forum's upload limit. Inspect the actual native multipart upload.
+    for (const [w, h] of [
+      [720, 720],
+      [1200, 800],
+      [720, 1040]
+    ]) {
+      await input.setInputFiles(makeFile("full.png", [w, h]));
+      await submit.waitFor();
+      await page.waitForFunction(
+        ([w, h]) => {
+          const d = document.querySelector(
+            "#cc98-comfort-app .user-center-config-avatar-preview > img"
+          );
+          return d.naturalWidth === w && d.naturalHeight === h;
+        },
+        [w, h]
+      );
+      await handle.scrollIntoViewIfNeeded();
+      const image = crop.locator("canvas:not(#newAvatar)");
+      const rect = await image.boundingBox();
+      let knob = await handle.boundingBox();
+      const x = knob.x + knob.width / 2,
+        y = knob.y + knob.height / 2;
+      // Start at the default centred selection and pull to the short-side edge.
+      const distance = Math.min(rect.width, rect.height) * 0.3;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + distance, y + distance, { steps: 8 });
+      await page.mouse.up();
+      let whole = await region.boundingBox();
+      assert.ok(
+        Math.abs(whole.width - Math.min(rect.width, rect.height)) < 1.5,
+        "full crop for " +
+          w +
+          "x" +
+          h +
+          ": got " +
+          whole.width +
+          " of " +
+          Math.min(rect.width, rect.height)
+      );
+      // Pan a rectangular crop all the way to the final source pixel.
+      await page.mouse.move(whole.x + whole.width / 2, whole.y + whole.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(
+        whole.x + whole.width / 2 + rect.width - whole.width + 8,
+        whole.y + whole.height / 2 + rect.height - whole.height + 8,
+        { steps: 5 }
+      );
+      await page.mouse.up();
+      whole = await region.boundingBox();
+      assert.ok(Math.abs(whole.x + whole.width - rect.x - rect.width) < 1.5);
+      assert.ok(Math.abs(whole.y + whole.height - rect.y - rect.height) < 1.5);
+      knob = await handle.boundingBox();
+      assert.ok(
+        knob.x >= rect.x - 1 &&
+          knob.y >= rect.y - 1 &&
+          knob.x + knob.width <= rect.x + rect.width + 1 &&
+          knob.y + knob.height <= rect.y + rect.height + 1,
+        "the resize handle must stay inside the picture at the edges"
+      );
+      await handle.press("ArrowLeft");
+      assert.ok((await region.boundingBox()).width < whole.width, "full crop can be shrunk");
+      await handle.press("End");
+      assert.ok(
+        Math.abs((await region.boundingBox()).width - whole.width) < 1.5,
+        "End restores full crop"
+      );
+      const expectedOutput = Math.min(500, Math.floor((await coords()).size));
+      if (w === h) await snap("full-square");
+      const sent = page.waitForRequest(
+        (r) => r.method() === "POST" && r.url().endsWith("/offline/file/portrait")
+      );
+      await submit.click();
+      const request = await sent;
+      const form = await new Response(request.postDataBuffer(), {
+        headers: { "content-type": request.headers()["content-type"] }
+      }).formData();
+      const full = PNG.sync.read(Buffer.from(await form.get("files").arrayBuffer()));
+      assert.equal(full.width, expectedOutput, "keep native resolution up to the 500px output cap");
+      assert.equal(full.height, full.width);
+      // Resampling to 500px shifts each sample centre by at most one source pixel.
+      const side = Math.min(w, h);
+      for (const [idx, expected] of [
+        [0, [w - side, h - side]],
+        [full.data.length - 4, [w - 1, h - 1]]
+      ]) {
+        for (const ch of [0, 1])
+          assert.ok(
+            Math.abs(full.data[idx + ch] - (expected[ch] % 256)) <= 2,
+            "uploaded corner must correspond to the selected source edge: " +
+              [w, h, idx, ch, full.data[idx + ch], expected[ch]]
+          );
+      }
+      await block.getByText("修改成功", { exact: true }).waitFor();
+    }
     const choose = block.locator("#chooseDefaultAvatar"),
       preset = block.locator('img[role="button"][src*="default_avatar_boy.png"]');
     await choose.click();
@@ -261,6 +397,10 @@ async function test(context, worker, style, width) {
     assert.deepEqual(writes, [
       "POST /offline/file/portrait",
       "PUT /offline/me/portrait",
+      ...Array.from({ length: 3 + detailCases.length }, () => [
+        "POST /offline/file/portrait",
+        "PUT /offline/me/portrait"
+      ]).flat(),
       "PUT /offline/me/portrait"
     ]);
     if (errors.length) problems.push(...errors);

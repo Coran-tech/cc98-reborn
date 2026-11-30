@@ -87,7 +87,7 @@
     );
   }
 
-  function appendText(parent, value) {
+  function appendText(parent, value, onText, offset) {
     const source = String(value || "").replace(/\r\n?/g, "\n");
     // Newlines used to format UBB table source are not table content. Turning
     // them into <br> nodes creates anonymous table rows and visible gaps.
@@ -96,9 +96,12 @@
     }
     const lines = source.split("\n");
     lines.forEach((line, index) => {
-      if (line) {
-        parent.append(document.createTextNode(line));
+      const node = line ? document.createTextNode(line) : null;
+      if (onText) {
+        onText(parent, parent.lastChild, node, offset, offset + line.length);
+        offset += line.length + 1;
       }
+      if (node) parent.append(node);
       if (index < lines.length - 1) {
         parent.append(document.createElement("br"));
       }
@@ -447,6 +450,9 @@
     if (!(node instanceof HTMLElement)) {
       return "";
     }
+    if (node.classList.contains("cc98-rebuild-image-status")) return "";
+    if (node.classList.contains("cc98-rebuild-image-frame"))
+      return serializeMarkdownInlineChildren(node);
     const tag = node.tagName.toLowerCase();
     if (tag === "br") {
       return "  \n";
@@ -730,11 +736,11 @@
     while (state.index < source.length) {
       const openIndex = source.indexOf("[", state.index);
       if (openIndex < 0) {
-        appendText(parent, source.slice(state.index));
+        appendText(parent, source.slice(state.index), state.onText, state.index);
         state.index = source.length;
         return false;
       }
-      appendText(parent, source.slice(state.index, openIndex));
+      appendText(parent, source.slice(state.index, openIndex), state.onText, state.index);
 
       const rest = source.slice(openIndex);
       const emotion = rest.match(emotionPattern);
@@ -807,12 +813,16 @@
     return false;
   }
 
-  function render(source) {
+  function render(source, onText) {
     const article = createElement(
       "article",
       "cc98-rebuild-ubb-preview-rendered cc98-local-experimental-syntax"
     );
-    parseInto(article, String(source || ""), { index: 0 });
+    source = String(source || "");
+    parseInto(article, source, { index: 0, onText });
+    if (onText && source.endsWith("]")) {
+      onText(article, article.lastChild, null, source.length, source.length);
+    }
     return article;
   }
 
