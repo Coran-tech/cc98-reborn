@@ -1,7 +1,5 @@
 # Changelog
 
-[查看旧版详细记录](https://github.com/Coran-tech/cc98-reborn/blob/v0.4.7/CHANGELOG.md)
-
 ## 0.4.7 - 2026-11-30
 
 - 感谢 [@EveSunMaple](https://github.com/EveSunMaple) 贡献 [PR #3](https://github.com/Coran-tech/cc98-reborn/pull/3)：重写弹窗和设置页，统一 Lucide 图标，并引入 WXT、TypeScript 和 pnpm。
