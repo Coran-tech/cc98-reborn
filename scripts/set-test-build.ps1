@@ -8,7 +8,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $root 'manifest.json'
 $source = [IO.File]::ReadAllText($manifestPath)
 $manifest = $source | ConvertFrom-Json
-$label = "beta $($manifest.version) (build $Build)"
+$label = "pre-release $($manifest.version) (build $Build)"
 # Preserve the manifest formatting and stable extension key; only the display
 # label changes. The numeric version remains suitable for update comparisons.
 if ($manifest.PSObject.Properties['version_name']) {

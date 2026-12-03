@@ -13,6 +13,7 @@
   --cc98-comfort-shadow: none;
   --cc98-comfort-radius: 0px;
   --cc98-comfort-radius-lg: 0px;
+  --cc98-profile-avatar-radius: 0px;
   --cc98-rebuild-legacy-quote-bg: transparent;
   --cc98-quote-border-width: 0px;
   --cc98-quote-left-width: 1px;
@@ -62,6 +63,7 @@
       .cc98-rebuild-post-body *,
       .cc98-rebuild-conversation-body *,
       .cc98-rebuild-signature *,
+      .cc98-rebuild-profile-signature-content *,
       .ubb-preview *,
       .mde-preview-content *,
       .cc98-rebuild-dual-ubb-visual-pane *
@@ -76,6 +78,7 @@
       .cc98-rebuild-post-body *,
       .cc98-rebuild-conversation-body *,
       .cc98-rebuild-signature *,
+      .cc98-rebuild-profile-signature-content *,
       .ubb-preview *,
       .mde-preview-content *,
       .cc98-rebuild-dual-ubb-visual-pane *
@@ -90,6 +93,7 @@
       .cc98-rebuild-post-body *,
       .cc98-rebuild-conversation-body *,
       .cc98-rebuild-signature *,
+      .cc98-rebuild-profile-signature-content *,
       .ubb-preview *,
       .mde-preview-content *,
       .cc98-rebuild-dual-ubb-visual-pane *
@@ -135,8 +139,7 @@
   position: relative;
 }
 
-:root.cc98-comfort[data-cc98-comfort-style="ascii"]
-  :is(.cc98-rebuild-openid-bind-dialog, .cc98-rebuild-convert-dialog) {
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .cc98-rebuild-openid-bind-dialog {
   position: relative;
 }
 
@@ -161,7 +164,6 @@
     .mde-header,
     .cc98-rebuild-dual-ubb-visual-pane,
     .cc98-rebuild-dual-ubb-source-pane,
-    .cc98-local-syntax-experimental-badge,
     .cc98-rebuild-color-popover,
     .cc98-rebuild-font-size-popover,
     .tagBoxSub,
@@ -535,6 +537,21 @@
   color: #9bd6a4 !important;
 }
 
+/* Match the native profile's ID-scoped rules without touching user content. */
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  #cc98-comfort-app
+  .cc98-rebuild-native-user-router
+  :is(
+    .cc98-rebuild-profile-badge-panel,
+    .cc98-rebuild-profile-badge-item,
+    .cc98-rebuild-profile-action-button,
+    .cc98-rebuild-profile-stat-card,
+    #userGenderAndBirthday > :is(p, .row),
+    #userId > p:first-child > span
+  ) {
+  border-radius: 0 !important;
+}
+
 /* Include portals attached to body, not just the rebuilt page tree. */
 :root.cc98-comfort[data-cc98-comfort-style="ascii"]
   :is(body, #cc98-comfort-app)
@@ -588,7 +605,7 @@
     .cc98-rebuild-post-author-card-stat,
     .cc98-rebuild-side-topbar-menu-count,
     .cc98-rebuild-search-history-item,
-    .cc98-rebuild-search-suggestion,
+    .cc98-rebuild-search-shortcut,
     .cc98-rebuild-color-popover-swatch,
     .cc98-rebuild-message-emoji-tabs,
     .cc98-rebuild-conversation-pill,
@@ -635,8 +652,7 @@
     .cc98-local-syntax-tour-layer,
     .cc98-rebuild-conversation-layer,
     .cc98-user-note-layer,
-    .cc98-favorite-share-layer,
-    .cc98-rebuild-convert-layer
+    .cc98-favorite-share-layer
   ) {
   backdrop-filter: none !important;
 }

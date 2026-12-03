@@ -158,8 +158,13 @@ async function main() {
   const native = fixture();
   native.values.set("mainPageData", "obj-" + JSON.stringify(data([10], 80)));
   native.values.set("mainPageData_expirationTime", String((native.now() + 60_000) / 1000));
-  native.controller.start();
+  native.controller.prepare();
   assert.equal(native.controller.getSnapshot().onlineUserCount, 80);
+  assert.equal(native.controller.getSnapshot().hotTopicRankable, true);
+  assert.equal(native.events.size, 0, "prepare must not attach listeners");
+  assert.equal(native.timers.size, 0, "prepare must not start polling");
+  assert.equal(native.updates.length, 0, "prepare must not render an unmounted homepage");
+  native.controller.start();
   await native.advance(59_999);
   assert.equal(native.requests.length, 0, "reuse fresh original homepage data");
   await native.advance(1);
@@ -178,6 +183,15 @@ async function main() {
     "cc98RebornHomeIndex:v1",
     JSON.stringify({ ...data([21]), checkedAt: cached.now() })
   );
+  cached.values.set("mainPageData", "obj-" + JSON.stringify(data([11], 80)));
+  cached.values.set("mainPageData_expirationTime", String((cached.now() + 30_000) / 1000));
+  cached.controller.prepare();
+  assert.equal(
+    cached.controller.getSnapshot().hotTopic[0].id,
+    21,
+    "newer shared cache wins on first render"
+  );
+  assert.equal(cached.controller.getSnapshot().hotTopicRankable, true);
   cached.controller.start();
   await cached.advance(0);
   assert.equal(cached.requests.length, 0);
@@ -193,6 +207,37 @@ async function main() {
     "another tab supplies the same display data"
   );
   cached.controller.stop();
+
+  const expiredNative = fixture();
+  expiredNative.values.set("mainPageData", "obj-" + JSON.stringify(data([30])));
+  expiredNative.values.set("mainPageData_expirationTime", String(expiredNative.now() / 1000 - 1));
+  expiredNative.controller.prepare();
+  assert.equal(expiredNative.controller.getSnapshot().hotTopic[0].id, 30);
+  assert.equal(expiredNative.controller.getSnapshot().hotTopicRankable, false);
+
+  const fallback = fixture();
+  fallback.values.set("mainPageHotTopic", "obj-" + JSON.stringify([topic(31)]));
+  fallback.controller.prepare();
+  assert.equal(fallback.controller.getSnapshot().hotTopic[0].id, 31);
+  assert.equal(fallback.controller.getSnapshot().hotTopicRankable, false);
+  fallback.controller.start();
+  await fallback.advance(0);
+  await fallback.respond(data([]));
+  assert.equal(fallback.controller.getSnapshot().hotTopic[0].id, 31);
+  assert.equal(fallback.controller.getSnapshot().hotTopicRankable, false);
+  fallback.controller.stop();
+  fallback.controller.prepare();
+  assert.equal(
+    fallback.controller.getSnapshot().hotTopicRankable,
+    false,
+    "cache must keep provisional source"
+  );
+  fallback.controller.start();
+  await fallback.advance(60_000);
+  await fallback.respond(data([32]));
+  assert.equal(fallback.controller.getSnapshot().hotTopicRankable, true);
+  fallback.controller.stop();
+
   const d = fixture();
   const details = d.controller.details;
   details.update([3, 1, 2]);

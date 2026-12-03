@@ -14,7 +14,6 @@
     ".cc98-user-note-dialog",
     ".cc98-rebuild-post-author-card",
     ".cc98-rebuild-openid-bind-dialog",
-    ".cc98-rebuild-convert-dialog",
     ".cc98-topic-search-dialog"
   ].join(",");
   // Portal-mounted UI is outside #cc98-comfort-app. Keep one inventory so
@@ -24,7 +23,7 @@
     ".cc98-rebuild-side-topbar-menu",
     ".cc98-rebuild-side-rail-menu",
     ".cc98-rebuild-search-type-menu",
-    ".cc98-rebuild-search-suggestions",
+    ".cc98-rebuild-search-shortcuts",
     ".cc98-rebuild-search-history",
     ".cc98-rebuild-color-popover",
     ".cc98-rebuild-font-size-popover",
@@ -35,7 +34,6 @@
     ".cc98-rebuild-route-status",
     ".cc98-comfort-loading-panel",
     ".cc98-rebuild-openid-bind-dialog",
-    ".cc98-rebuild-convert-dialog",
     ".cc98-rebuild-conversation-dialog",
     ".cc98-favorite-share-dialog",
     ".cc98-user-note-dialog",
@@ -62,7 +60,7 @@
     [".cc98-topic-drawer-close", "[X]"],
     [".cc98-topic-search-close", "[X]"],
     [
-      ".cc98-rebuild-conversation-close, .cc98-rebuild-convert-close, .cc98-rebuild-toast-close, .cc98-local-syntax-tour-close, .ant-modal-close, .ant-notification-notice-close, .cc98-favorite-share-button[data-favorite-share='close'], .cc98-user-note-button[data-user-note='close'], .cc98-image-viewer-close",
+      ".cc98-rebuild-conversation-close, .cc98-rebuild-toast-close, .cc98-local-syntax-tour-close, .ant-modal-close, .ant-notification-notice-close, .cc98-favorite-share-button[data-favorite-share='close'], .cc98-user-note-button[data-user-note='close'], .cc98-image-viewer-close",
       "[X]"
     ],
     [".cc98-image-viewer-prev", "[<]"],
@@ -135,7 +133,6 @@
     if (node.matches(".cc98-user-note-dialog")) return "USER NOTE";
     if (node.matches(".cc98-rebuild-post-author-card")) return "USER";
     if (node.matches(".cc98-rebuild-openid-bind-dialog")) return "ACCOUNT";
-    if (node.matches(".cc98-rebuild-convert-dialog")) return "CONVERT";
     if (node.matches(".cc98-topic-search-dialog")) return "FULL TEXT SEARCH";
     const floor = node.dataset.postFloor || node.dataset.conversationKey?.split(":").pop();
     return /^\d+$/.test(floor || "") ? `POST #${floor}` : "POST";

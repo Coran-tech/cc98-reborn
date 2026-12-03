@@ -1,0 +1,4 @@
+Source Han Sans CN (思源黑体，中国大陆地区版本)
+Adobe Source Han Sans 2.005R; unmodified regional variable TTF-flavored WOFF2, weights 250–900.
+https://github.com/adobe-fonts/source-han-sans/blob/2.005R/Variable/WOFF2/TTF/Subset/SourceHanSansCN-VF.ttf.woff2
+License: SIL Open Font License 1.1; the upstream copyright and Reserved Font Name notice are in LICENSE.txt.

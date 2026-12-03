@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
-const dist = path.join(root, "dist", "chrome-mv3");
+const dist = path.resolve(root, process.argv[2] ?? "dist/chrome-mv3");
 const failures = [];
 
 function fail(message) {
@@ -21,7 +21,7 @@ if (!fs.existsSync(dist)) {
 
 const manifestPath = path.join(dist, "manifest.json");
 if (!fs.existsSync(manifestPath)) {
-  console.error("dist/chrome-mv3/manifest.json is missing.");
+  console.error(`Build manifest is missing: ${manifestPath}`);
   process.exit(1);
 }
 
@@ -71,6 +71,9 @@ for (const name of expectedEntries) {
 // semantic settings page links the theme files.
 for (const relative of [
   "src/content-filter-core.js",
+  "popup/archive-import.js",
+  "popup/archive-import-worker.js",
+  "src/topic-archive-store.js",
   "src/semantic-filter-core.js",
   "src/theme-core.js",
   "src/theme-tokens.css"

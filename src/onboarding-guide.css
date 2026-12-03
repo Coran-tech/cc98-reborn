@@ -1,0 +1,285 @@
+:root .cc98-guide {
+  --cc98-guide-radius: 16px;
+  --cc98-guide-control-radius: 9px;
+  --cc98-guide-margin: clamp(12px, 3vw, 28px);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483630;
+  pointer-events: none;
+  color: var(--cc98-comfort-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+:root .cc98-guide[hidden],
+:root .cc98-guide [hidden] {
+  display: none !important;
+}
+
+.cc98-guide-scrim,
+.cc98-guide-ring,
+.cc98-guide-cover,
+.cc98-guide-panel,
+.cc98-guide-chip {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.cc98-guide-scrim {
+  pointer-events: auto;
+  background: rgb(12 15 21 / 52%);
+  backdrop-filter: blur(2.5px);
+  touch-action: none;
+}
+
+.cc98-guide-full-scrim {
+  inset: 0;
+}
+
+.cc98-guide-ring {
+  border-radius: var(--cc98-guide-control-radius);
+  outline: 2px solid var(--cc98-comfort-accent);
+  box-shadow: 0 0 0 2px var(--cc98-comfort-surface);
+  pointer-events: none;
+}
+
+.cc98-guide-cover {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.cc98-guide-panel,
+.cc98-guide-chip {
+  background: var(--cc98-comfort-surface);
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: var(--cc98-guide-radius);
+  box-shadow:
+    0 20px 64px rgb(8 11 17 / 26%),
+    var(--cc98-comfort-shadow);
+  pointer-events: auto;
+}
+
+.cc98-guide-panel {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 2.6vw, 24px);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+[data-guide-screen="step"] .cc98-guide-panel {
+  width: min(380px, calc(100% - 24px));
+  transform: none;
+}
+
+[data-guide-screen="chapters"] .cc98-guide-panel {
+  width: min(510px, calc(100% - 24px));
+}
+
+[data-guide-screen="invite"] .cc98-guide-panel {
+  top: auto;
+  left: auto;
+  right: var(--cc98-guide-margin);
+  bottom: var(--cc98-guide-margin);
+  width: min(320px, calc(100% - 2 * var(--cc98-guide-margin)));
+  transform: none;
+  border-color: color-mix(in srgb, var(--cc98-comfort-accent) 40%, var(--cc98-comfort-border));
+}
+
+.cc98-guide-eyebrow {
+  color: var(--cc98-comfort-accent);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.025em;
+}
+
+.cc98-guide .cc98-guide-title {
+  margin: 5px 0 10px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--cc98-comfort-text);
+  outline: none;
+}
+
+.cc98-guide-body {
+  display: grid;
+  gap: 10px;
+  color: var(--cc98-comfort-muted);
+}
+
+.cc98-guide-body p {
+  margin: 0;
+}
+
+.cc98-guide-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-inline-start: 1.2em;
+  list-style: disc outside;
+}
+
+.cc98-guide-list li::marker {
+  color: var(--cc98-comfort-accent);
+}
+
+.cc98-guide-list code {
+  padding: 0.08em 0.25em;
+}
+
+.cc98-guide-overview-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cc98-guide-overview-list li {
+  display: grid;
+  gap: 2px;
+  padding: 9px 0;
+  border-block-start: 1px solid var(--cc98-comfort-border);
+}
+
+.cc98-guide-overview-list strong {
+  color: var(--cc98-comfort-text);
+}
+
+.cc98-guide-path {
+  border-inline-start: 3px solid var(--cc98-comfort-accent);
+  padding: 6px 10px;
+  border-radius: 0 5px 5px 0;
+  background: var(--cc98-comfort-surface-2);
+  color: var(--cc98-comfort-text);
+  font-size: 13px;
+}
+
+.cc98-guide-hint {
+  font-size: 13px;
+}
+
+.cc98-guide-actions,
+.cc98-guide-chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cc98-guide-actions {
+  margin-top: 15px;
+}
+
+:root.cc98-comfort .cc98-guide .cc98-guide-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: var(--cc98-guide-control-radius) !important;
+  background: var(--cc98-comfort-surface);
+  color: var(--cc98-comfort-text);
+  font: inherit;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-align: start;
+  cursor: pointer;
+}
+
+:root.cc98-comfort .cc98-guide .cc98-guide-button:hover {
+  background: var(--cc98-comfort-surface-2) !important;
+}
+
+.cc98-guide .cc98-guide-button:focus-visible {
+  outline: 2px solid var(--cc98-comfort-accent);
+  outline-offset: 2px;
+}
+
+:root.cc98-comfort .cc98-guide [data-guide-button="primary"],
+:root.cc98-comfort .cc98-guide [data-guide-button="primary"]:hover {
+  border-color: var(--cc98-comfort-accent) !important;
+  background: var(--cc98-comfort-accent) !important;
+  color: var(--cc98-comfort-on-accent) !important;
+  font-weight: 700;
+}
+
+.cc98-guide [data-guide-button="primary"]:hover {
+  filter: brightness(0.96);
+}
+
+.cc98-guide-choices {
+  display: grid;
+  gap: 7px;
+}
+
+:root.cc98-comfort .cc98-guide [data-guide-button="choice"] {
+  display: grid;
+  box-sizing: border-box;
+  justify-content: normal;
+  justify-items: start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 11px;
+  white-space: normal;
+}
+
+.cc98-guide-choice-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  font-weight: 700;
+}
+
+.cc98-guide-choice-summary {
+  display: block;
+  color: var(--cc98-comfort-muted);
+  font-size: 13px;
+}
+
+.cc98-guide-badge {
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: var(--cc98-comfort-accent-2);
+  color: var(--cc98-comfort-accent);
+  font-size: 11px;
+}
+
+.cc98-guide-chip {
+  bottom: var(--cc98-guide-margin);
+  right: var(--cc98-guide-margin);
+  max-width: calc(100% - 2 * var(--cc98-guide-margin));
+  padding: 7px;
+  border-radius: 12px;
+}
+
+.cc98-guide-chip-label {
+  padding: 0 6px;
+  color: var(--cc98-comfort-muted);
+  font-size: 13px;
+}
+
+:root[data-cc98-comfort-style="ascii"] .cc98-guide {
+  --cc98-guide-radius: 0px;
+  --cc98-guide-control-radius: 0px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cc98-guide-panel {
+    animation: cc98-guide-reveal 140ms ease-out both;
+  }
+}
+
+@keyframes cc98-guide-reveal {
+  from {
+    opacity: 0;
+  }
+}

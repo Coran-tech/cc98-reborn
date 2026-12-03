@@ -56,6 +56,17 @@
     return "";
   }
 
+  // The shared proxy hosts other sites under the same browser origin. Only
+  // CC98's partition contains its own native homepage cache and session.
+  function nativeReader(host) {
+    if (host.location.hostname !== "webvpn.zju.edu.cn")
+      return (key) => host.localStorage.getItem(key);
+    return root.CC98RebornForumStorage?.open(
+      root.CC98RebornForumRoute?.parse(host.location.href),
+      host.localStorage
+    );
+  }
+
   // /config/index need not carry any counters. Ask the native batch endpoint
   // first; some deployments return only id/title/deletion status there.
   function createDetailReader(host, base, isActive, paint) {
@@ -68,9 +79,11 @@
     const now = () => host.Date.now();
     function authorization() {
       try {
-        const expiry = Number(host.localStorage.getItem("accessToken_expirationTime"));
+        const read = nativeReader(host);
+        if (!read) return "";
+        const expiry = Number(read("accessToken_expirationTime"));
         if (expiry && expiry * 1000 <= now()) return "";
-        const value = (host.localStorage.getItem("accessToken") || "").replace(/^str-/, "");
+        const value = (read("accessToken") || "").replace(/^str-/, "");
         return /^Bearer\s+\S+$/i.test(value) ? value : "";
       } catch {
         return "";
@@ -218,12 +231,13 @@
       update,
       stop,
       pause: cancel,
+      sessionChanged: () => owner !== authorization(),
       current: () => (owner && owner === authorization() ? cache : undefined)
     };
   }
 
   function create({ onUpdate, onDetails = () => {}, isActive }, host = root) {
-    let snapshot = { onlineUserCount: null, hotTopic: [], checkedAt: 0 };
+    let snapshot = { onlineUserCount: null, hotTopic: [], hotTopicRankable: false, checkedAt: 0 };
     let active = false,
       timer = null,
       request = null,
@@ -239,42 +253,50 @@
     const valid = (epoch) => active && revision === epoch && isActive();
     function read(key, native = false) {
       try {
-        const text = host.localStorage.getItem(key);
+        const text = native ? nativeReader(host)?.(key) : host.localStorage.getItem(key);
         return JSON.parse(native && text?.startsWith("obj-") ? text.slice(4) : text || "null");
       } catch {
         return null;
       }
     }
-    function merge(data, checkedAt) {
+    function merge(data, checkedAt, rankable = true) {
       const next = normalizeIndex(data);
       if (!next) return false;
+      const hasHotTopics = Boolean(next.hotTopic?.length);
       snapshot = {
         onlineUserCount: next.onlineUserCount ?? snapshot.onlineUserCount,
         // An empty hot list is a normal intermediate result during recalculation.
-        hotTopic: next.hotTopic?.length ? next.hotTopic : snapshot.hotTopic,
+        hotTopic: hasHotTopics ? next.hotTopic : snapshot.hotTopic,
+        hotTopicRankable: hasHotTopics ? rankable : snapshot.hotTopicRankable,
         checkedAt: Number.isFinite(checkedAt) ? Math.min(now(), Math.max(0, checkedAt)) : 0
       };
       return true;
     }
     function loadCache() {
       const cached = read(CACHE_KEY);
-      if (cached && cached.checkedAt >= snapshot.checkedAt) merge(cached, cached.checkedAt);
+      if (cached && cached.checkedAt >= snapshot.checkedAt)
+        merge(cached, cached.checkedAt, cached.hotTopicRankable !== false);
       // Reuse the native homepage response when it has just been loaded. Never
       // write native storage or touch its login/session data.
       const native = read("mainPageData", true);
       let nativeAt = 0;
       try {
-        nativeAt =
-          Number(host.localStorage.getItem("mainPageData_expirationTime")) * 1000 - INTERVAL;
+        nativeAt = Number(nativeReader(host)?.("mainPageData_expirationTime")) * 1000 - INTERVAL;
       } catch {
         /* Storage can be disabled. */
       }
-      if (nativeAt > snapshot.checkedAt) merge(native, nativeAt);
-      else if (!snapshot.hotTopic.length && snapshot.onlineUserCount === null) merge(native, 0);
+      // A still-valid native API result can be the latest observation.
+      // Any older or untimed native cache is safe to show, not to rank.
+      if (nativeAt > snapshot.checkedAt && now() - nativeAt < INTERVAL) merge(native, nativeAt);
+      else if (!snapshot.hotTopic.length && snapshot.onlineUserCount === null)
+        merge(native, 0, false);
       if (!snapshot.hotTopic.length) {
         const previous = read("mainPageHotTopic", true);
-        merge({ hotTopic: previous }, snapshot.checkedAt);
+        merge({ hotTopic: previous }, snapshot.checkedAt, false);
       }
+    }
+    function prepare() {
+      if (!active && base) loadCache();
     }
     function publish() {
       if (active && isActive()) onUpdate(snapshot);
@@ -284,11 +306,11 @@
       if (active) timer = host.setTimeout(poll, Math.max(0, delay));
     }
     function onStorage(event) {
-      if (event.key === "accessToken" || event.key === null) {
-        if (active) publish();
+      if (event.key !== CACHE_KEY) {
+        if (active && (event.key === null || details.sessionChanged())) publish();
         return;
       }
-      if (event.key !== CACHE_KEY || !active || !isActive()) return;
+      if (!active || !isActive()) return;
       loadCache();
       publish();
       if (!request) schedule(Math.max(0, snapshot.checkedAt + INTERVAL - now()));
@@ -382,7 +404,7 @@
       host.document?.removeEventListener("visibilitychange", visibility);
       details.stop();
     }
-    return { start, stop, details, getSnapshot: () => snapshot };
+    return { prepare, start, stop, details, getSnapshot: () => snapshot };
   }
 
   root.CC98RebornHomeLive = { create, normalizeIndex, apiBase };

@@ -18,6 +18,7 @@
     "check:types": "wxt prepare && tsc --noEmit",
     "check:build": "node scripts/quality/check-build.mjs",
     "build": "wxt build",
+    "build:chrome-store": "node scripts/build-chrome-store.mjs",
     "dev": "node scripts/dev/local-browser.mjs",
     "dev:watch": "wxt",
     "dev:check": "node scripts/dev/local-browser.mjs --check",

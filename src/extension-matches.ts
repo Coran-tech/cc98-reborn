@@ -6,6 +6,7 @@ export const CC98_MATCHES = [
 ];
 
 export const CC98_EXCLUDE_MATCHES = [
+  "*://account.cc98.org/*",
   "https://openid.cc98.org/*",
   "*://*.webvpn.zju.edu.cn/*/connect/authorize*",
   "*://*.webvpn.zju.edu.cn/*/Account/LogOn*",

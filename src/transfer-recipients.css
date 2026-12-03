@@ -1,0 +1,20 @@
+.cc98-rebuild-native-user-router .cc98-transfer-count {
+  display: inline-block;
+  margin-inline-start: 0.4em;
+  font-size: 0.74rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--cc98-comfort-muted);
+}
+
+.cc98-rebuild-native-user-router .cc98-transfer-count[data-at-limit] {
+  color: var(--cc98-comfort-accent);
+}
+
+.cc98-rebuild-native-user-router .cc98-transfer-error:not([hidden]) {
+  grid-column: -2 / -1;
+  color: var(--cc98-comfort-danger);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}

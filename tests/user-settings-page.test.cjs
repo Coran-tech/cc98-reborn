@@ -896,22 +896,30 @@ async function main() {
         await chrome.storage.local.set({
           [settingsKey]: {
             ...stored,
+            themeStyle: "modern",
             aiSearchSuggestApiKey: "test-secret",
+            advancedFuzzySearch: true,
             unknownFutureSetting: "preserved"
           },
           "cc98RebornUserNote:uid:12345:user:1001": "测试备注",
           "cc98RebornPrivateMessagePins:v1:uid:12345": [{ uid: "1001", name: "置顶同学" }],
           "cc98RebornPinnedBoards:v1": ["https://www.cc98.org/board/81"],
-          "cc98RebornReadLater:v1:uid:12345": [{ key: "topic:1", title: "保留的稍后再看" }]
+          "cc98RebornReadLater:v1:uid:12345": [
+            { key: "topic:1", href: "https://www.cc98.org/topic/1", title: "保留的稍后再看" }
+          ]
         });
       },
       { settingsKey }
     );
+    await frame.waitForFunction(
+      () => document.querySelector('input[name="themeStyle"][value="modern"]').checked
+    );
     await frame.locator('input[name="themeStyle"][value="ascii"]').focus();
     await frame.locator('input[name="themeStyle"][value="ascii"]').press("Space");
-    await frame.waitForFunction(
-      () => document.querySelector('input[name="themeStyle"][value="ascii"]').checked
-    );
+    await frame.waitForFunction(async (key) => {
+      const stored = (await chrome.storage.local.get(key))[key];
+      return stored.themeStyle === "ascii" && !Object.hasOwn(stored, "aiSearchSuggestApiKey");
+    }, settingsKey);
     await frame.evaluate(() => {
       window.__settingsDownloads = [];
       chrome.downloads.download = (options, callback) => {
@@ -932,9 +940,7 @@ async function main() {
     assert.equal(exported.options.saveAs, true);
     assert.match(exported.options.filename, /^cc98-reborn-settings-.*\.json$/);
     assert(
-      !exported.text.includes("test-secret") &&
-        !exported.text.includes("cc98RebornOpenIdBinding") &&
-        !exported.text.includes("ReadLater")
+      !exported.text.includes("test-secret") && !exported.text.includes("cc98RebornOpenIdBinding")
     );
     assert.equal(file.data["cc98RebornUserNote:uid:12345:user:1001"], "测试备注");
     assert.deepEqual(file.data["cc98RebornPinnedBoards:v1"], ["/board/81"]);
@@ -957,6 +963,7 @@ async function main() {
       "invalid file must not change storage"
     );
     file.data[settingsKey].fontScale = 113;
+    file.data[settingsKey].advancedFuzzySearch = true;
     file.data[settingsKey].themeStyle = "modern";
     file.data["cc98RebornUserNote:uid:12345:user:1001"] = "恢复的备注";
     file.data["cc98RebornPrivateMessagePins:v1:uid:12345"] = [{ uid: "1002", name: "恢复的置顶" }];
@@ -981,15 +988,13 @@ async function main() {
     assert.equal(restored[settingsKey].fontScale, 113);
     assert.equal(restored[settingsKey].themeStyle, "modern");
     assert(await frame.locator('input[name="themeStyle"][value="modern"]').isChecked());
-    assert.equal(restored[settingsKey].aiSearchSuggestApiKey, "test-secret");
+    assert(!Object.hasOwn(restored[settingsKey], "aiSearchSuggestApiKey"));
+    assert(!Object.hasOwn(restored[settingsKey], "advancedFuzzySearch"));
     assert.equal(restored[settingsKey].unknownFutureSetting, "preserved");
     assert.equal(restored["cc98RebornUserNote:uid:12345:user:1001"], "恢复的备注");
     assert.equal(restored["cc98RebornPrivateMessagePins:v1:uid:12345"][0].uid, "1002");
     assert.deepEqual(restored["cc98RebornPinnedBoards:v1"], ["/board/182"]);
-    assert.deepEqual(
-      restored["cc98RebornReadLater:v1:uid:12345"],
-      beforeInvalid["cc98RebornReadLater:v1:uid:12345"]
-    );
+    assert.equal(restored["cc98RebornReadLater:v1:uid:12345"][0].title, "保留的稍后再看");
     await popup.waitForFunction(() => document.querySelector("#fontScale").value === "113");
     await page.waitForFunction(() =>
       JSON.parse(localStorage.getItem("cc98RebornPinnedBoards:v1") || "[]")[0]?.endsWith(

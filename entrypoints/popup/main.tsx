@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import "../../src/forum-route.js";
 import "../../src/extension-frame.js";
 import "./styles.css";
 
@@ -23,5 +24,9 @@ if (!frameAllowed) {
 } else {
   const embedded = new URLSearchParams(location.search).get("embedded") === "1";
   document.documentElement.classList.toggle("cc98-reborn-embedded", embedded);
+  document.documentElement.classList.toggle(
+    "cc98-reborn-standalone",
+    window.top === window && new URLSearchParams(location.search).has("forum")
+  );
   createRoot(document.getElementById("root")!).render(<App />);
 }

@@ -21,15 +21,10 @@
   content: "\200B";
 }
 
-:root.cc98-comfort
-  .cc98-rebuild-dual-ubb-visual
-  .cc98-local-experimental-quote {
+:root.cc98-comfort .cc98-rebuild-dual-ubb-visual .cc98-local-experimental-quote {
   border: 1px solid var(--cc98-comfort-border) !important;
-  border-left: 3px solid color-mix(
-    in srgb,
-    var(--cc98-comfort-accent) 68%,
-    var(--cc98-comfort-border)
-  ) !important;
+  border-left: 3px solid
+    color-mix(in srgb, var(--cc98-comfort-accent) 68%, var(--cc98-comfort-border)) !important;
   border-radius: 6px !important;
   background: var(--cc98-comfort-surface-2) !important;
 }
@@ -169,7 +164,8 @@
   );
 }
 
-.cc98-local-experimental-markdown :is(div, span, p, section, article, ul, ol, li, table, thead, tbody, tr, td, th) {
+.cc98-local-experimental-markdown
+  :is(div, span, p, section, article, ul, ol, li, table, thead, tbody, tr, td, th) {
   background: transparent;
   color: inherit;
 }
@@ -295,30 +291,6 @@
   outline: none;
 }
 
-.cc98-local-syntax-experimental-badge {
-  display: inline-flex;
-  min-height: 18px;
-  align-items: center;
-  justify-content: center;
-  padding: 2px 5px;
-  border: 1px solid #e8bd42;
-  border-radius: 4px;
-  background: #fff4c2;
-  color: #8a5b00;
-  font-size: 10px;
-  font-weight: 760;
-  line-height: 1;
-  letter-spacing: 0;
-  white-space: nowrap;
-  box-sizing: border-box;
-}
-
-:root.cc98-comfort[data-cc98-comfort-tone="dark"] .cc98-local-syntax-experimental-badge {
-  border-color: #9a7418;
-  background: #4a390b;
-  color: #ffe58f;
-}
-
 .cc98-local-syntax-popover {
   position: fixed;
   z-index: 2147483000;
@@ -331,7 +303,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--cc98-comfort-text, #24332f) 32%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--cc98-comfort-text, #24332f) 32%, transparent)
+    transparent;
   border: 1px solid var(--cc98-comfort-border, #d8dfdc);
   border-radius: 7px;
   background: var(--cc98-comfort-surface, #fff) !important;
@@ -666,7 +639,11 @@
 
 :root.cc98-comfort .cc98-local-syntax-popover .cc98-local-table-cell.is-selected {
   border-color: var(--cc98-comfort-accent, #2d7167) !important;
-  background: color-mix(in srgb, var(--cc98-comfort-accent, #2d7167) 36%, var(--cc98-comfort-surface, #fff)) !important;
+  background: color-mix(
+    in srgb,
+    var(--cc98-comfort-accent, #2d7167) 36%,
+    var(--cc98-comfort-surface, #fff)
+  ) !important;
 }
 
 .cc98-local-syntax-status {

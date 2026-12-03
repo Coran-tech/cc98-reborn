@@ -29,7 +29,8 @@ const item = (id, suffix = "") => ({
   title: `帖子 ${id}`,
   href: `https://www.cc98.org/topic/${id}${suffix}`
 });
-const rank = (items) => context.getHomeHotItemsWithRankMovement({ title: "热门话题", items });
+const rank = (items, rankable = true) =>
+  context.getHomeHotItemsWithRankMovement({ title: "热门话题", items, rankable });
 const key = "rank:热门话题";
 // A persisted pre-API baseline uses full URLs and /1. Keep its real movements.
 values.set(
@@ -76,6 +77,31 @@ assert.equal(rank([item(1)])[0].rankMovement, "");
 context.homeHotRankingStates.clear();
 values.set(key, JSON.stringify({ entries: [{ key: "title:无链接", rank: 1 }] }));
 assert.equal(rank([{ title: "无链接" }])[0].rankMovement, "");
+// A stale or missing native DOM snapshot must never replace a persisted API baseline.
+const fresh = Array.from({ length: 10 }, (_, index) => item(200 + index));
+const stale = Array.from({ length: 10 }, (_, index) => item(100 + index, "/1"));
+values.delete(key);
+context.homeHotRankingStates.clear();
+assert(
+  Array.from(rank(fresh)).every((x) => !x.rankMovement),
+  "the first valid list is neutral"
+);
+const baseline = values.get(key);
+for (let reload = 0; reload < 3; reload++) {
+  context.homeHotRankingStates.clear();
+  assert(Array.from(rank(stale, false)).every((x) => !x.rankMovement));
+  rank([]);
+  assert.equal(values.get(key), baseline);
+  assert(Array.from(rank(fresh)).every((x) => !x.rankMovement));
+  assert.equal(values.get(key), baseline);
+}
+const entrant = rank([...fresh.slice(0, 9), item(999)]);
+assert.equal(Array.from(entrant).filter((x) => x.rankMovement === "new").length, 1);
+assert.equal(entrant[9].rankMovement, "new");
+assert(
+  Array.from(rank(stale)).every((x) => x.rankMovement === "new"),
+  "a genuine full turnover is allowed"
+);
 console.log(
-  "Homepage ranks: native/API identities, legacy cache migration, real movement and reload passed."
+  "Homepage ranks: canonical identities, cold boot, provisional/empty list isolation and real movement passed."
 );

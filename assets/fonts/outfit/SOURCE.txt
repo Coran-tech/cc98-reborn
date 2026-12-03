@@ -1,0 +1,6 @@
+Outfit · Regular variable weights 100–900
+Upstream: https://github.com/Outfitio/Outfit-Fonts
+Distribution: Google Fonts v15 WOFF2, Latin and Latin Extended. Files are unchanged.
+https://fonts.gstatic.com/s/outfit/v15/QGYvz_MVcBeNP4NJtEtq.woff2
+https://fonts.gstatic.com/s/outfit/v15/QGYvz_MVcBeNP4NJuktqQ4E.woff2
+License: SIL Open Font License 1.1 (OFL.txt).

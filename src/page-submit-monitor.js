@@ -1,4 +1,5 @@
 (() => {
+  if (location.hostname === "account.cc98.org") return;
   if (
     window.top &&
     window.top !== window &&
@@ -354,6 +355,61 @@
     emitMonitorMessage("editor-submit-start", payload);
   }
 
+  // Observe only the native request that populates the current trace page.
+  // The separate size=1 count request must not settle its reply list.
+  let traceSequence = 0;
+  function getCurrentTopicTraceKey() {
+    const route = location.pathname.match(/\/topic\/(\d+)\/postid\/(\d+)(?:\/(\d+))?\/?$/i);
+    return route
+      ? route[1] + ":" + route[2] + ":" + (Math.max(1, Number(route[3]) || 1) - 1) * 10
+      : "";
+  }
+
+  function traceRequestFor(url, method) {
+    if (String(method || "GET").toUpperCase() !== "GET") return null;
+    const current = getCurrentTopicTraceKey();
+    if (!current) return null;
+    let parsed;
+    try {
+      parsed = new URL(url, location.href);
+    } catch {
+      return null;
+    }
+    if (
+      !/^https?:$/.test(parsed.protocol) ||
+      (parsed.origin !== location.origin &&
+        parsed.hostname !== "api.cc98.org" &&
+        !(isWebVpnHost() && isWebVpnHost(parsed.hostname))) ||
+      !/^\/(?:https?\/[a-f0-9]+\/)?post\/topic\/(?:specific-user|anonymous\/user)\/?$/i.test(
+        decodeLocationValue(parsed.pathname)
+      ) ||
+      parsed.searchParams.get("size") !== "10"
+    )
+      return null;
+    const key = [
+      parsed.searchParams.get("topicid"),
+      parsed.searchParams.get("postid"),
+      parsed.searchParams.get("from")
+    ].join(":");
+    return key === current ? { key, sequence: ++traceSequence } : null;
+  }
+
+  function reportTraceOutcome(trace, status, data) {
+    if (!trace || trace.sequence !== traceSequence || trace.key !== getCurrentTopicTraceKey())
+      return;
+    const result =
+      status === 401 || status === 403
+        ? "denied"
+        : status < 200 || status >= 300 || !Array.isArray(data)
+          ? "failed"
+          : data.length
+            ? "replies"
+            : "empty";
+    // Only route identity and a display status cross the world boundary.
+    // Keep this terminal result available even if it beat drawer injection.
+    document.documentElement.dataset.cc98TopicTraceOutcome = trace.key + ":" + result;
+  }
+
   function reportTopicContentSnapshot(request, data, responseUrl = "", cacheKind = "api") {
     if (!request || !Array.isArray(data)) {
       return;
@@ -387,6 +443,480 @@
     emitMonitorMessage("topic-content-snapshot", payload);
   }
 
+  // The rebuilt panes still send their edits to the forum textarea. Observe
+  // that particular UBB instance's existing request, not any site-wide search.
+  const MENTION_PROBE_EVENT = "cc98-reborn:mention-probe";
+  const MENTION_RETRY_EVENT = "cc98-reborn:mention-retry";
+  const MENTION_MORE_EVENT = "cc98-reborn:mention-more";
+  const MENTION_REPLY_EVENT = "cc98-reborn:mention-reply";
+  const MENTION_FORUM_MOUNT = "/https/77726476706e69737468656265737421e7e056d22433310830079bab";
+  const MENTION_API_MOUNT = "/https/77726476706e69737468656265737421f1e748d22433310830079bab";
+  const MENTION_AGE = 8000;
+  const mentionByTextarea = new WeakMap();
+  const mentionByOwner = new WeakMap();
+  const mentionBySurface = new WeakMap();
+  const watchedMentionOwners = new WeakSet();
+  const mentionInvocations = new Set();
+  let mentionSessionEpoch = 0;
+  let synchronousMentionInvocation;
+  const validMentionQuery = (value) => typeof value === "string" && /^[^@\s[\]]{1,20}$/.test(value);
+  function mentionAtCaret(textarea) {
+    const end = textarea.selectionStart;
+    return /@([^@\s[\]]{1,20})$/.exec(textarea.value.slice(Math.max(0, end - 21), end))?.[1];
+  }
+
+  function mentionPageTransport() {
+    const { hostname, protocol, port, pathname } = location;
+    if (!port && /^(?:www\.)?cc98\.org$/.test(hostname) && /^https?:$/.test(protocol))
+      return "direct";
+    if (port || protocol !== "https:") return "";
+    if (
+      hostname === "webvpn.zju.edu.cn" &&
+      (pathname === MENTION_FORUM_MOUNT || pathname.startsWith(MENTION_FORUM_MOUNT + "/"))
+    )
+      return "gateway";
+    if (hostname === "www-cc98-org-s.webvpn.zju.edu.cn") return "proxy-host";
+    return "";
+  }
+  function mentionRequestKeyword(value, method = "GET") {
+    if (String(method).toUpperCase() !== "GET") return "";
+    const transport = mentionPageTransport();
+    if (!transport) return "";
+    try {
+      const url = new URL(value, location.href);
+      if (url.port || url.username || url.password || url.protocol !== "https:") return "";
+      const direct = url.hostname === "api.cc98.org" && url.pathname === "/user/search";
+      const gateway =
+        url.hostname === "webvpn.zju.edu.cn" && url.pathname === MENTION_API_MOUNT + "/user/search";
+      const proxyHost =
+        url.hostname === "api-cc98-org-s.webvpn.zju.edu.cn" && url.pathname === "/user/search";
+      if (!(
+        (transport === "direct" && direct) ||
+        (transport === "gateway" && gateway) ||
+        (transport === "proxy-host" && (gateway || proxyHost))
+      ))
+        return "";
+      const params = url.searchParams;
+      const core = new Set(["keyword", "from", "size"]);
+      let proxyMarker = false;
+      for (const [key, value] of params) {
+        if (core.delete(key)) continue;
+        // WEngine's native fetch wrapper prepends a bare origin marker such
+        // as vpn-12-o2-www.cc98.org. It is proxy metadata, not a search option.
+        if (
+          transport === "direct" ||
+          proxyMarker ||
+          value !== "" ||
+          !/^vpn-12-o[12]-(?:www\.)?cc98\.org$/.test(key)
+        )
+          return "";
+        proxyMarker = true;
+      }
+      if (core.size || params.get("from") !== "0" || params.get("size") !== "10") return "";
+      const query = params.get("keyword");
+      return validMentionQuery(query) ? query : "";
+    } catch {
+      return "";
+    }
+  }
+  function mentionWorkspace(textarea) {
+    if (!(textarea instanceof HTMLTextAreaElement)) return null;
+    const shell = textarea.closest(".ubb-editor.cc98-rebuild-dual-ubb-native-shell");
+    const workspace = shell?.nextElementSibling;
+    return workspace?.matches(".cc98-rebuild-native-dual-ubb-workspace") ? workspace : null;
+  }
+  function mentionWorkspaceActive(workspace) {
+    const active = document.activeElement;
+    return (
+      !!workspace?.isConnected &&
+      workspace.contains(active) &&
+      !!active?.matches(".cc98-rebuild-dual-ubb-visual, .cc98-rebuild-dual-ubb-source")
+    );
+  }
+  function getMentionOwner(textarea) {
+    let fiber = getReactFiber(textarea);
+    for (let depth = 0; fiber && depth < 20; fiber = fiber.return, depth++) {
+      const owner = fiber.stateNode;
+      if (
+        owner?.customTextArea?.textarea === textarea &&
+        typeof owner.detectAtQuery === "function" &&
+        typeof owner.fetchAtSuggestions === "function"
+      )
+        return owner;
+    }
+    return null;
+  }
+  function activeNativeMentionSearch(owner, query) {
+    // The supported paging editor retains its own search object for a same-keyword
+    // edit. Keep only its identity here: never copy its private list or session.
+    if (typeof owner.loadMoreAtSuggestions !== "function") return null;
+    const search = owner.atSearch;
+    return search && typeof search === "object" && search.keyword === query ? search : null;
+  }
+  function currentMention(record) {
+    return (
+      mentionByTextarea.get(record.textarea) === record &&
+      record.epoch === mentionSessionEpoch &&
+      (record.result || Date.now() - record.at <= MENTION_AGE) &&
+      (!record.nativeSearch ||
+        activeNativeMentionSearch(record.owner, record.query) === record.nativeSearch) &&
+      record.href === location.href &&
+      record.surface === document.activeElement &&
+      mentionWorkspace(record.textarea) === record.workspace &&
+      mentionWorkspaceActive(record.workspace)
+    );
+  }
+  function sendMentionReply(record, id, payload) {
+    if (!currentMention(record)) return;
+    record.textarea.dispatchEvent(
+      new CustomEvent(MENTION_REPLY_EVENT, {
+        detail: JSON.stringify({ id, query: record.query, ...payload })
+      })
+    );
+  }
+  function finishMention(record, payload) {
+    if (!record || record.result || !currentMention(record)) return;
+    const page = mentionPageMetadata(record, payload, 0);
+    record.count = page.count;
+    record.nextFrom = page.nextFrom;
+    record.result = { kind: "result", ...payload, ...page };
+    if (record.id !== undefined) sendMentionReply(record, record.id, record.result);
+  }
+  function isSuccessfulMentionStatus(status) {
+    return Number.isInteger(status) && status >= 200 && status < 300;
+  }
+  function mentionResultCount(count) {
+    return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+  }
+  function mentionPageMetadata(record, payload, from) {
+    const rowCount = payload.rows?.length || 0;
+    const end = from + rowCount;
+    const knownCount =
+      isSuccessfulMentionStatus(payload.status) && !payload.invalid
+        ? mentionResultCount(payload.count ?? record.count)
+        : undefined;
+    // Totals may shrink between requests. They still end the search, but a
+    // stale/inconsistent total is not suitable for the visible "shown / total".
+    const count = rowCount && knownCount < end ? undefined : knownCount;
+    // The deployed editor only supplies page one until it gains the upstream
+    // capability. Never try to emulate it by replaying captured requests.
+    const canPage =
+      typeof record.owner.loadMoreAtSuggestions === "function" &&
+      isSuccessfulMentionStatus(payload.status) &&
+      !payload.invalid &&
+      rowCount > 0 &&
+      (knownCount == null ? rowCount === 10 : end < knownCount);
+    return { count, canPage, nextFrom: canPage ? end : undefined };
+  }
+  function matchesOwnerSuggestions(owner, query, response) {
+    if (!response?.rows?.length) return false;
+    const state = owner.state;
+    const shown = state?.atSuggestions;
+    return (
+      state?.atActive === true &&
+      state.atQuery === query &&
+      Array.isArray(shown) &&
+      shown.length === response.rows.length &&
+      shown.every(
+        (row, index) =>
+          String(row?.id) === response.rows[index].id && row.name === response.rows[index].name
+      )
+    );
+  }
+  function watchMentionOwner(owner) {
+    if (watchedMentionOwners.has(owner)) return true;
+    const original = owner.fetchAtSuggestions;
+    const observe = function (query) {
+      if (this !== owner || !validMentionQuery(query)) return original.apply(this, arguments);
+      const record = mentionByOwner.get(owner);
+      const claim =
+        record?.query === query &&
+        currentMention(record) &&
+        owner.state?.atActive === true &&
+        owner.state.atQuery === query
+          ? record
+          : null;
+      if (claim && !claim.nativeSearch)
+        claim.nativeSearch = activeNativeMentionSearch(owner, query);
+      // Keep track of another invocation even if it has lost focus. Two
+      // same-keyword requests pending authorization cannot safely be paired.
+      const invocation = { query, at: Date.now(), responses: [], certain: false };
+      for (const pending of mentionInvocations) {
+        if (Date.now() - pending.at > MENTION_AGE) mentionInvocations.delete(pending);
+      }
+      if (mentionInvocations.size < 32) mentionInvocations.add(invocation);
+      const complete = async () => {
+        mentionInvocations.delete(invocation);
+        if (!claim || !currentMention(claim)) return;
+        if (invocation.overflow) {
+          finishMention(claim, { invalid: true });
+          return;
+        }
+        // The nearest synchronous caller is definitive. After an async auth
+        // step, only a response already completed when this owner resolves
+        // could have been consumed by it. If more than one qualifies, use the
+        // owner's committed, nonempty suggestions as positive evidence.
+        const candidates = invocation.responses.filter((item) => item.complete);
+        const responses = await Promise.all(candidates.map((item) => item.result));
+        const confirmed =
+          responses.length <= 1
+            ? responses
+            : responses.filter((response) => matchesOwnerSuggestions(owner, query, response));
+        finishMention(claim, confirmed.length === 1 ? confirmed[0] : { invalid: true });
+      };
+      const previous = synchronousMentionInvocation;
+      synchronousMentionInvocation = invocation;
+      try {
+        const result = original.apply(this, arguments);
+        void Promise.resolve(result).then(complete, complete);
+        return result;
+      } catch (error) {
+        void complete();
+        throw error;
+      } finally {
+        synchronousMentionInvocation = previous;
+      }
+    };
+    try {
+      owner.fetchAtSuggestions = observe;
+      if (owner.fetchAtSuggestions !== observe) return false;
+    } catch {
+      return false;
+    }
+    watchedMentionOwners.add(owner);
+    return true;
+  }
+  function findMentionInvocations(url, method) {
+    if (!mentionInvocations.size && !synchronousMentionInvocation) return [];
+    const query = mentionRequestKeyword(url, method);
+    if (!query) return [];
+    if (synchronousMentionInvocation?.query === query) {
+      synchronousMentionInvocation.certain = true;
+      return [synchronousMentionInvocation];
+    }
+    return [...mentionInvocations].filter((item) => !item.certain && item.query === query);
+  }
+  function projectMentionRows(rows) {
+    if (!Array.isArray(rows) || rows.length > 10) return null;
+    const candidates = [];
+    for (const row of rows) {
+      if (
+        !/^[1-9]\d*$/.test(String(row?.id)) ||
+        !Number.isSafeInteger(Number(row.id)) ||
+        typeof row.name !== "string" ||
+        !row.name.trim() ||
+        row.name.length > 200
+      )
+        return null;
+      const portraitUrl =
+        typeof row.portraitUrl === "string" && row.portraitUrl.length <= 2048
+          ? row.portraitUrl
+          : undefined;
+      candidates.push({ id: String(row.id), name: row.name, portraitUrl });
+    }
+    return candidates;
+  }
+  async function inspectMentionResponse(response, query) {
+    const status = response.status;
+    if (response.url && mentionRequestKeyword(response.url) !== query) return { invalid: true };
+    if (status === 429) {
+      const retryAfter = response.headers.get("retry-after") || "";
+      return { status, retryAfter: retryAfter.slice(0, 100) };
+    }
+    if (/\btext\/html\b/i.test(response.headers.get("content-type") || ""))
+      return { invalid: true };
+    if (status === 204) return { status, rows: [] };
+    if (!response.ok) return { status };
+    const data = await response.clone().json();
+    const rows = projectMentionRows(Array.isArray(data) ? data : data?.data);
+    if (
+      (data?.errorCode != null && data.errorCode !== 0) ||
+      (data?.from != null && data.from !== 0) ||
+      !rows
+    )
+      return { invalid: true };
+    return { status, rows, count: mentionResultCount(data?.count) };
+  }
+  async function readNativeMentionPage(record, from, retry = false) {
+    let source;
+    try {
+      const { owner } = record;
+      source = await (retry && typeof owner.retryAtSuggestions === "function"
+        ? owner.retryAtSuggestions(from)
+        : owner.loadMoreAtSuggestions());
+    } catch {
+      return { invalid: true };
+    }
+    if (
+      source?.from !== from ||
+      !Number.isInteger(source.status) ||
+      source.status < 200 ||
+      source.status > 599
+    )
+      return { invalid: true };
+    const { status } = source;
+    if (!isSuccessfulMentionStatus(status)) return { status };
+    const rows = projectMentionRows(source.rows);
+    if (!rows) return { invalid: true };
+    return { status, rows, count: mentionResultCount(source.count) };
+  }
+  document.addEventListener(
+    "input",
+    (event) => {
+      const textarea = event.target;
+      const workspace = mentionWorkspace(textarea);
+      if (!workspace || !mentionPageTransport()) return;
+      const previous = mentionByTextarea.get(textarea);
+      const owner = getMentionOwner(textarea);
+      const query = mentionAtCaret(textarea);
+      const nativeSearch = owner && query && activeNativeMentionSearch(owner, query);
+      if (
+        nativeSearch &&
+        previous?.owner === owner &&
+        previous.query === query &&
+        previous.nativeSearch === nativeSearch &&
+        currentMention(previous)
+      )
+        return;
+      mentionByTextarea.delete(textarea);
+      if (!owner) return;
+      mentionByOwner.delete(owner);
+      // After a blur/account change the site may still hold an old same-query
+      // object. Its deduplication will start no request: do not claim it.
+      if (!query || nativeSearch || !mentionWorkspaceActive(workspace) || !watchMentionOwner(owner))
+        return;
+      const record = {
+        textarea,
+        workspace,
+        owner,
+        query,
+        at: Date.now(),
+        epoch: mentionSessionEpoch,
+        href: location.href,
+        surface: document.activeElement
+      };
+      mentionByTextarea.set(textarea, record);
+      mentionByOwner.set(owner, record);
+      mentionBySurface.set(record.surface, record);
+      void Promise.resolve().then(() => {
+        // Native React input runs after this capture listener. Only retain the
+        // actual object selected by that input in the same live session.
+        if (currentMention(record) && !record.nativeSearch)
+          record.nativeSearch = activeNativeMentionSearch(owner, query);
+      });
+    },
+    true
+  );
+  document.addEventListener(
+    "focusout",
+    (event) => {
+      const record = mentionBySurface.get(event.target);
+      if (!record) return;
+      mentionBySurface.delete(event.target);
+      if (mentionByTextarea.get(record.textarea) === record)
+        mentionByTextarea.delete(record.textarea);
+    },
+    true
+  );
+  window.addEventListener?.("storage", ({ key }) => {
+    // Never inspect the changed value. A same-account token refresh may safely
+    // invalidate a replay too, rather than crossing an account switch.
+    if (
+      key === null ||
+      key === "__vpn_www.cc98.org" ||
+      /^(?:__\d+_)?(?:userInfo|accessToken)(?:_expirationTime)?$/.test(key)
+    )
+      mentionSessionEpoch++;
+  });
+  document.addEventListener(MENTION_PROBE_EVENT, (event) => {
+    if (typeof event.detail !== "string" || event.detail.length > 512) return;
+    let probe;
+    try {
+      probe = JSON.parse(event.detail);
+    } catch {
+      return;
+    }
+    const id = probe?.id;
+    if (!(Number.isSafeInteger(id) || (typeof id === "string" && id.length && id.length < 120)))
+      return;
+    const record = mentionByTextarea.get(event.target);
+    if (!record || record.query !== probe.query || !currentMention(record)) return;
+    if (record.id !== undefined && record.id !== id) return;
+    record.id = id;
+    sendMentionReply(record, id, record.result || { kind: "pending" });
+  });
+  function mentionAction(event) {
+    if (typeof event.detail !== "string" || event.detail.length > 512) return null;
+    try {
+      const action = JSON.parse(event.detail);
+      const record = mentionByTextarea.get(event.target);
+      if (
+        record?.result &&
+        record.id !== undefined &&
+        action?.id === record.id &&
+        action.query === record.query &&
+        currentMention(record) &&
+        getMentionOwner(record.textarea) === record.owner &&
+        record.owner.state?.atActive === true &&
+        record.owner.state.atQuery === record.query
+      )
+        return { record, action };
+    } catch {
+      // Ignore malformed or stale editor actions.
+    }
+    return null;
+  }
+  document.addEventListener(MENTION_RETRY_EVENT, async (event) => {
+    const matched = mentionAction(event);
+    if (!matched) return;
+    const { record } = matched;
+    if (record.result.status !== 403 || mentionAtCaret(record.textarea) !== record.query) return;
+    // Consume the finished denial before sending pending. Only a new 403
+    // can make a later explicit retry valid again.
+    record.at = Date.now();
+    record.result = undefined;
+    sendMentionReply(record, record.id, { kind: "pending" });
+    try {
+      if (typeof record.owner.retryAtSuggestions === "function") {
+        const result = await readNativeMentionPage(record, 0, true);
+        if (getMentionOwner(record.textarea) === record.owner) finishMention(record, result);
+      } else {
+        // The deployed forum editor has no explicit retry method. Its regular
+        // first-page method uses the same session and our existing observer.
+        await record.owner.fetchAtSuggestions(record.query);
+      }
+    } catch {
+      finishMention(record, { invalid: true });
+    }
+  });
+  document.addEventListener(MENTION_MORE_EVENT, async (event) => {
+    const matched = mentionAction(event);
+    if (!matched) return;
+    const { record, action } = matched;
+    const { from } = action;
+    const retry = action.retry === true;
+    if (
+      !Number.isSafeInteger(from) ||
+      typeof record.owner.loadMoreAtSuggestions !== "function" ||
+      (retry
+        ? from !== record.deniedFrom || mentionAtCaret(record.textarea) !== record.query
+        : from !== record.nextFrom)
+    )
+      return;
+    // Consume the offset first: concurrent clicks and failures cannot issue
+    // duplicate requests. A denied offset opens only for an explicit retry.
+    record.nextFrom = undefined;
+    record.deniedFrom = undefined;
+    sendMentionReply(record, record.id, { from, kind: "pending" });
+    const result = await readNativeMentionPage(record, from, retry);
+    if (!currentMention(record) || getMentionOwner(record.textarea) !== record.owner) return;
+    const page = mentionPageMetadata(record, result, from);
+    if (isSuccessfulMentionStatus(result.status) && !result.invalid) record.count = page.count;
+    record.nextFrom = page.nextFrom;
+    if (result.status === 403) record.deniedFrom = from;
+    sendMentionReply(record, record.id, { from, kind: "result", ...result, ...page });
+  });
+
   const nativeFetch = window.fetch;
   if (typeof nativeFetch === "function") {
     window.fetch = async function monitoredFetch(input, init) {
@@ -395,6 +925,8 @@
       const requestMethod = init?.method || input?.method || "GET";
       const requestKind = classifyRequest(requestUrl, requestMethod);
       const topicContentRequest = classifyTopicContentRequest(requestUrl, requestMethod);
+      const mentions = findMentionInvocations(requestUrl, requestMethod);
+      const trace = traceRequestFor(requestUrl, requestMethod);
       if (requestKind) {
         reportSubmitStart({
           kind: requestKind,
@@ -404,7 +936,40 @@
         });
       }
       try {
-        const response = await nativeFetch.apply(this, arguments);
+        const pendingResponse = nativeFetch.apply(this, arguments);
+        if (mentions.length) {
+          const snapshot = { complete: false };
+          snapshot.result = Promise.resolve(pendingResponse)
+            .then(
+              (result) => {
+                snapshot.complete = true;
+                return inspectMentionResponse(result, mentions[0].query);
+              },
+              () => {
+                snapshot.complete = true;
+                return { invalid: true };
+              }
+            )
+            .catch(() => ({ invalid: true }));
+          for (const mention of mentions) {
+            // If a burst makes attribution unreliable, fail closed rather
+            // than keeping or committing an arbitrarily truncated list.
+            if (mention.responses.length < 8) mention.responses.push(snapshot);
+            else mention.overflow = true;
+          }
+        }
+        const response = await pendingResponse;
+        if (trace) {
+          if (!response.ok) reportTraceOutcome(trace, response.status);
+          else
+            response
+              .clone()
+              .json()
+              .then(
+                (data) => reportTraceOutcome(trace, response.status, data),
+                () => reportTraceOutcome(trace, response.status)
+              );
+        }
         if (topicContentRequest && response.ok) {
           response
             .clone()
@@ -449,6 +1014,7 @@
         }
         return response;
       } catch (error) {
+        if (trace) reportTraceOutcome(trace, 0);
         if (requestKind) {
           reportResult({
             kind: requestKind,
@@ -474,11 +1040,29 @@
       url: String(url || "")
     };
     this.__cc98RebornTopicContentRequest = classifyTopicContentRequest(url, method);
+    this.__cc98RebornTraceRequest = traceRequestFor(url, method);
     return nativeOpen.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function monitoredSend() {
     const request = this.__cc98RebornSubmitRequest;
     const topicContentRequest = this.__cc98RebornTopicContentRequest;
+    const trace = this.__cc98RebornTraceRequest;
+    if (trace) {
+      this.addEventListener(
+        "loadend",
+        () => {
+          let data;
+          try {
+            if (this.status >= 200 && this.status < 300)
+              data = this.responseType === "json" ? this.response : JSON.parse(this.responseText);
+          } catch {
+            // A malformed body is a failed read, not an empty result.
+          }
+          reportTraceOutcome(trace, this.status, data);
+        },
+        { once: true }
+      );
+    }
     if (topicContentRequest) {
       this.addEventListener(
         "loadend",

@@ -73,6 +73,11 @@ body {
   overflow: hidden;
 }
 
+:root.cc98-reborn-standalone body {
+  width: 100%;
+  max-height: none;
+}
+
 a {
   text-underline-offset: 2px;
 }
@@ -167,6 +172,65 @@ a {
   width: 32px;
   height: 32px;
   border-radius: 50%;
+}
+
+.about-brand-trigger {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.about-brand-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Let the sparkle leave the image without changing the shared SVG asset. */
+.about-brand-trigger[data-star-active] img {
+  clip-path: polygon(
+    evenodd,
+    0 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 0,
+    5.65% 5%,
+    8.48% 5%,
+    8.48% 24.3%,
+    5.65% 24.3%,
+    5.65% 5%,
+    0 0
+  );
+}
+
+.about-version-star {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-inline-start: 4px;
+  vertical-align: -0.13em;
+  color: #873fb4;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.about-version-star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.about-version-star[data-active] {
+  visibility: visible;
+}
+
+:root.cc98-reborn-popup[data-cc98-comfort-tone="dark"] .about-version-star {
+  color: #e5a4fa;
 }
 
 .settings-palettes {

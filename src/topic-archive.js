@@ -180,7 +180,9 @@
     document.querySelectorAll(".cc98-topic-archive-entry").forEach((button) => {
       const busy = job?.running && job.topicId === button.dataset.topicId;
       button.setAttribute("aria-busy", String(Boolean(busy)));
-      button.title = busy ? `本帖存档：已读 ${job.pages}/${job.maxPage} 页` : "存档本帖快照到本地";
+      button.title = busy
+        ? `本帖存档：已读 ${job.pages}/${job.plannedPages} 页`
+        : "存档本帖快照到本地";
     });
     if (!view) return;
     const updating = Boolean(view.updateSnapshot);
@@ -190,6 +192,7 @@
           ? job
           : null,
       running = Boolean(task?.running);
+    view.captureScope.disabled = Boolean(job?.running);
     view.includeFiles.disabled = Boolean(job?.running) || updating;
     view.refreshExisting.disabled = Boolean(job?.running);
     view.start.disabled = Boolean(job?.running);
@@ -232,16 +235,54 @@
   function cancel(task = job) {
     if (!task?.running) return;
     task.cancelled = true;
+    task.controller.abort();
     task.reader?.dispose();
     task.reader = null;
     if (task.id) send("ABORT", { id: task.id }).catch(() => {});
   }
-  async function start(info, includeFiles, updateSnapshot = null, refreshExisting = false) {
+  async function selectedPages(task) {
+    const pages = new Map([[1, new Set([1])]]);
+    if (task.captureMode !== "first-post-hot") return pages;
+    try {
+      const data = await runtime.readHotReplies(
+        task.topicId,
+        AbortSignal.any([task.controller.signal, AbortSignal.timeout(12000)])
+      );
+      if (!Array.isArray(data)) throw new Error("返回的十大热评列表无效");
+      const floors = [];
+      for (const item of data.slice(0, 10)) {
+        const floor = Number(item?.floor);
+        if (
+          !Number.isSafeInteger(floor) ||
+          floor < 1 ||
+          floor > 1000000 ||
+          (item.topicId != null && String(item.topicId) !== task.topicId)
+        )
+          throw new Error("返回的十大热评楼层无效");
+        floors.push(floor);
+      }
+      for (const floor of floors) {
+        const page = Math.ceil(floor / 10);
+        if (!pages.has(page)) pages.set(page, new Set());
+        pages.get(page).add(floor);
+      }
+    } catch (error) {
+      if (task.controller.signal.aborted) throw error;
+      task.failures.push({
+        error: "十大热评读取失败：" + (error.name === "TimeoutError" ? "请求超时" : error.message)
+      });
+    }
+    return pages;
+  }
+
+  async function start(info, includeFiles, captureMode, updateSnapshot, refreshExisting) {
     if (job?.running) return;
     const task = (job = {
       topicId: String(info.topicId),
       scope: runtime.accountScope(),
       includeFiles,
+      captureMode,
+      controller: new AbortController(),
       pages: 0,
       maxPage: 1,
       assets: 0,
@@ -268,6 +309,7 @@
           owner: task.scope,
           startedAt: Date.now(),
           includeFiles,
+          ...(captureMode === "all" ? {} : { captureMode }),
           ...(task.baseId ? { baseId: task.baseId, refreshExisting } : {})
         }
       });
@@ -277,8 +319,12 @@
       guard = setInterval(() => {
         if (!valid(task)) cancel(task);
       }, 500);
+      const selection = captureMode === "all" ? null : await selectedPages(task);
+      if (selection) task.selectedFloors = [...selection.values()].flatMap((floors) => [...floors]);
       const existing = new Set(begin.update?.pageNumbers || []);
-      const queue = begin.update ? [...new Set(begin.update.scanPages)].sort((a, b) => a - b) : [1];
+      const queue = [...new Set(begin.update?.scanPages || selection?.keys() || [1])].sort(
+        (a, b) => a - b
+      );
       const scheduled = new Set(queue);
       task.maxPage = begin.update?.expectedPages || 1;
       task.plannedPages = queue.length;
@@ -288,23 +334,34 @@
         const page = queue[pageIndex];
         if (!valid(task)) throw new DOMException("存档已停止", "AbortError");
         try {
-          const result = await task.reader.read(page);
+          const floors = selection?.get(page);
+          const result = await task.reader.read(page, floors);
           if (!valid(task)) throw new DOMException("存档已停止", "AbortError");
           task.maxPage = Math.max(task.maxPage, result.maxPage || 1);
-          for (let next = 1; next <= task.maxPage; next++)
-            if (!scheduled.has(next) && (!existing.has(next) || refreshExisting)) {
-              scheduled.add(next);
-              queue.push(next);
-            }
+          if (!selection)
+            for (let next = 1; next <= task.maxPage; next++)
+              if (!scheduled.has(next) && (!existing.has(next) || refreshExisting)) {
+                scheduled.add(next);
+                queue.push(next);
+              }
           task.plannedPages = queue.length;
           if (
-            !result.records.length ||
+            (!floors && !result.records.length) ||
             result.records.some(
               (record) =>
-                String(record.topicId) !== task.topicId || Math.ceil(record.floor / 10) !== page
+                String(record.topicId) !== task.topicId ||
+                Math.ceil(record.floor / 10) !== page ||
+                (floors && !floors.has(record.floor))
             )
           )
             throw new Error("返回的楼层与请求页不一致");
+          if (floors) {
+            const saved = new Set(result.records.map((record) => record.floor));
+            const missing = [...floors].filter((floor) => !saved.has(floor));
+            if (missing.length)
+              task.failures.push({ page, error: `未读到指定楼层：${missing.join("、")}` });
+            if (!result.records.length) continue;
+          }
           const prepared = preparePage(result, page, task);
           await send("PAGE", {
             id: task.id,
@@ -348,7 +405,7 @@
         } catch (error) {
           if (!valid(task) || error.name === "AbortError" || error.fatal) throw error;
           task.failures.push({ page, error: error.message || "读取失败" });
-          if (page === 1 && !task.baseId) {
+          if (page === 1 && !task.baseId && !selection) {
             task.error = "第一页读取失败，无法确认全帖范围。";
             break;
           }
@@ -376,6 +433,7 @@
             id: task.id,
             status: task.status,
             expectedPages: task.maxPage,
+            ...(task.selectedFloors ? { selectedFloors: task.selectedFloors } : {}),
             error: task.error,
             failures: task.failures
           });
@@ -426,6 +484,31 @@
     dismiss.onclick = close;
     const header = node("header");
     header.append(heading, dismiss);
+    const captureScope = node("fieldset", "cc98-topic-archive-scope");
+    captureScope.hidden = Boolean(updateSnapshot);
+    const scopeOptions = node("div", "cc98-topic-archive-scope-options");
+    captureScope.append(node("legend", "", "存档范围"), scopeOptions);
+    let captureMode =
+      !updateSnapshot && job?.topicId === String(info.topicId) && !job.baseId
+        ? job.captureMode
+        : "all";
+    for (const [value, label] of [
+      ["first-post", "只存档主楼"],
+      ["first-post-hot", "只存档主楼和十大热评"],
+      ["all", "存档所有页面"]
+    ]) {
+      const row = node("label", "cc98-topic-archive-option");
+      const radio = node("input");
+      radio.type = "radio";
+      radio.name = "cc98-archive-scope";
+      radio.value = value;
+      radio.checked = value === captureMode;
+      radio.onchange = () => {
+        if (radio.checked) captureMode = value;
+      };
+      row.append(radio, document.createTextNode(label));
+      scopeOptions.append(row);
+    }
     const option = node("label", "cc98-topic-archive-option"),
       includeFiles = node("input");
     includeFiles.type = "checkbox";
@@ -442,7 +525,7 @@
     const startButton = node("button", "cc98-topic-archive-primary", "开始存档");
     startButton.type = "button";
     startButton.onclick = () =>
-      start(info, includeFiles.checked, updateSnapshot, refreshExisting.checked);
+      start(info, includeFiles.checked, captureMode, updateSnapshot, refreshExisting.checked);
     const stop = node("button", "", "取消存档");
     stop.type = "button";
     stop.onclick = () => cancel();
@@ -470,8 +553,9 @@
         "cc98-topic-archive-notice",
         updateSnapshot
           ? "补读末页、新页和缺失内容，复用已保存媒体。关闭此窗口可继续；取消或中断不会改动原备份。"
-          : "将逐页重新读取当前账号可见内容，需要等待一段时间。关闭此窗口可继续；离开帖子或关闭侧窗会停止。"
+          : "仅保存当前账号可见的内容。关闭此窗口可继续；离开帖子或关闭侧窗会停止。"
       ),
+      captureScope,
       option,
       refreshOption,
       actions,
@@ -487,6 +571,7 @@
       trigger,
       updateSnapshot,
       refreshExisting,
+      captureScope,
       includeFiles,
       start: startButton,
       stop,
@@ -506,7 +591,10 @@
       }
       if (event.key !== "Tab") return;
       const controls = [...panel.querySelectorAll("button,input")].filter(
-        (item) => !item.disabled && !item.closest("[hidden]")
+        (item) =>
+          !item.matches(":disabled") &&
+          !item.closest("[hidden]") &&
+          (item.type !== "radio" || item.checked)
       );
       const first = controls[0],
         last = controls.at(-1);

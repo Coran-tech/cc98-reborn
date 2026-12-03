@@ -134,12 +134,15 @@ async function main() {
     const post = forum.locator('#cc98-comfort-app [data-post-floor="1"]');
     await post.waitFor();
     if (process.argv.includes("--numeric-search")) {
-      await forum.evaluate(() => {
-        window.__suggestCalls = 0;
-        fetchSearchSuggestions = async () => {
-          window.__suggestCalls++;
-          return [];
-        };
+      const searchRequests = [];
+      forum.on("request", (request) => {
+        const url = new URL(request.url());
+        if (
+          /^\/search(?:Board)?\/?$/i.test(url.pathname) ||
+          (![origin, popupOrigin].includes(url.origin) &&
+            ["fetch", "xhr"].includes(request.resourceType()))
+        )
+          searchRequests.push(request.url());
       });
       for (const themeStyle of ["modern", "ascii"]) {
         await patch({ themeStyle });
@@ -150,16 +153,35 @@ async function main() {
         const user = form.getByRole("link", { name: "查看用户 · 6677099" });
         assert.match(await topic.getAttribute("href"), /\/topic\/6677099$/);
         assert.match(await user.getAttribute("href"), /\/user\/id\/6677099$/);
-        const jumps = form.locator(".cc98-rebuild-search-suggestions");
+        const jumps = form.locator(".cc98-rebuild-search-shortcuts");
         await jumps.screenshot({ path: path.join(output, "numeric-jump-" + themeStyle + ".png") });
         await input.press("Tab");
         await forum.waitForTimeout(950);
         assert(await topic.evaluate((el) => el === document.activeElement && el.offsetWidth > 0));
-        assert.equal(await forum.evaluate(() => window.__suggestCalls), 0);
         await input.fill("1");
         await form.getByRole("link", { name: "打开帖子 · 1" }).waitFor();
         await input.fill("x1");
-        assert.equal(await form.locator("a.cc98-rebuild-search-suggestion:visible").count(), 0);
+        assert.equal(await form.locator("a.cc98-rebuild-search-shortcut:visible").count(), 0);
+        await forum.evaluate(() => {
+          writeSearchHistory([]);
+          rememberSearchHistoryQuery("课程评价");
+          rememberSearchHistoryQuery("选课资料");
+        });
+        await input.fill("校园课程笔记");
+        // Wait beyond the old 900 ms background-search debounce.
+        await forum.waitForTimeout(1150);
+        assert.deepEqual(searchRequests, []);
+        assert.equal(await jumps.locator("a").count(), 0);
+        await input.fill("");
+        const history = form.getByRole("region", { name: "搜索历史" });
+        await history.getByRole("button", { name: "课程评价", exact: true }).waitFor();
+        await history.getByRole("button", { name: "删除搜索历史：课程评价" }).click();
+        assert.equal(
+          await history.getByRole("button", { name: "课程评价", exact: true }).count(),
+          0
+        );
+        await history.getByRole("button", { name: "全部清空" }).click();
+        await jumps.waitFor({ state: "hidden" });
       }
       const input = forum
         .locator("#cc98-comfort-app .cc98-rebuild-search input[type=search]")
@@ -168,7 +190,7 @@ async function main() {
       await input.press("Enter");
       await forum.waitForURL("**/search?**6677099*");
       console.log(
-        "Numeric jumps: both themes, routes, keyboard focus, no suggestion requests, normal Enter search."
+        "Search shortcuts: both themes, numeric links and focus, history deletion, no requests while typing, and explicit Enter search."
       );
       return;
     }

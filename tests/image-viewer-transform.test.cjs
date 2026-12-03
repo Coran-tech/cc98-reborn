@@ -313,9 +313,6 @@ async function main() {
     checks.push(
       "Rotation controls remain visible without overlap on narrow modern and ASCII themes"
     );
-    // The previous close restores its own scroll anchor in several passes.
-    // Start the independent 180px scenario only after that restoration finishes.
-    await page.waitForFunction(() => imageViewerScrollPositions === null);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => window.scrollTo(0, 180));
     const pos = await page.evaluate(() => scrollY);

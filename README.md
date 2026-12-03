@@ -4,9 +4,10 @@
 
 主要目标：让 CC98 的页面更统一、更清爽，也顺手补上一些日常浏览真正用得上的便利功能。扩展会在浏览器本地读取原页面已经加载的内容，构建新的阅读界面；发帖、回复、上传、收藏、评分、关注、私信等关键操作则尽量继续调用原站逻辑。
 
-当前版本：`0.4.7`
+当前扩展版本：`1.0.0`
 
-[下载发布包](https://github.com/Coran-tech/cc98-reborn/releases) ·
+[Chrome 应用商店](https://chromewebstore.google.com/detail/cc98-reborn/njfhkgjkndlmegmocgdmlmkddifagafk) ·
+[GitHub 手动安装包](https://github.com/Coran-tech/cc98-reborn/releases) ·
 [提交 Bug](https://github.com/Coran-tech/cc98-reborn/issues) ·
 [查看更新日志](./CHANGELOG.md) ·
 [隐私说明](./PRIVACY.md) ·
@@ -33,7 +34,7 @@
 
   </details>
 
-- 设置最底部“恢复默认”旁可备份和导入个人配置。
+- 在插件设置底部用「备份设置」导出 JSON。除了界面和屏蔽规则，它还包含图片收藏（含备注和来源，不含图片文件）、稍后再看、搜索排序和历史、编辑草稿及草稿本。升级后先访问一次原来使用的论坛入口，再备份旧草稿与搜索记录。换浏览器时选择「导入备份」，核对数量后确认。文件含私人草稿明文，请妥善保管。
 
   ![个人设置备份：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/38-settings-backup.webp)
 
@@ -122,11 +123,15 @@
 
   ![本地帖子存档：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/07-archive.webp)
 
+  换浏览器时，在存档详情选择「导出 ZIP」，然后在新浏览器的存档列表选择「导入存档 ZIP」。支持多选和以前导出的原始 ZIP，重复存档不会覆盖。HTML 用于离线阅读，不能导回。
+
 - 帖子作者头像可展开资料卡，并继续使用原站的关注和私信功能。
 
 ### 发帖与编辑
 
 - 适配发主题、回复、编辑主题和编辑回复页面。
+
+- 要在另一帖继续写，打开编辑器的「草稿本 → 自动历史」，在「草稿来源」选回原帖，再恢复需要的版本。默认显示当前编辑位置；各来源分别保留最近 50 步，恢复不会改动原帖或原草稿。「保存草稿」会另外留下一个长期版本，可在同账号的发帖或回复编辑器中恢复或删除。
 
   ![本地草稿：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/31-draft.webp)
 
@@ -168,10 +173,6 @@
 
   </details>
 
-- 双区工具栏的“互转”可在 UBB 与 Markdown 间转换常用语法；先预览和修改结果，再手动替换。无法等价转换的格式会提示。
-
-  ![UBB与Markdown互转：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/30-convert.webp)
-
 - 颜色面板支持常用色、透明色和快速渐变色。
 
   ![文字渐变色：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/22-gradient.webp)
@@ -189,10 +190,6 @@
 ### 搜索与稍后再看
 
 - 适配主题、用户、版面、版内和全站搜索类型。
-- 通过本地分词实现简单搜索联想。搜索联想只在本地分析当前输入。
-
-  ![搜索建议：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/05-suggestions.webp)
-
 - 搜索历史。搜索历史按 CC98 用户 ID 保存，支持单条删除与全部清空。
 - 搜索结果可按原顺序、时间或浏览量排序。
 
@@ -206,6 +203,8 @@
 
 ### 其他便利功能
 
+- 转账系统的「批量赠米」按帖子楼层生成名单，可选前 N 个、截至预览时全部或按余额发放，以及去重、允许重复、费前或到账金额。确认前先核对收款人、总扣除和手续费；执行结果不明时，先查看原站转账记录，不要直接重发。
+- 签到页可为当前账号单独开启「打开论坛时自动签到」，默认关闭。扩展用现有 CC98 网页会话查询当天状态，未签时才提交，不保存密码，也不使用补签卡。关闭论坛页面时不运行。
 - 首页可只保留十大，并记录排名变化。内容宽度与顶栏对齐。
 - 主题卡片可选择始终展开附加信息并关闭悬浮展开动画。
 
@@ -217,22 +216,25 @@
   ![私信阅读与置顶：左上为 Reborn，右下为 ASCII](./docs/images/interface-details/42-messages.webp)
 
 - 图片和列表内容可在滚动时从原页面无感同步到新 UI。
-- 支持手动及定时检查 GitHub Releases 中的新版本。
-- 提供显式的 CC98 Cookie 与站点数据清理入口，用于处理缓存异常或刷新十大。
+- Chrome 应用商店版自动更新；GitHub 手动安装版可定时或手动检查新版本。
+- 提供手动清理 CC98 论坛站点数据的入口，用于处理缓存异常或刷新十大。账号站不受影响。
 - 可选的实验性“问号键”：在楼层的赞与踩之间显示问号和计数；使用前需同意独立隐私说明并完成同账号 CC98 OpenID 授权，默认关闭。
 
-## 安装
+## 安装与更新
 
-1. 前往 [Releases](https://github.com/Coran-tech/cc98-reborn/releases) 下载最新 ZIP。
-2. 将 ZIP 解压到一个固定文件夹。安装后不要随意移动或删除该文件夹。
-3. 打开 `edge://extensions/` 或 `chrome://extensions/`。
-4. 开启“开发人员模式”。
-5. 点击“加载解压缩的扩展”，选择刚刚解压得到的文件夹。
-6. 打开 [CC98](https://www.cc98.org/)，扩展会自动生效。
+选一个渠道安装即可。两个渠道使用同一个扩展 ID，不要在同一浏览器配置中混装。
 
-升级时，使用新版本文件覆盖原文件夹，或解压到新文件夹后在扩展管理页重新加载。
+**Chrome 应用商店（推荐）：** 打开 [CC98 Reborn 商店页](https://chromewebstore.google.com/detail/cc98-reborn/njfhkgjkndlmegmocgdmlmkddifagafk)，点击「添加至 Chrome」。之后由 Chrome 自动更新。
 
-开发仓库中还包含论坛参考源码和测试依赖，请勿直接把整个项目根目录加载为扩展。运行打包脚本后，可直接选择 `dist/cc98-reborn-<版本号>/`；这是不含 `reference/`、`tests/` 和第三方测试密钥的干净目录。
+**GitHub 手动安装：**
+
+1. 前往 [GitHub Releases](https://github.com/Coran-tech/cc98-reborn/releases)，下载该版本的手动安装 ZIP（文件名不带 `-chrome`）。
+2. 将 ZIP 解压到一个固定文件夹。安装后不要移动或删除该文件夹。
+3. 打开 `chrome://extensions/` 或 `edge://extensions/`，启用「开发人员模式」，点「加载解压缩的扩展」，选择该文件夹。
+
+手动版会提醒新版本，也可打开「插件设置 → 更新检查」点「立即检查」。升级时下载新版 ZIP，用新文件覆盖原解压目录，再在扩展管理页重载，不必卸载。切换安装渠道前，先备份设置 JSON 和帖子存档 ZIP。
+
+安装后打开 [CC98](https://www.cc98.org/)。从源码打包手动安装版时请加载 `dist/cc98-reborn-<版本号>/`，不要直接加载项目根目录。
 
 ## 基本使用
 
@@ -276,10 +278,10 @@
 - 用户点击“查看对话”后，按当前访问方式读取相关帖子页面；原站可能据此更新浏览量、足迹或已读状态。对话缓存按账号隔离，在当前标签页保留最近 6 个帖子的已读页面。内存保留当前帖的各页，并将内容写入 CC98 站点的标签页会话存储，以便整页翻页和刷新后复用；会话快照上限 4 MiB，优先移除旧帖，超出快照容量的大帖会在跳转后补读。关闭弹窗不会清空缓存，切换账号不复用旧账号内容，手动“刷新对话”会重新读取。缓存不进入个人配置备份，也不上传到问号或其他外部服务。
 - 用户主动触发的 CC98 文件上传、下载和站内操作。
 - 用户主动绑定时访问 CC98 OpenID 和 `/me`。
-- 检查更新时读取公开的 GitHub Release 信息及备用镜像。
+- 仅 GitHub 手动安装版检查更新时读取公开的 GitHub Release 信息及备用镜像；Chrome 应用商店版不运行这一检查。
 - 可选问号功能在授权时发送 CC98 OpenID ID Token 以换取短期会话；授权后查询或切换问号时发送数字帖号和楼层号。服务端使用身份摘要限制每个账号对每个楼层只有一个当前问号状态，普通用户只能查询汇总计数和自己的状态；服务端运营方仍能接触服务端数据。
 
-稍后再看、版面置顶、草稿、搜索历史、屏蔽规则和 OpenID 摘要均保存在浏览器本地。使用“清除 CC98 Cookie 与站点数据”会同时删除 CC98 页面自身保存的本地数据，可能包括上述内容，请先导出需要保留的数据。
+稍后再看、版面置顶、草稿、搜索历史、屏蔽规则和 OpenID 摘要均保存在浏览器本地。使用“清除论坛站点数据”会删除 CC98 论坛页面自身保存的本地数据（保留 Cookie），可能包括上述内容，请先导出需要保留的数据。
 
 问号功能的服务端尚无法独立确认楼层存在性或原站访问权限，请勿将实验功能视为原站官方能力；目前仅在直连页面验证。
 
@@ -308,23 +310,23 @@ pnpm build
 
 统一入口包含格式检查、ESLint、语法检查、Manifest 引用检查、`tsc` 类型检查和无账号单元测试。格式规范渐进接入，不批量重排历史运行时代码。目录约定、格式门禁和浏览器测试环境见 [贡献指南](./CONTRIBUTING.md)；各功能的发布前检查见 [发布检查表](./docs/development/releasing.md)。
 
-打包（先构建）：
+两个正式包共用 `manifest.json` 的数字版本。分别构建和打包：
 
 ```powershell
+# GitHub 手动安装包
 pnpm build
 .\scripts\package-extension.ps1
+
+# Chrome 应用商店包
+pnpm run build:chrome-store
+.\scripts\package-extension.ps1 -ChromeStore
 ```
 
-测试构建使用 `./scripts/package-extension.ps1 -TestBuild`，显示为 `beta 0.4.7 (build 年月日.时分秒)`；可用 `-Build xxx` 指定编号。固定覆盖 `dist/cc98-reborn-beta/` 和 `dist/cc98-reborn-beta.zip`，浏览器只需加载一次该目录，以后更新后点击重新加载。打包脚本直接使用 `dist/chrome-mv3` 的构建产物。页面、popup 和插件设置页均优先显示 beta / build 版本；默认正式打包自动移除后缀，更新比较始终使用纯数字版本号。
+以 `1.0.0` 为例，手动安装包是 `dist/cc98-reborn-1.0.0.zip`，商店提交包是 `dist/cc98-reborn-1.0.0-chrome.zip`。同名解压目录可分别在独立的浏览器配置中测试。
+
+测试构建先运行 `pnpm build`，再运行 `./scripts/package-extension.ps1 -PreRelease`（也接受 `-TestBuild`），可用 `-Build xxx` 指定编号。版本显示为 `pre-release <版本> (build <编号>)`，固定输出到 `dist/cc98-reborn-beta/` 和 `dist/cc98-reborn-beta.zip`，在扩展管理页重载即可试用新构建。
 
 本地模拟论坛已独立到相邻项目 `cc98-local-forum`，包含前端、服务器和 `.runtime` 数据；在该目录运行 `node server.js` 或打开 `open-control-panel.cmd`。插件集成测试通过 `tests/local-forum-path.cjs` 引用它，可设置 `CC98_LOCAL_FORUM_ROOT` 指定目录，测试时自动注入当前插件源码路径。
-
-生成文件：
-
-```text
-dist/cc98-reborn-0.4.7.zip
-dist/cc98-reborn-0.4.7/
-```
 
 发布包不包含 `reference/`、`tests/`、`.git/` 或其他开发期文件。
 
@@ -336,7 +338,7 @@ It supports direct CC98 access and ZJU WebVPN, improves post reading and media v
 
 The extension does not upload posts, private messages, search terms, drafts, or settings to the external question service. If users enable and consent to the optional question reaction, an OpenID ID Token and numeric topic/floor identifiers are sent to that service. See [PRIVACY.md](./PRIVACY.md) and the [question feature privacy notice](https://question.coranqwq.xyz/privacy) for details.
 
-Install the latest package from [GitHub Releases](https://github.com/Coran-tech/cc98-reborn/releases), extract it to a fixed folder, then load that folder from `chrome://extensions/` or `edge://extensions/` with Developer mode enabled.
+Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/cc98-reborn/njfhkgjkndlmegmocgdmlmkddifagafk) for automatic updates. To install manually, download the ZIP from [GitHub Releases](https://github.com/Coran-tech/cc98-reborn/releases), extract it to a fixed folder, then load that folder from `chrome://extensions/` or `edge://extensions/` with Developer mode enabled. The manual build checks for new GitHub releases; to upgrade, replace the extracted files and reload the extension.
 
 ## License
 

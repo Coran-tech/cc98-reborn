@@ -15,6 +15,7 @@ const FILES = [
   "src/content-filter-frame.html",
   "src/content-filter-frame.js",
   // The standalone semantic settings page links these historical paths.
+  "src/topic-archive-store.js", // Import worker shares capture validation rules and limits.
   "src/theme-tokens.css",
   "src/theme-core.js",
   "src/semantic-filter-core.js",

@@ -326,18 +326,28 @@ if (!frameAllowed()) {
   $("#semantic-connect").addEventListener("click", connect);
   $("#semantic-disconnect").addEventListener("click", disconnect);
   $("#semantic-test").addEventListener("click", testSample);
-  $("#semantic-download").addEventListener("click", async () => {
-    try {
-      await chrome.downloads.download({
-        url: chrome.runtime.getURL("assets/semantic-lab.zip"),
-        filename: "cc98-semantic-lab.zip",
-        saveAs: true
-      });
-      setMessage($("#semantic-connection-message"), "下载已开始");
-    } catch (_) {
-      showError("下载失败");
-    }
-  });
+  const deploy = $("#semantic-download");
+  if (deploy.dataset.sourceUrl) {
+    const source = document.createElement("a");
+    source.href = deploy.dataset.sourceUrl;
+    source.target = "_blank";
+    source.rel = "noopener noreferrer";
+    source.textContent = "部署源码";
+    deploy.replaceWith(source);
+  } else {
+    deploy.addEventListener("click", async () => {
+      try {
+        await chrome.downloads.download({
+          url: chrome.runtime.getURL("assets/semantic-lab.zip"),
+          filename: "cc98-semantic-lab.zip",
+          saveAs: true
+        });
+        setMessage($("#semantic-connection-message"), "下载已开始");
+      } catch (_) {
+        showError("下载失败");
+      }
+    });
+  }
   document.querySelectorAll("[data-semantic-template]").forEach((button) =>
     button.addEventListener("click", () => {
       fields.semanticFilterHypothesisTemplate.value =

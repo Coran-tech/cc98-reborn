@@ -11,16 +11,39 @@
     typeof module === "object" && module.exports
       ? require("./semantic-filter-core.js")
       : root.CC98RebornSemanticFilterCore;
-  const api = factory(pins, contentRules, semanticRules);
+  const common = typeof module === "object" && module.exports;
+  const api = factory(
+    pins,
+    contentRules,
+    semanticRules,
+    common ? require("./collection-backup-core.js") : root.CC98RebornCollectionBackupCore,
+    common ? require("./site-backup-core.js") : root.CC98RebornSiteBackupCore,
+    common ? require("./draft-notebook-core.js") : root.CC98RebornDraftNotebook
+  );
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.CC98RebornSettingsBackupCore = api;
-})(globalThis, function (pins, contentRules, semanticRules) {
+})(globalThis, function (pins, contentRules, semanticRules, collections, site, notebook) {
   "use strict";
   const FORMAT = "cc98-reborn-personal-settings";
-  const MAX_BYTES = 2 * 1024 * 1024;
+  const MAX_BYTES = 32 * 1024 * 1024;
   const SETTINGS_KEY = "cc98ComfortSettings";
   const BOARDS_KEY = "cc98RebornPinnedBoards:v1";
-  const excludedSettings = new Set(["aiSearchSuggestApiKey"]);
+  const retiredSearchOptions = new Set([
+    "aiSearchSuggestEnabled",
+    "aiSearchSuggestProvider",
+    "aiSearchSuggestEndpoint",
+    "aiSearchSuggestModel",
+    "externalAiSearchConsent",
+    "advancedFuzzySearch"
+  ]);
+  const retiredSearchCredential = "aiSearchSuggestApiKey";
+
+  function withoutRetiredSearchSettings(raw) {
+    const settings = { ...raw };
+    for (const key of retiredSearchOptions) delete settings[key];
+    delete settings[retiredSearchCredential];
+    return settings;
+  }
   function object(value) {
     return (
       value &&
@@ -50,8 +73,10 @@
     if (!object(raw)) throw new Error("插件设置格式无效");
     const result = {};
     for (const [key, value] of Object.entries(raw)) {
-      if (key === "topicsSidebarPosition") continue; // Retired; old backups remain importable.
-      if (!Object.hasOwn(defaults, key) || excludedSettings.has(key)) {
+      // Ignore stale non-secret options exported by older versions. Forged
+      // credential fields still fail the same validation as any unknown key.
+      if (key === "topicsSidebarPosition" || retiredSearchOptions.has(key)) continue;
+      if (!Object.hasOwn(defaults, key) || key === retiredSearchCredential) {
         if (strict) throw new Error(`备份包含不支持的设置：${key}`);
         continue;
       }
@@ -107,6 +132,9 @@
     for (const [key, value] of Object.entries(raw)) {
       if (key === SETTINGS_KEY) data[key] = settings(value, defaults, strict);
       else if (key === BOARDS_KEY) data[key] = boardPins(value);
+      else if (collections.parseKey(key)) data[key] = collections.validate(key, value);
+      else if (site.isKey(key)) data[key] = site.validate(key, value);
+      else if (notebook.info(key)) data[key] = notebook.validate(key, value);
       else if (/^cc98RebornUserNote:uid:([1-9]\d*):user:([1-9]\d*)$/.test(key)) {
         const ids = key.match(/uid:(\d+):user:(\d+)/);
         if (
@@ -145,7 +173,7 @@
     const data = validateData(source, defaults, false);
     const backup = {
       format: FORMAT,
-      version: 1,
+      version: 2,
       extensionVersion,
       createdAt: now.toISOString(),
       data
@@ -164,15 +192,27 @@
     } catch {
       throw new Error("无法读取 JSON 备份文件");
     }
-    if (!object(backup) || backup.format !== FORMAT || backup.version !== 1)
+    if (!object(backup) || backup.format !== FORMAT || ![1, 2].includes(backup.version))
       throw new Error("这不是支持的 CC98 Reborn 设置备份");
     return { ...backup, data: validateData(backup.data, defaults) };
   }
   function summary(data) {
     const owners = new Set();
+    const extra = { images: 0, readLater: 0, sort: 0, history: 0, draft: 0, auto: 0, manual: 0 };
     let notes = 0,
       contacts = 0;
     for (const [key, value] of Object.entries(data)) {
+      const col = collections.parseKey(key),
+        sk = site.kind(key),
+        book = notebook.info(key);
+      if (col) extra[col.kind] += value.length;
+      if (sk) extra[sk] += sk === "history" ? value.length : 1;
+      if (book) {
+        if (book.doc === "manual") extra.manual += value.length;
+        else extra.auto += value.steps.length + 1;
+      }
+      const id = col?.owner || site.owner(key) || book?.owner;
+      if (id && id !== "guest") owners.add(id);
       const note = key.match(/^cc98RebornUserNote:uid:(\d+):/);
       if (note) {
         notes += 1;
@@ -185,6 +225,7 @@
       }
     }
     return {
+      ...extra,
       settings: Object.keys(data[SETTINGS_KEY] || {}).length,
       notes,
       contacts,
@@ -192,5 +233,27 @@
       accounts: owners.size
     };
   }
-  return { FORMAT, MAX_BYTES, SETTINGS_KEY, BOARDS_KEY, create, parse, summary, boardPins };
+  function restore(data, current) {
+    const next = Object.create(null);
+    for (const [k, v] of Object.entries(data)) {
+      if (k === SETTINGS_KEY) next[k] = { ...(current[k] || {}), ...v };
+      else if (collections.parseKey(k)) next[k] = collections.merge(k, current[k], v);
+      else if (site.isKey(k)) next[k] = site.merge(k, current[k], v);
+      else if (notebook.info(k)) next[k] = notebook.merge(k, current[k], v);
+      else next[k] = v;
+    }
+    return next;
+  }
+  return {
+    FORMAT,
+    MAX_BYTES,
+    SETTINGS_KEY,
+    BOARDS_KEY,
+    create,
+    parse,
+    restore,
+    summary,
+    boardPins,
+    withoutRetiredSearchSettings
+  };
 });

@@ -401,22 +401,30 @@
     return root;
   }
 
+  function replyNodes(doc) {
+    return [...doc.querySelectorAll(".reply")].filter(
+      (node) => !node.closest("#cc98-comfort-app, .cc98-rebuild-conversation-layer")
+    );
+  }
+
+  function replyFloor(post, page, index) {
+    const explicit = post
+      .querySelector(".reply-floor, .reply-floor-small")
+      ?.textContent?.trim()
+      .match(/^#?\s*(\d+)$/);
+    return Number(explicit?.[1] || post.getAttribute("data-floor") || (page - 1) * 10 + index + 1);
+  }
+
   function extractPage(doc, topicId, page, href, options = {}) {
     const records = [];
     const seen = new Set();
-    const replies = [...doc.querySelectorAll(".reply")].filter(
-      (node) => !node.closest("#cc98-comfort-app, .cc98-rebuild-conversation-layer")
-    );
-    for (const [index, source] of replies.entries()) {
+    let hasPageRecords = false;
+    for (const [index, source] of replyNodes(doc).entries()) {
+      if (runtime.isHotPostNode(source)) continue;
+      const floor = replyFloor(source, page, index);
+      hasPageRecords = true;
+      if (options.floors && !options.floors.has(floor)) continue;
       const post = document.importNode(source, true);
-      if (runtime.isHotPostNode(post)) continue;
-      const explicit = post
-        .querySelector(".reply-floor")
-        ?.textContent?.trim()
-        .match(/^#?\s*(\d+)$/);
-      const floor = Number(
-        explicit?.[1] || post.getAttribute("data-floor") || (page - 1) * 10 + index + 1
-      );
       const key = core.keyOf(topicId, floor);
       if (!key || seen.has(key)) continue;
       const body = runtime.findPostContentNode(post);
@@ -484,32 +492,50 @@
       ? {
           records,
           maxPage,
+          hasPageRecords,
           title:
             doc.querySelector("#essay1, .topicInfo-title h1, .topic-title")?.textContent.trim() ||
             doc.title.replace(/\s*-\s*CC98论坛\s*$/, ""),
-          incompleteMedia: archivePendingMedia(doc).length,
-          incompleteQuotes: archiveExpansionControls(doc).filter(
+          incompleteMedia: archivePendingMedia(doc, page, options).length,
+          incompleteQuotes: archiveExpansionControls(doc, page, options).filter(
             (node) => node.textContent.trim() === "展开剩余引用"
           ).length
         }
       : { records, maxPage };
   }
 
-  function archiveExpansionControls(doc) {
-    return [...doc.querySelectorAll(".reply .hiddenImage")].filter((node) =>
+  function archiveNodes(doc, selector, page, session) {
+    const nodes = [...doc.querySelectorAll(selector)];
+    if (!session.floors) return nodes;
+    const posts = new Set(
+      replyNodes(doc).filter(
+        (post, index) =>
+          !runtime.isHotPostNode(post) && session.floors.has(replyFloor(post, page, index))
+      )
+    );
+    return nodes.filter((node) => posts.has(node.closest(".reply")));
+  }
+
+  function archiveExpansionControls(doc, page, session) {
+    return archiveNodes(doc, ".reply .hiddenImage", page, session).filter((node) =>
       /^(?:点击查看图片|展开剩余引用)$/.test(node.textContent.trim())
     );
   }
 
-  function archivePendingMedia(doc) {
-    return [...doc.querySelectorAll(".reply .lazyload-placeholder, .reply .hiddenImage")].filter(
+  function archivePendingMedia(doc, page, session) {
+    return archiveNodes(
+      doc,
+      ".reply .lazyload-placeholder, .reply .hiddenImage",
+      page,
+      session
+    ).filter(
       (node) =>
         node.classList.contains("lazyload-placeholder") ||
         node.textContent.trim() === "点击查看图片"
     );
   }
 
-  async function hydrateArchiveFrameMedia(frame, session) {
+  async function hydrateArchiveFrameMedia(frame, page, session) {
     const doc = frame.contentDocument,
       win = frame.contentWindow;
     const saved = new Map(),
@@ -558,10 +584,10 @@
     try {
       for (let step = 0; step < 240 && Date.now() < deadline; step++) {
         check(session);
-        const controls = archiveExpansionControls(doc);
+        const controls = archiveExpansionControls(doc, page, session);
         // The native ratings expander only reveals already-loaded rows. It can
         // mount more image placeholders, so handle it before the media pass.
-        const award = [...doc.querySelectorAll(".awardInfo button")].find(
+        const award = archiveNodes(doc, ".awardInfo button", page, session).find(
           (node) => node.textContent.trim() === "显示全部" && !clicked.has(node)
         );
         const control = controls.find((node) => !clicked.has(node)) || award;
@@ -572,7 +598,7 @@
           await pause(80, session.controller.signal);
           continue;
         }
-        const pending = archivePendingMedia(doc).filter((node) =>
+        const pending = archivePendingMedia(doc, page, session).filter((node) =>
           node.classList.contains("lazyload-placeholder")
         );
         if (!pending.length && !controls.length) break;
@@ -582,7 +608,7 @@
           // remain in the extraction result and are reported as partial media.
           await pause(200, session.controller.signal);
           if (
-            archivePendingMedia(doc).every(
+            archivePendingMedia(doc, page, session).every(
               (node) => controls.includes(node) || (attempts.get(node) || 0) >= 3
             )
           )
@@ -602,8 +628,8 @@
     }
   }
 
-  async function hydrateFrameMedia(frame, session) {
-    if (session.archive) return hydrateArchiveFrameMedia(frame, session);
+  async function hydrateFrameMedia(frame, page, session) {
+    if (session.archive) return hydrateArchiveFrameMedia(frame, page, session);
     const doc = frame.contentDocument;
     const viewport = Math.max(400, frame.contentWindow.innerHeight);
     const root = doc.querySelector("#root");
@@ -682,11 +708,12 @@
           signature = next;
           if (stable < 2) return;
           hydrating = true;
-          hydrateFrameMedia(frame, session)
+          hydrateFrameMedia(frame, page, session)
             .then(() => {
               check(session);
               const result = extractPage(doc, topicId, page, href, session);
-              if (result.records.length) finish(result);
+              if (result.records.length || (session.floors && result.hasPageRecords))
+                finish(result);
               else hydrating = false;
             })
             .catch((error) => finish(null, error));
@@ -735,7 +762,7 @@
     }
     check(session);
     if (
-      !result?.records.length ||
+      (!result?.records.length && !(session.floors && result?.hasPageRecords)) ||
       (session.archive && (result.incompleteMedia || result.incompleteQuotes))
     )
       result = await loadRenderedPage(topicId, page, session);
@@ -817,8 +844,8 @@
           check(session);
           return new Map();
         },
-        read(page) {
-          return readSharedPage(session.topicId, page, session);
+        read(page, floors) {
+          return readSharedPage(session.topicId, page, floors ? { ...session, floors } : session);
         },
         dispose() {
           session.controller.abort();

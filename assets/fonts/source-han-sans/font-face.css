@@ -1,0 +1,12 @@
+/* Use the mainland Chinese glyphs; Outfit remains the face for Latin text. */
+@font-face {
+  font-family: "Source Han Sans CN";
+  font-style: normal;
+  font-weight: 250 900;
+  font-display: swap;
+  src: url("chrome-extension://__MSG_@@extension_id__/assets/fonts/source-han-sans/SourceHanSansCN-VF.ttf.woff2")
+    format("woff2");
+  unicode-range:
+    U+2E80-2FDF, U+2FF0-303F, U+3100-312F, U+31A0-31BF, U+31C0-31EF, U+3200-33FF, U+3400-4DBF,
+    U+4E00-9FFF, U+F900-FAFF, U+FE10-FE1F, U+FE30-FE4F, U+FF00-FFEF, U+20000-2FA1F, U+30000-323AF;
+}

@@ -11,6 +11,7 @@ import {
 } from "@heroui/react";
 import {
   Download,
+  Compass,
   ExternalLink,
   Code2,
   Globe,
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 import {
   BLACKLIST_PAGE_URL,
+  CHROME_MANAGED_UPDATES,
   bindOpenId,
   clearCc98SiteData,
   exitCurrentAccount,
@@ -37,6 +39,7 @@ import {
   logoutOpenId,
   openArchives,
   openBlacklistPage,
+  openOnboardingGuide,
   openReleases,
   readBackup,
   requestUpdateStatus,
@@ -63,6 +66,7 @@ export default function App() {
   const [updateStatus, setUpdateStatus] = useState<Record<string, any>>({ checking: true });
   const [openId, setOpenId] = useState<Record<string, any>>({ loading: true });
   const [archiveStatus, setArchiveStatus] = useState("");
+  const [guideError, setGuideError] = useState("");
   const [clearStatus, setClearStatus] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [backupStatus, setBackupStatus] = useState("");
@@ -89,9 +93,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    requestUpdateStatus(false).then((status) => {
-      if (!cancelled) setUpdateStatus(status);
-    });
+    if (!CHROME_MANAGED_UPDATES) {
+      requestUpdateStatus(false).then((status) => {
+        if (!cancelled) setUpdateStatus(status);
+      });
+    }
     getOpenIdState().then((state) => {
       if (!cancelled) setOpenId({ ...state, loading: false });
     });
@@ -182,7 +188,7 @@ export default function App() {
     if (!confirmed && !EMBEDDED) {
       if (
         !window.confirm(
-          "这会用于刷新十大；同时会抹掉本地存储的稍后再看、版面置顶与草稿等数据，请谨慎。确定继续吗？"
+          "将清除 CC98 论坛站点数据，可能需要重新登录论坛。不会清除 Cookie、账号站数据、手动草稿或帖子存档。确定继续吗？"
         )
       ) {
         return;
@@ -193,12 +199,12 @@ export default function App() {
       return;
     }
     setConfirmClear(false);
-    setClearStatus("正在清除 CC98 Cookie 和站点数据…");
+    setClearStatus("正在清除 CC98 论坛站点数据…");
     const result = await clearCc98SiteData();
     if (result?.ok) {
       const tabs =
         Number(result.reloadedTabs) > 0 ? `，已刷新 ${result.reloadedTabs} 个 CC98 标签页` : "";
-      setClearStatus(`已清除 CC98 Cookie 和本地站点数据${tabs}。`);
+      setClearStatus(`已清除 CC98 论坛站点数据${tabs}。`);
     } else {
       setClearStatus(`清除失败：${result?.error || "unknown-error"}`);
     }
@@ -554,6 +560,37 @@ export default function App() {
         />
       </Section>
 
+      <Section title="新手引导">
+        <p className="text-xs leading-relaxed text-muted">
+          {settings.enabled
+            ? "刚装好不知道从哪玩起？可以跟着逛一圈常用功能，或者直接挑想看的章节 (｡•̀ᴗ-)✧"
+            : "先把插件打开，才能看新手引导哦。"}
+        </p>
+        <Button
+          id="openOnboardingGuide"
+          className="mt-2"
+          size="sm"
+          variant="secondary"
+          isDisabled={!settings.enabled}
+          onPress={async () => {
+            setGuideError("");
+            try {
+              await openOnboardingGuide();
+            } catch {
+              setGuideError("哎呀没打开成功，切到 CC98 页面再点一次试试吧 (´・ω・`)");
+            }
+          }}
+        >
+          <Compass size={14} />
+          打开新手引导
+        </Button>
+        {settings.enabled && guideError ? (
+          <p role="alert" className="mt-1 text-xs text-danger">
+            {guideError}
+          </p>
+        ) : null}
+      </Section>
+
       <Section title="问号">
         <SwitchRow
           id="questionMarkEnabled"
@@ -661,7 +698,7 @@ export default function App() {
 
       <Section title="账号与站点数据">
         <p className="text-xs leading-relaxed text-muted">
-          用于刷新十大；同时会抹掉本地存储的稍后再看、版面置顶与草稿等数据，请谨慎。
+          清除论坛站点数据，保留 Cookie 和账号站数据。扩展中的草稿本和帖子存档不受影响。
         </p>
         <Button
           id="clearCc98Data"
@@ -671,13 +708,11 @@ export default function App() {
           onPress={() => handleClear()}
         >
           <Trash2 size={14} />
-          清除 CC98 Cookie
+          清除论坛站点数据
         </Button>
         {confirmClear ? (
           <div className="mt-2 rounded-lg border border-danger/30 bg-danger/5 p-2">
-            <p className="text-xs">
-              这会清除 CC98 Cookie、稍后再看、版面置顶和本地草稿。确定继续吗？
-            </p>
+            <p className="text-xs">会清除论坛站点数据，可能需要重新登录论坛。确定继续吗？</p>
             <div className="mt-2 flex gap-2">
               <Button
                 id="cancelClearCc98Data"
@@ -701,47 +736,65 @@ export default function App() {
         {clearStatus ? <p className="mt-1 text-xs text-muted">{clearStatus}</p> : null}
       </Section>
 
-      <Section title="更新检查">
-        <p className="text-xs text-muted">
-          {updateStatus.checking
-            ? "正在检查更新…"
-            : updateStatus.hasUpdate
-              ? `发现新版本 v${updateStatus.latestVersion}`
-              : updateStatus.ok
-                ? `已是最新版本${formatUpdateTime(updateStatus.checkedAt) ? `　${formatUpdateTime(updateStatus.checkedAt)}` : ""}`
-                : updateStatus.error
-                  ? `检查失败：${updateStatus.error}`
-                  : "尚未检查更新"}
-        </p>
-        <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted">
-          {VERSION ? <span>当前 v{VERSION}</span> : null}
-          {updateStatus.latestVersion ? <span>最新 v{updateStatus.latestVersion}</span> : null}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button
-            id="updateCheck"
-            size="sm"
-            variant="secondary"
-            isPending={updateStatus.checking}
-            onPress={handleCheckUpdate}
+      {CHROME_MANAGED_UPDATES ? (
+        <Section title="版本与更新">
+          <p className="text-xs text-muted">当前版本 {VERSION} · Chrome 应用商店自动更新</p>
+          <a
+            className="mt-2 inline-flex items-center gap-1 text-sm text-accent hover:underline"
+            href="https://github.com/Coran-tech/cc98-reborn/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noreferrer"
           >
-            <RefreshCw size={14} />
-            立即检查
-          </Button>
-          {updateStatus.hasUpdate ? (
+            查看更新日志 <ExternalLink size={13} />
+          </a>
+        </Section>
+      ) : (
+        <Section title="更新检查">
+          <p className="text-xs text-muted">
+            {updateStatus.checking
+              ? "正在检查更新…"
+              : updateStatus.hasUpdate
+                ? `发现新版本 v${updateStatus.latestVersion}`
+                : updateStatus.ok
+                  ? `已是最新版本${formatUpdateTime(updateStatus.checkedAt) ? `　${formatUpdateTime(updateStatus.checkedAt)}` : ""}`
+                  : updateStatus.error
+                    ? `检查失败：${updateStatus.error}`
+                    : "尚未检查更新"}
+          </p>
+          <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted">
+            {VERSION ? <span>当前版本 {VERSION}</span> : null}
+            {updateStatus.latestVersion ? <span>最新 v{updateStatus.latestVersion}</span> : null}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
             <Button
-              id="updateOpen"
+              id="updateCheck"
               size="sm"
-              onPress={() => openReleases(updateStatus.releaseUrl || RELEASES_PAGE_URL)}
+              variant="secondary"
+              isPending={updateStatus.checking}
+              onPress={handleCheckUpdate}
             >
-              <ExternalLink size={14} />
-              打开发布页
+              <RefreshCw size={14} />
+              立即检查
             </Button>
-          ) : null}
-        </div>
-      </Section>
+            {updateStatus.hasUpdate ? (
+              <Button
+                id="updateOpen"
+                size="sm"
+                onPress={() => openReleases(updateStatus.releaseUrl || RELEASES_PAGE_URL)}
+              >
+                <ExternalLink size={14} />
+                打开发布页
+              </Button>
+            ) : null}
+          </div>
+        </Section>
+      )}
 
       <Section title="设置备份">
+        <p className="mb-2 text-xs leading-relaxed text-muted">
+          JSON
+          包含各账号的收藏图片、稍后再看、搜索记录和草稿正文，请妥善保管。升级后先访问原来使用的论坛入口一次，以纳入旧数据。帖子存档请在「本地帖子存档」单独迁移。
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button id="backupSettings" size="sm" variant="secondary" onPress={handleExport}>
             <Download size={14} />
@@ -768,12 +821,16 @@ export default function App() {
             }}
           />
         </div>
-        {backupStatus ? <p className="mt-1 text-xs text-muted">{backupStatus}</p> : null}
+        {backupStatus ? (
+          <p role="status" className="mt-1 text-xs text-muted">
+            {backupStatus}
+          </p>
+        ) : null}
         {backupPreview ? (
           <div className="mt-2 rounded-lg border border-border p-2">
             <p className="text-xs">将导入 {backupPreview.description}。</p>
             <p className="mt-1 text-xs text-muted">
-              将覆盖同名配置，保留其他数据。用户备注与私信置顶按原账号恢复。
+              同名设置会更新。收藏、稍后再看和草稿本按原账号合并，不覆盖本机已有的手动草稿。
             </p>
             <div className="mt-2 flex gap-2">
               <Button size="sm" variant="tertiary" onPress={() => setBackupPreview(null)}>

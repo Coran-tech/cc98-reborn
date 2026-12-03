@@ -2,6 +2,14 @@ const assert = require("node:assert/strict");
 const core = require("../src/settings-backup-core.js");
 const pins = require("../src/private-message-pins-core.js");
 const semantic = require("../src/semantic-filter-core.js");
+const legacySearchOptions = {
+  aiSearchSuggestEnabled: true,
+  aiSearchSuggestProvider: "deepseek",
+  aiSearchSuggestEndpoint: "https://legacy.example.invalid",
+  aiSearchSuggestModel: "legacy-model",
+  externalAiSearchConsent: true,
+  advancedFuzzySearch: true
+};
 const defaults = {
   blockedContentRules: "[]",
   topicDrawerEnabled: true,
@@ -16,8 +24,7 @@ const defaults = {
   themeNightStart: "19:00",
   themeCustomPrimary: "#1f7166",
   themeCustomSecondary: "#326b9b",
-  blockedUserIds: "",
-  aiSearchSuggestApiKey: ""
+  blockedUserIds: ""
 };
 Object.assign(defaults, semantic.DEFAULTS);
 defaults.blockedTitleKeywords = "";
@@ -32,6 +39,7 @@ const records = {
     themeStyle: "ascii",
     themeMode: "auto",
     blockedUserIds: "123",
+    ...legacySearchOptions,
     aiSearchSuggestApiKey: "secret-api-key",
     futureUnknown: "skip"
   },
@@ -47,7 +55,7 @@ const records = {
     { uid: "789", name: "伙伴" }
   ],
   "cc98RebornOpenIdBinding:v1": { bound: true, secret: "auth-token" },
-  "cc98RebornReadLater:v1:uid:123": [{ title: "skip" }],
+  "cc98RebornReadLater:v1:uid:123": [{ href: "/topic/42", title: "以后阅读" }],
   "draft:secret": "skip"
 };
 records["cc98RebornSemanticConnection:v1"] = { token: "secret-semantic-token" };
@@ -63,7 +71,17 @@ Object.assign(records[core.SETTINGS_KEY], {
 records[core.SETTINGS_KEY].blockedTitleKeywords = "普通关键词\n/招聘.{1,3}实习/i\n/[a,b]/";
 records[core.SETTINGS_KEY].topicsSidebarPosition = "left";
 const text = core.create(records, defaults, "0.3.6", new Date("2026-10-13T00:00:00Z"));
-assert.doesNotMatch(text, /secret-api-key|auth-token|futureUnknown|draft:secret|ReadLater/);
+assert.doesNotMatch(text, /secret-api-key|auth-token|futureUnknown|draft:secret/);
+const original = records[core.SETTINGS_KEY];
+const cleaned = core.withoutRetiredSearchSettings(original);
+const retiredKeys = [...Object.keys(legacySearchOptions), "aiSearchSuggestApiKey"];
+for (const key of retiredKeys) {
+  assert(Object.hasOwn(original, key), "removing stale options does not mutate the source");
+  assert(!Object.hasOwn(cleaned, key));
+  assert(!text.includes(key));
+}
+assert.equal(cleaned.futureUnknown, "skip", "an unrelated setting survives cleanup");
+assert.equal(cleaned.themeStyle, "ascii");
 assert.doesNotMatch(text, /secret-semantic-token|cc98RebornSemanticConnection/);
 assert.doesNotMatch(text, /synthetic-vault-secret|cc98RebornAccountVault/);
 const result = core.parse(text, defaults);
@@ -85,6 +103,13 @@ assert.equal(
 );
 assert.deepEqual(result.data[core.BOARDS_KEY], ["/board/1", "/board/2"]);
 assert.deepEqual(core.summary(result.data), {
+  images: 0,
+  readLater: 1,
+  sort: 0,
+  history: 0,
+  draft: 0,
+  auto: 0,
+  manual: 0,
   settings: 21,
   notes: 2,
   contacts: 2,
@@ -92,6 +117,8 @@ assert.deepEqual(core.summary(result.data), {
   accounts: 2
 });
 const oldBackup = JSON.parse(text);
+oldBackup.version = 1;
+delete oldBackup.data["cc98RebornReadLater:v1:uid:123"];
 oldBackup.data[core.SETTINGS_KEY].topicsSidebarPosition = "left";
 assert(
   !Object.hasOwn(
@@ -100,6 +127,12 @@ assert(
   ),
   "retired position keys in old backups are ignored"
 );
+for (const version of [1, 2]) {
+  const old = JSON.parse(text);
+  old.version = version;
+  Object.assign(old.data[core.SETTINGS_KEY], legacySearchOptions);
+  assert.deepEqual(core.parse(JSON.stringify(old), defaults).data, result.data);
+}
 const widened = JSON.parse(text);
 widened.data[core.SETTINGS_KEY].emojiScale = 300;
 widened.data[core.SETTINGS_KEY].imageLoadDuration = 500;

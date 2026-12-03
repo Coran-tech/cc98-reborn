@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-// Preserve every test from the pre-tooling CI. Browser integration suites stay
+// Keep unit and in-process integration checks here. Browser integration suites stay
 // opt-in: they use the separately maintained local forum, not a live account.
 const tests = [
   "tests/page-submit-monitor.test.js",
@@ -8,7 +8,6 @@ const tests = [
   "tests/extension-security.test.js",
   "tests/security-watermark.test.js",
   "tests/extended-ubb-core.test.js",
-  "tests/markup-converter-core.test.js",
   "tests/question-mark-integration.test.js",
   "tests/conversation-core.test.js",
   "tests/icons.test.js",
@@ -18,6 +17,10 @@ const tests = [
   "tests/user-notes-core.test.js",
   "tests/image-favorites-core.test.cjs",
   "tests/settings-backup-core.test.js",
+  "tests/collection-backup-core.test.cjs",
+  "tests/site-backup-core.test.js",
+  "tests/draft-notebook-core.test.cjs",
+  "tests/draft-notebook-identity.test.cjs",
   "tests/theme-core.test.js",
   "tests/content-filter-core.test.js",
   "tests/title-filter.test.js",
@@ -27,6 +30,12 @@ const tests = [
   "tests/semantic-filter.test.js",
   "tests/topic-live-api.test.js",
   "tests/home-live-core.test.cjs",
+  "tests/auto-signin.test.cjs",
+  "tests/bulk-gift-core.test.cjs",
+  "tests/bulk-gift-engine.test.cjs",
+  "tests/editor-mentions-data.test.cjs",
+  "tests/editor-mentions-session.test.cjs",
+  "tests/forum-route.test.cjs",
   "tests/home-rank-identity.test.cjs",
   "tests/quality-tooling.test.mjs"
 ];

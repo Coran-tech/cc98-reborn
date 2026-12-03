@@ -90,7 +90,8 @@
     return saved.top + viewportInset() - (saved.inset || 0);
   }
   function anchor(v) {
-    if (!v?.feed.isConnected) return null;
+    // During an explicit return the destination is the page top, not a row.
+    if (!v?.feed.isConnected || v.returningToTop) return null;
     let candidate = null,
       partial = null;
     const inset = viewportInset();
@@ -726,6 +727,13 @@
     assign(v, items, carry);
     v.bottom.style.height = (v.sums[v.records.length] || 0) + "px";
     const options = { signal: v.controller.signal };
+    document.addEventListener(
+      "scrollend",
+      () => {
+        v.returningToTop = false;
+      },
+      options
+    );
     window.addEventListener(
       "scroll",
       () => {
@@ -930,6 +938,18 @@
     view.resizeAnchor ||= anchor(view);
     return true;
   }
+  function scrollToTop() {
+    const v = view;
+    if (!v?.feed.isConnected || v.page !== pageKey() || !eligible()) return false;
+    // Keep rendering and measuring while the browser animates. Restoring a
+    // row with an instant scrollBy would cancel the native smooth scroll.
+    v.restoreOnRender = v.resizeAnchor = v.visualAnchor = null;
+    v.returningToTop =
+      window.scrollY > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, left: 0, behavior: v.returningToTop ? "smooth" : "instant" });
+    schedule(v);
+    return true;
+  }
   globalThis.CC98RebornNewTopicsVirtual = {
     configure,
     mount,
@@ -942,6 +962,7 @@
     sync,
     gallery,
     status,
-    prepareResize
+    prepareResize,
+    scrollToTop
   };
 })();

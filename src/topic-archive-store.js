@@ -60,6 +60,99 @@
     Number.isSafeInteger(value) && value > 0 ? value : fallback;
   const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
+  function forumUrl(value) {
+    try {
+      const url = new URL(value);
+      return /^https?:$/.test(url.protocol) &&
+        !url.username &&
+        !url.password &&
+        !url.port &&
+        (/^(?:www\.)?cc98\.org$/i.test(url.hostname) ||
+          /(?:^|\.)webvpn\.zju\.edu\.cn$/i.test(url.hostname))
+        ? url
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  function asciiAt(bytes, offset, value) {
+    if (bytes.length < offset + value.length) return false;
+    for (let index = 0; index < value.length; index++)
+      if (bytes[offset + index] !== value.charCodeAt(index)) return false;
+    return true;
+  }
+  function sniffImage(bytes) {
+    if (bytes[0] === 137 && asciiAt(bytes, 1, "PNG")) return "image/png";
+    if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+    if (asciiAt(bytes, 0, "GIF87a") || asciiAt(bytes, 0, "GIF89a")) return "image/gif";
+    // Size fields contain arbitrary bytes: decoding them as UTF-8 changes the magic's offset.
+    if (asciiAt(bytes, 0, "RIFF") && asciiAt(bytes, 8, "WEBP")) return "image/webp";
+    if (asciiAt(bytes, 0, "BM")) return "image/bmp";
+    if (asciiAt(bytes, 4, "ftyp") && (asciiAt(bytes, 8, "avif") || asciiAt(bytes, 8, "avis")))
+      return "image/avif";
+    return "";
+  }
+  function markdownMime(bytes) {
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw error("Markdown 附件不是有效的 UTF-8 纯文本");
+    }
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text))
+      throw error("Markdown 附件包含二进制或控制字符");
+    const start = text.replace(/^\uFEFF/, "").trimStart();
+    if (/^(?:<!doctype\s+html|<html\b|<script\b|<svg\b|<\?xml)/i.test(start))
+      throw error("不保存伪装成 Markdown 的网页或脚本附件");
+    // Keep the original bytes and filename, but never present Markdown as executable or rendered HTML.
+    return "text/plain";
+  }
+  function safeMime(type, bytes, kind, url) {
+    const mime = String(type || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const head = new TextDecoder()
+      .decode(bytes.slice(0, 512))
+      .replace(/^\uFEFF/, "")
+      .trim();
+    if (
+      /^(?:<!doctype\s+html|<html\b|<script\b|<svg\b|<\?xml)/i.test(head) ||
+      (/(?:html|javascript|ecmascript|svg|xml|css|wasm)/i.test(mime) && !FILE_TYPES.has(mime))
+    )
+      throw error("不保存可执行网页或脚本资源");
+    const image = sniffImage(bytes);
+    if (kind === "image") {
+      if (!image || !IMAGE_TYPES.has(image)) throw error("图片格式无法安全离线保存");
+      return image;
+    }
+    if (
+      /\.(?:html?|xhtml|svg|js|mjs|css|xml|wasm|exe|dll|msi|bat|cmd|ps1|sh|jar|scr)(?:[?#]|$)/i.test(
+        url
+      )
+    )
+      throw error("不保存可执行网页或脚本附件");
+    if (
+      mime === "text/markdown" ||
+      mime === "text/x-markdown" ||
+      (mime === "application/octet-stream" && /\.(?:md|markdown)(?:[?#]|$)/i.test(url))
+    )
+      return markdownMime(bytes);
+    if (image) return image;
+    if (FILE_TYPES.has(mime)) return mime;
+    if (mime === "application/octet-stream") {
+      if (head.startsWith("%PDF-")) return "application/pdf";
+      if (bytes[0] === 80 && bytes[1] === 75) return "application/zip";
+      if (/\.(?:mp4|m4v)(?:[?#]|$)/i.test(url) && asciiAt(bytes, 4, "ftyp")) return "video/mp4";
+    }
+    throw error("附件格式暂不支持离线保存");
+  }
+  function createSchema(db) {
+    db.createObjectStore("snapshots", { keyPath: "id" });
+    for (const name of ["pages", "assets"])
+      db.createObjectStore(name, { keyPath: "key" }).createIndex("snapshotId", "snapshotId");
+  }
+
   function createStore(options = {}) {
     const chrome = options.chrome || root.chrome;
     const idb = options.indexedDB || root.indexedDB;
@@ -72,21 +165,6 @@
       locks = new Map();
     let database;
 
-    function forumUrl(value) {
-      try {
-        const url = new URL(value);
-        return /^https?:$/.test(url.protocol) &&
-          !url.username &&
-          !url.password &&
-          !url.port &&
-          (/^(?:www\.)?cc98\.org$/i.test(url.hostname) ||
-            /(?:^|\.)webvpn\.zju\.edu\.cn$/i.test(url.hostname))
-          ? url
-          : null;
-      } catch {
-        return null;
-      }
-    }
     function forumSender(sender) {
       return (
         sender?.id === chrome.runtime.id &&
@@ -156,9 +234,7 @@
         const opening = idb.open(options.databaseName || DB_NAME, 1);
         opening.onupgradeneeded = () => {
           const db = opening.result;
-          db.createObjectStore("snapshots", { keyPath: "id" });
-          for (const name of ["pages", "assets"])
-            db.createObjectStore(name, { keyPath: "key" }).createIndex("snapshotId", "snapshotId");
+          createSchema(db);
         };
         opening.onsuccess = () => {
           const db = opening.result;
@@ -245,6 +321,7 @@
         snapshot.owner !== owner
       )
         throw error("请使用原存档的账号与访问地址打开本帖后更新");
+      if (snapshot.captureMode) throw error("请打开原帖，按所需范围重新存档");
       if (snapshot.status === "capturing") throw error("这份存档仍在保存，请完成后再更新");
     }
     function updatePlan(snapshot, pageNumbers, refreshExisting, failedPages = []) {
@@ -450,7 +527,17 @@
         source.pathname.match(/\/topic\/([1-9]\d*)(?:\/\d+)?\/?$/i)?.[1] !== topicId
       )
         throw error("无效的帖子地址");
-      if (meta.baseId !== undefined) return beginUpdate(meta, sender, source);
+      const captureMode = meta.captureMode;
+      if (
+        captureMode !== undefined &&
+        captureMode !== "first-post" &&
+        captureMode !== "first-post-hot"
+      )
+        throw error("无效的存档范围");
+      if (meta.baseId !== undefined) {
+        if (captureMode) throw error("更新备份不能变更存档范围");
+        return beginUpdate(meta, sender, source);
+      }
       const id = crypto.randomUUID(),
         startedAt = finiteTime(meta.startedAt, clock());
       const snapshot = {
@@ -463,6 +550,7 @@
         startedAt,
         completedAt: null,
         includeFiles: meta.includeFiles === true,
+        ...(captureMode ? { captureMode } : {}),
         status: "capturing",
         pageCount: 0,
         recordCount: 0,
@@ -548,6 +636,16 @@
           requireWritable(snapshot);
           if (records.some((record) => record.topicId !== snapshot.topicId))
             throw error("楼层与存档帖子不一致");
+          if (
+            snapshot.captureMode &&
+            (!records.length ||
+              records.length > (snapshot.captureMode === "first-post" ? 1 : 11) ||
+              records.some(({ floor }) =>
+                snapshot.captureMode === "first-post" ? floor !== 1 : Math.ceil(floor / 10) !== page
+              ) ||
+              new Set(records.map(({ floor }) => floor)).size !== records.length)
+          )
+            throw error("楼层与所选存档范围不一致");
           const previous = await request(pages.get(pageData.key));
           if (snapshot.updateBaseId) {
             if (
@@ -582,78 +680,6 @@
           return { ok: true, snapshot: summary(snapshot) };
         })
       );
-    }
-    function asciiAt(bytes, offset, value) {
-      if (bytes.length < offset + value.length) return false;
-      for (let index = 0; index < value.length; index++)
-        if (bytes[offset + index] !== value.charCodeAt(index)) return false;
-      return true;
-    }
-    function sniffImage(bytes) {
-      if (bytes[0] === 137 && asciiAt(bytes, 1, "PNG")) return "image/png";
-      if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
-      if (asciiAt(bytes, 0, "GIF87a") || asciiAt(bytes, 0, "GIF89a")) return "image/gif";
-      // Size fields contain arbitrary bytes: decoding them as UTF-8 changes the magic's offset.
-      if (asciiAt(bytes, 0, "RIFF") && asciiAt(bytes, 8, "WEBP")) return "image/webp";
-      if (asciiAt(bytes, 0, "BM")) return "image/bmp";
-      if (asciiAt(bytes, 4, "ftyp") && (asciiAt(bytes, 8, "avif") || asciiAt(bytes, 8, "avis")))
-        return "image/avif";
-      return "";
-    }
-    function markdownMime(bytes) {
-      let text;
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        throw error("Markdown 附件不是有效的 UTF-8 纯文本");
-      }
-      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text))
-        throw error("Markdown 附件包含二进制或控制字符");
-      const start = text.replace(/^\uFEFF/, "").trimStart();
-      if (/^(?:<!doctype\s+html|<html\b|<script\b|<svg\b|<\?xml)/i.test(start))
-        throw error("不保存伪装成 Markdown 的网页或脚本附件");
-      // Keep the original bytes and filename, but never present Markdown as executable or rendered HTML.
-      return "text/plain";
-    }
-    function safeMime(type, bytes, kind, url) {
-      const mime = String(type || "")
-        .split(";")[0]
-        .trim()
-        .toLowerCase();
-      const head = new TextDecoder()
-        .decode(bytes.slice(0, 512))
-        .replace(/^\uFEFF/, "")
-        .trim();
-      if (
-        /^(?:<!doctype\s+html|<html\b|<script\b|<svg\b|<\?xml)/i.test(head) ||
-        (/(?:html|javascript|ecmascript|svg|xml|css|wasm)/i.test(mime) && !FILE_TYPES.has(mime))
-      )
-        throw error("不保存可执行网页或脚本资源");
-      const image = sniffImage(bytes);
-      if (kind === "image") {
-        if (!image || !IMAGE_TYPES.has(image)) throw error("图片格式无法安全离线保存");
-        return image;
-      }
-      if (
-        /\.(?:html?|xhtml|svg|js|mjs|css|xml|wasm|exe|dll|msi|bat|cmd|ps1|sh|jar|scr)(?:[?#]|$)/i.test(
-          url
-        )
-      )
-        throw error("不保存可执行网页或脚本附件");
-      if (
-        mime === "text/markdown" ||
-        mime === "text/x-markdown" ||
-        (mime === "application/octet-stream" && /\.(?:md|markdown)(?:[?#]|$)/i.test(url))
-      )
-        return markdownMime(bytes);
-      if (image) return image;
-      if (FILE_TYPES.has(mime)) return mime;
-      if (mime === "application/octet-stream") {
-        if (head.startsWith("%PDF-")) return "application/pdf";
-        if (bytes[0] === 80 && bytes[1] === 75) return "application/zip";
-        if (/\.(?:mp4|m4v)(?:[?#]|$)/i.test(url) && asciiAt(bytes, 4, "ftyp")) return "video/mp4";
-      }
-      throw error("附件格式暂不支持离线保存");
     }
     async function allowedResource(value) {
       let url;
@@ -1038,19 +1064,39 @@
             tx.objectStore("pages").index("snapshotId").getAll(message.id)
           );
           const captured = new Set(pages.map((page) => page.page));
-          const complete =
-            snapshot.recordCount > 0 &&
-            snapshot.expectedPages > 0 &&
-            snapshot.expectedPages <= 100000 &&
-            captured.size === snapshot.expectedPages &&
-            Array.from({ length: snapshot.expectedPages }, (_, i) => i + 1).every((page) =>
-              captured.has(page)
+          let complete;
+          if (snapshot.captureMode) {
+            const floors = new Set(
+              pages.flatMap((page) => page.records.map((record) => record.floor))
             );
+            const selected = snapshot.captureMode === "first-post" ? [1] : message.selectedFloors;
+            complete =
+              Array.isArray(selected) &&
+              selected.includes(1) &&
+              selected.length <= 11 &&
+              selected.length === floors.size &&
+              selected.length === snapshot.recordCount &&
+              new Set(selected).size === selected.length &&
+              selected.every((floor) => floors.has(floor));
+          } else {
+            complete =
+              snapshot.recordCount > 0 &&
+              snapshot.expectedPages > 0 &&
+              snapshot.expectedPages <= 100000 &&
+              captured.size === snapshot.expectedPages &&
+              Array.from({ length: snapshot.expectedPages }, (_, i) => i + 1).every((page) =>
+                captured.has(page)
+              );
+          }
           snapshot.status =
             status === "complete" && (!complete || snapshot.failures.length) ? "partial" : status;
           snapshot.error =
             cleanString(message.error, 1000) ||
-            (status === "complete" && !complete ? "部分页面未保存" : "");
+            (status === "complete" && !complete
+              ? snapshot.captureMode
+                ? "部分指定楼层未保存"
+                : "部分页面未保存"
+              : "");
           snapshot.completedAt = clock();
           await request(snapshots.put(snapshot));
           sessions.delete(message.id);
@@ -1245,6 +1291,7 @@
             url.pathname.match(/\/topic\/([1-9]\d*)(?:\/\d+)?\/?$/i)?.[1] !== snapshot.topicId
           )
             throw error("这份存档没有可更新的原帖地址");
+          if (snapshot.captureMode) throw error("请打开原帖，按所需范围重新存档");
           if (snapshot.status === "capturing") throw error("这份存档仍在保存，请完成后再更新");
           url.hash = "cc98-reborn-update-archive=" + snapshot.id;
           await chrome.tabs.create({ url: url.href });
@@ -1304,6 +1351,9 @@
   return {
     DB_NAME,
     LIMITS,
+    createSchema,
+    forumUrl,
+    safeMime,
     createStore,
     handle(message, sender) {
       instance ||= createStore();

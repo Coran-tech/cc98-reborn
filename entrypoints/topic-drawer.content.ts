@@ -1,3 +1,4 @@
+import "../src/forum-route.js";
 import "../src/topic-drawer.js";
 import { CC98_EXCLUDE_MATCHES, CC98_MATCHES } from "../src/extension-matches";
 

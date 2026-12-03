@@ -3,7 +3,24 @@
   const prefix = "cc98-reborn-topic-drawer:v1:";
   const channel = "CC98_REBORN_TOPIC_DRAWER";
   const marker = /^cc98-reborn-topic-drawer:v1:[a-z0-9-]{20,80}$/i;
-  const topicId = (url) => url.pathname.match(/\/topic\/(\d+)(?:\/|$)/i)?.[1] || "";
+  const forumRoute = (url) => globalThis.CC98RebornForumRoute?.parse(url.href);
+  const topicId = (url) => forumRoute(url)?.pathname.match(/^\/topic\/(\d+)(?:\/|$)/i)?.[1] || "";
+  // Native SPA links may still be site-relative or point to the direct site.
+  // Keep reader documents on the forum's own transport, never a sibling proxy.
+  function readerUrl(url) {
+    const here = forumRoute(location);
+    if (!here || !["proxy-path", "proxy-host"].includes(here.transport)) return url;
+    const target = forumRoute(url);
+    if (target?.base === here.base || url.username || url.password) return url;
+    const path =
+      target?.transport === "direct"
+        ? target.pathname
+        : url.origin === location.origin
+          ? url.pathname
+          : "";
+    if (!/^\/(?:topic|editor(?:\/edit)?)\/\d+(?:\/|$)/i.test(path)) return url;
+    return new URL(here.base.replace(/\/$/, "") + path + url.search + url.hash);
+  }
   const download = (link) =>
     link.hasAttribute("download") ||
     link.closest(
@@ -12,7 +29,7 @@
   const child = window.top !== window;
   if (child) {
     // Hidden conversation/search probes must never start another full runtime.
-    if (window.parent !== window.top || !marker.test(window.name)) return;
+    if (window.parent !== window.top || !marker.test(window.name) || !forumRoute(location)) return;
     const token = window.name.slice(prefix.length);
     document.documentElement.classList.add("cc98-topic-drawer-child");
     const post = (type, extra = {}) =>
@@ -38,6 +55,14 @@
     function report() {
       if (disposed) return;
       const app = document.querySelector("#cc98-comfort-app");
+      const trace = /\/topic\/\d+\/postid\/\d+(?:\/\d+)?\/?$/i.test(location.pathname);
+      // Don't replace the toolbar title or reveal the pending skeleton while
+      // the trace route is still fetching its filtered replies.
+      if (trace && app?.dataset.cc98ContentPending === "true") return;
+      if (trace && app?.querySelector(".cc98-rebuild-error-page")) {
+        post("error");
+        return;
+      }
       if (
         !app?.querySelector(
           ".cc98-rebuild-post, .cc98-rebuild-native-editor, .cc98-rebuild-hero, .cc98-rebuild-route-status"
@@ -101,11 +126,13 @@
             ? getOriginalPostQuoteTargetFromLink(link)
             : null;
         if (quote) url = new URL(quote.href, location.href);
-        const sameTopic =
-          url.origin === location.origin && currentTopic && topicId(url) === currentTopic;
+        const reader = readerUrl(url);
+        const route = forumRoute(reader);
+        const sameForum = route && route.base === forumRoute(location)?.base;
+        const sameTopic = sameForum && currentTopic && topicId(reader) === currentTopic;
         const editAction =
-          url.origin === location.origin &&
-          /\/editor\/edit\/\d+(?:\/|$)/i.test(url.pathname) &&
+          sameForum &&
+          /^\/editor\/edit\/\d+(?:\/|$)/i.test(route.pathname) &&
           link.closest(".comment1, .cc98-rebuild-post-actions") &&
           !link.closest(".cc98-rebuild-post-body, .cc98-rebuild-signature");
         const localHash =
@@ -136,7 +163,7 @@
             scrollToRebuiltFloor(floor, { updateHash: true })
           )
             return;
-          location.assign(url.href);
+          location.assign(reader.href);
           return;
         }
         // Non-thread navigation belongs to the browser, not this restricted
@@ -202,6 +229,7 @@
 
   let enabled = false,
     openLinksInNewTab = false,
+    prepareReadMark = null,
     view = null,
     preferredWidth = 0;
   // Only keep coordinates, never the iframe or its document. A reload starts a new session.
@@ -325,8 +353,13 @@
     const opener = old.opener.deref();
     if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
   }
+  function finishRefresh(pane) {
+    pane.refreshFrom = null;
+    pane.refresh.removeAttribute("aria-disabled");
+  }
   function showError() {
     if (!view) return;
+    finishRefresh(view);
     view.status.textContent = "侧窗加载未完成，可重新加载或在新标签页打开。";
     view.retry.hidden = false;
     view.layer.classList.add("cc98-topic-drawer-error");
@@ -346,6 +379,8 @@
     ) {
       url = new URL(positions.get(key));
     }
+    const openedTopicId = topicId(url);
+    let markReadyTopicRead = prepareReadMark?.(openedTopicId);
     const token = crypto.randomUUID();
     const controller = new AbortController(),
       options = { signal: controller.signal };
@@ -360,10 +395,19 @@
     newTab.href = url.href;
     newTab.target = "_blank";
     newTab.rel = "noopener";
+    const refresh = node("button", "cc98-topic-drawer-refresh");
+    refresh.type = "button";
+    refresh.title = "刷新侧窗";
+    refresh.setAttribute("aria-label", refresh.title);
+    const refreshIcon = globalThis.CC98RebornIcons?.create?.("refresh-cw", { size: 16 });
+    if (refreshIcon) refresh.append(refreshIcon);
+    else
+      refresh.innerHTML =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 8a7 7 0 0 1 11.5-1L20 12M4 12l2.5 5A7 7 0 0 0 18 16"/></svg>';
     const dismiss = node("button", "cc98-topic-drawer-close", "×");
     dismiss.type = "button";
     dismiss.setAttribute("aria-label", "关闭帖子侧窗");
-    header.append(heading, newTab, dismiss);
+    header.append(heading, newTab, refresh, dismiss);
     const content = node("div", "cc98-topic-drawer-content");
     const frame = node("iframe", "cc98-topic-drawer-frame");
     frame.name = prefix + token;
@@ -436,6 +480,8 @@
       opener: new WeakRef(link),
       heading,
       newTab,
+      refresh,
+      refreshFrom: null,
       status,
       retry,
       resizer,
@@ -455,16 +501,34 @@
     dismiss.focus({ preventScroll: true });
     dismiss.addEventListener("click", () => close(), options);
     collapse.addEventListener("click", () => close(), options);
-    retry.addEventListener(
-      "click",
-      () => {
-        if (view) {
-          view.frame.src = view.newTab.href;
-          armTimeout();
+    refresh.addEventListener("click", reloadFrame, options);
+    retry.addEventListener("click", reloadFrame, options);
+    function reloadFrame() {
+      if (view?.frame !== frame || refresh.getAttribute("aria-disabled") === "true") return;
+      view.refreshFrom = frame.contentDocument;
+      view.navigationClick = null;
+      refresh.setAttribute("aria-disabled", "true");
+      armTimeout();
+      try {
+        const activeLocation = frame.contentWindow.location;
+        const activeUrl = new URL(activeLocation.href);
+        const route = forumRoute(activeUrl);
+        if (
+          route &&
+          route.base === forumRoute(url)?.base &&
+          /^\/(?:topic|editor\/edit)\/\d+(?:\/|$)/i.test(route.pathname)
+        ) {
+          // Preserve the currently open page/query/floor, even before its
+          // last hash change has been reported to the parent's header.
+          newTab.href = activeUrl.href;
+          activeLocation.reload();
+          return;
         }
-      },
-      options
-    );
+      } catch {
+        // An error page or external document may not expose its location.
+      }
+      frame.src = newTab.href;
+    }
     function armTimeout() {
       if (!view) return;
       clearTimeout(view.timeout);
@@ -567,6 +631,12 @@
         if (!view || event.source !== frame.contentWindow || event.origin !== url.origin) return;
         const data = event.data;
         if (data?.channel !== channel || data.token !== token) return;
+        if (
+          (data.type === "ready" || data.type === "error") &&
+          view.refreshFrom &&
+          frame.contentDocument === view.refreshFrom
+        )
+          return;
         if (data.type === "close") {
           close();
           return;
@@ -575,7 +645,7 @@
           view.navigationClick = null;
           observeNavigationClicks();
           frame.contentWindow.postMessage(
-            { channel, token, type: "context", topicId: topicId(url) },
+            { channel, token, type: "context", topicId: openedTopicId },
             url.origin
           );
           armTimeout();
@@ -620,17 +690,32 @@
         let target;
         try {
           target = new URL(data.href, url);
+          if (
+            target.href !== frame.contentWindow.location.href ||
+            forumRoute(target)?.base !== forumRoute(url)?.base
+          )
+            return;
         } catch {
           return;
         }
         if (target.origin !== url.origin) return;
         observeNavigationClicks();
         clearTimeout(view.timeout);
+        finishRefresh(view);
         heading.textContent = data.title || openerTitle;
         newTab.href = target.href;
         if (typeof requestSecurityWatermarkRedraw === "function") requestSecurityWatermarkRedraw();
         layer.classList.remove("cc98-topic-drawer-error");
         layer.classList.add("cc98-topic-drawer-ready");
+        if (
+          markReadyTopicRead &&
+          topicId(target) === openedTopicId &&
+          view.parentHref === location.href
+        ) {
+          const markRead = markReadyTopicRead;
+          markReadyTopicRead = null;
+          markRead();
+        }
       },
       options
     );
@@ -666,8 +751,13 @@
       // Use the rebuilt topic-card contract rather than a route allowlist, so
       // every feed (including dynamically appended cards) shares one behavior.
       if (!link?.closest("#cc98-comfort-app") || !link.closest(".cc98-rebuild-card")) return;
-      const url = new URL(link.href, location.href);
-      if (url.origin !== location.origin || !/\/topic\/\d+(?:\/|$)/i.test(url.pathname)) return;
+      const url = readerUrl(new URL(link.href, location.href));
+      if (
+        url.origin !== location.origin ||
+        !topicId(url) ||
+        forumRoute(url)?.base !== forumRoute(location)?.base
+      )
+        return;
       event.preventDefault();
       event.stopImmediatePropagation();
       open(link, url);
@@ -675,7 +765,8 @@
     true
   );
   globalThis.CC98RebornTopicDrawer = {
-    sync(settings) {
+    sync(settings, prepareReadLaterMark) {
+      prepareReadMark = prepareReadLaterMark;
       enabled = Boolean(
         settings?.enabled && settings.rebuildUi && settings.topicDrawerEnabled !== false
       );

@@ -31,6 +31,7 @@ window.chrome={runtime:{id:'abcdefghijklmnopabcdefghijklmnop',getURL:p=>'chrome-
         "topic-archive-store.js",
         "theme-core.js",
         "interface-style.js",
+        "home-live.js",
         "conversation-core.js",
         "conversation.js",
         "topic-archive.js",
@@ -54,7 +55,10 @@ async function main() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } }),
     page = await context.newPage();
   let failPage = false,
-    unsupported = false;
+    unsupported = false,
+    hotStatus = 200,
+    includeUnselected = false,
+    hotResponse = [{ floor: 21, topicId: 100 }, { floor: 1 }, { floor: 21 }];
   const errors = [],
     requests = [],
     checks = [];
@@ -63,6 +67,14 @@ async function main() {
     const request = route.request(),
       u = new URL(request.url()),
       match = u.pathname.match(/^\/topic\/100(?:\/(\d+))?$/);
+    if (u.origin === "https://api.cc98.org" && u.pathname === "/Topic/100/hot-post") {
+      requests.push({ type: "hot" });
+      return route.fulfill({
+        status: hotStatus,
+        headers: { "Access-Control-Allow-Origin": origin },
+        json: hotResponse
+      });
+    }
     if (match) {
       const n = Number(match[1] || 1),
         isMain = request.resourceType() === "document" && request.frame() === page.mainFrame();
@@ -77,7 +89,7 @@ async function main() {
             `<script>setTimeout(()=>document.querySelector('#root').innerHTML=${JSON.stringify(native(3, true).replace("</article>", '<span class="hiddenImage" onclick="this.outerHTML=\'<img src=https://file.cc98.org/hidden.png>\'">点击查看图片</span></article>'))},30)</script>`
           )
         });
-      const body =
+      let body =
         n === 1 && unsupported
           ? native(n, true)
               .replace("https://file.cc98.org/movie.mp4", "blob:https://www.cc98.org/temporary")
@@ -86,6 +98,16 @@ async function main() {
                 '<img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="></article>'
               )
           : native(n, true);
+      // Same-page replies must not be saved by the OP-only options, even
+      // when one contains an image which would fail if expanded.
+      if (n === 1 && includeUnselected)
+        body = body.replace(
+          '<div class="pagination">',
+          reply(
+            2,
+            '<p>未选择的回复</p><img src="https://file.cc98.org/unselected.png"><span class="hiddenImage">点击查看图片</span>'
+          ) + '<div class="pagination">'
+        );
       return route.fulfill({ contentType: "text/html", body: shell(body) });
     }
     if (u.pathname.endsWith(".png")) return route.fulfill({ contentType: "image/png", body: png });
@@ -108,11 +130,13 @@ async function main() {
         __store.handle({ type: "CC98_ARCHIVE_GET", id, ...(p ? { page: p } : {}) }, __ui),
       { id, p }
     );
-  const scan = async (files) => {
+  const scan = async (files, mode) => {
     await page
       .locator(".cc98-topic-archive-entry")
       .first()
       .evaluate((button) => button.click());
+    if (mode) await page.getByRole("radio", { name: mode, exact: true }).check();
+    else assert(await page.getByRole("radio", { name: "存档所有页面", exact: true }).isChecked());
     await page.getByLabel("同时保存音视频和附件").setChecked(files);
     await page.getByRole("button", { name: /^(开始存档|再次存档)$/ }).click();
   };
@@ -220,9 +244,40 @@ async function main() {
           },
           { themeStyle, themeMode }
         );
+        const group = page.getByRole("group", { name: "存档范围" });
+        assert.equal(await group.getByRole("radio").count(), 3);
+        const frame = await group.evaluate((field) => {
+          const options = field.querySelector(".cc98-topic-archive-scope-options"),
+            style = getComputedStyle(options);
+          return {
+            separated:
+              options.getBoundingClientRect().top >
+              field.querySelector("legend").getBoundingClientRect().bottom,
+            borders: ["Top", "Right", "Bottom", "Left"].map(
+              (edge) => style["border" + edge + "Width"]
+            ),
+            fieldBorder: getComputedStyle(field).borderTopWidth,
+            radius: parseFloat(style.borderTopLeftRadius)
+          };
+        });
+        assert.equal(frame.separated, true);
+        assert.equal(frame.fieldBorder, "0px");
+        assert.deepEqual(frame.borders, ["1px", "1px", "1px", "1px"]);
+        assert.equal(frame.radius === 0, themeStyle === "ascii");
         await page.screenshot({ path: path.join(output, `scan-${themeStyle}-${themeMode}.png`) });
       }
     await page.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.setViewportSize({ width: 375, height: 650 });
+    await page
+      .locator(".cc98-topic-archive-entry")
+      .first()
+      .evaluate((button) => button.click());
+    const dialog = page.getByRole("dialog");
+    assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    await dialog.screenshot({ path: path.join(output, "scan-ascii-dark-narrow.png") });
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    checks.push("Archive scope has an unbroken frame in both styles and fits a narrow drawer");
     await scan(true);
     await done();
     result = await list();
@@ -278,6 +333,66 @@ async function main() {
     item = (await list()).items[0];
     assert.equal(item.status, "cancelled");
     checks.push("Leaving topic cancels capture and releases probe");
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.goto(origin + "/topic/100/2");
+    await page.locator(".cc98-topic-archive-entry").first().waitFor();
+    includeUnselected = true;
+    const inspectCapture = async (mode) => {
+      const from = requests.length;
+      await page.evaluate(() => (__downloads.length = 0));
+      await scan(false, mode);
+      await done();
+      const archive = (await list()).items[0];
+      const manifest = await get(archive.id);
+      const records = (
+        await Promise.all(manifest.pageNumbers.map((p) => get(archive.id, p)))
+      ).flatMap((data) => data.pages[0].records);
+      const read = requests
+        .slice(from)
+        .filter((r) => r.type === "fetch")
+        .map((r) => r.n);
+      const hotRequests = requests.slice(from).filter((r) => r.type === "hot").length;
+      await page.getByRole("button", { name: "关闭", exact: true }).click();
+      return { archive, manifest, floors: records.map((r) => r.floor), read, hotRequests };
+    };
+    const op = await inspectCapture("只存档主楼");
+    assert.equal(op.archive.status, "complete");
+    assert.equal(op.archive.captureMode, "first-post");
+    assert.equal(op.archive.expectedPages, 3);
+    assert.deepEqual(op.floors, [1]);
+    assert.deepEqual(op.read, [1]);
+    assert.equal(op.hotRequests, 0);
+    assert(!(await page.evaluate(() => __downloads)).some((u) => u.endsWith("/unselected.png")));
+
+    const hot = await inspectCapture("只存档主楼和十大热评");
+    assert.equal(hot.archive.status, "complete");
+    assert.equal(hot.archive.captureMode, "first-post-hot");
+    assert.deepEqual(hot.manifest.pageNumbers, [1, 3]);
+    assert.deepEqual(hot.floors, [1, 21]);
+    assert.deepEqual(hot.read, [1, 3]);
+    assert.equal(hot.hotRequests, 1);
+    assert((await page.evaluate(() => __downloads)).some((u) => u.endsWith("/hidden.png")));
+    assert.equal((await get(op.archive.id)).snapshot.recordCount, 1);
+    const update = await page.evaluate(
+      (id) => __store.handle({ type: "CC98_ARCHIVE_UPDATE_OPEN", id }, __ui),
+      hot.archive.id
+    );
+    assert.equal(update.ok, false);
+
+    hotResponse = [];
+    const noHot = await inspectCapture("只存档主楼和十大热评");
+    assert.equal(noHot.archive.status, "complete");
+    assert.deepEqual(noHot.floors, [1]);
+    assert.deepEqual(noHot.read, [1]);
+
+    hotStatus = 403;
+    const hotError = await inspectCapture("只存档主楼和十大热评");
+    assert.equal(hotError.archive.status, "partial");
+    assert.deepEqual(hotError.floors, [1]);
+    assert(hotError.archive.failures.some((failure) => failure.error.includes("十大热评读取失败")));
+    checks.push(
+      "Selective captures read only selected pages, omit other media, preserve original floors and distinguish empty/failed hot lists"
+    );
     assert.deepEqual(errors, []);
     await fs.writeFile(
       path.join(output, "validation.json"),

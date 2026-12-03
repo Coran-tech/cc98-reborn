@@ -68,6 +68,13 @@ async function main() {
     const visual = config.locator(".config-introduction .cc98-rebuild-dual-ubb-visual");
     await source.waitFor();
     await visual.waitFor();
+    for (const toolbar of [
+      config.locator(".user-center-config-signature .cc98-profile-toolbar"),
+      config.locator(".config-introduction .cc98-profile-toolbar")
+    ]) {
+      await toolbar.getByTitle("同步上下编辑区并重新渲染", { exact: true }).waitFor();
+      assert.equal(await toolbar.locator("button").filter({ hasText: "旧预览" }).count(), 0);
+    }
     await config.evaluate((config) => {
       const submit = config.querySelector(".config-submit button"),
         status = config.querySelector(".config-submit p");

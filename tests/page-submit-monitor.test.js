@@ -28,6 +28,7 @@ class FakeElement {
     this.attributes.set(name, String(value));
   }
 }
+class FakeTextarea extends FakeElement {}
 class FakeCustomEvent {
   constructor(type, options = {}) {
     this.type = type;
@@ -79,12 +80,15 @@ async function main() {
   const domMessages = [];
   const documentListeners = new Map();
   const topicResponses = new Map();
+  const mentionResponses = new Map();
   const timers = new Map();
   let timerSequence = 0;
   let fetchCount = 0;
   let replies = [];
+  let now = Date.now();
   const location = {
     hostname: "www.cc98.org",
+    protocol: "https:",
     origin: "https://www.cc98.org",
     pathname: "/editor/postTopic/17",
     search: "",
@@ -119,8 +123,14 @@ async function main() {
   };
   const context = {
     console,
+    Date: class extends Date {
+      static now() {
+        return now;
+      }
+    },
     URL,
     Element: FakeElement,
+    HTMLTextAreaElement: FakeTextarea,
     CustomEvent: FakeCustomEvent,
     MutationObserver: FakeMutationObserver,
     XMLHttpRequest: FakeXMLHttpRequest,
@@ -148,9 +158,13 @@ async function main() {
   context.window.postMessage = (message) => {
     postMessages.push(message);
   };
+  context.window.addEventListener = (type, callback) => {
+    document.addEventListener(type, callback);
+  };
   context.window.fetch = async (url, init = {}) => {
     fetchCount += 1;
     const value = String(url);
+    if (mentionResponses.has(value)) return mentionResponses.get(value)();
     const body = /\/board\/17\/topic$/i.test(value) && init.method === "POST" ? "6581234" : "";
     return makeResponse(value, body, topicResponses.get(value) || []);
   };
@@ -457,6 +471,641 @@ async function main() {
     "a recent page remains available after pagination"
   );
   assert.equal(snapshots().at(-1).payload.items[0].floor, 151);
+
+  const foreignEvents = postMessages.length;
+  const searchBase = "https://api.cc98.org/user/search";
+  const queryUrl = (q, base = searchBase) =>
+    base + "?keyword=" + encodeURIComponent(q) + "&from=0&size=10";
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((done) => (resolve = done));
+    return { promise, resolve };
+  };
+  const tick = () => new Promise((done) => setImmediate(done));
+  const makeEditor = () => {
+    const textarea = new FakeTextarea();
+    const visual = new FakeElement();
+    const anotherPane = new FakeElement();
+    const workspace = new FakeElement();
+    const messages = [];
+    visual.matches = anotherPane.matches = (selector) => selector.includes("dual-ubb-visual");
+    workspace.isConnected = true;
+    workspace.matches = (selector) => selector.includes("native-dual-ubb-workspace");
+    workspace.contains = (element) => element === visual || element === anotherPane;
+    textarea.closest = () => ({ nextElementSibling: workspace });
+    textarea.dispatchEvent = (event) => {
+      assert.equal(event.type, "cc98-reborn:mention-reply");
+      messages.push(JSON.parse(event.detail));
+    };
+    const owner = {
+      customTextArea: { textarea },
+      state: { atActive: false, atQuery: "", atSuggestions: [] },
+      detectAtQuery() {},
+      async fetchAtSuggestions(query, options) {
+        if (options?.gate) await options.gate;
+        const response = await context.window.fetch(options?.url ?? queryUrl(query, options?.base));
+        try {
+          const { data } = await response.clone().json();
+          if (this.state.atActive && this.state.atQuery === query)
+            this.state.atSuggestions = Array.isArray(data) ? data : [];
+        } catch {
+          // The real editor also clears suggestions if its response is not JSON.
+        }
+        return response;
+      }
+    };
+    textarea.__reactFiber$fixture = { return: { stateNode: owner } };
+    function start(draft, caret = draft.length) {
+      document.activeElement = visual;
+      textarea.value = draft;
+      textarea.selectionStart = caret;
+      document.dispatchEvent({ type: "input", target: textarea });
+      const keyword = /@([^@\s[\]]{1,20})$/.exec(draft.slice(0, caret))?.[1] || "";
+      if ("atSearch" in owner) {
+        if (!keyword) owner.atSearch = null;
+        else if (owner.atSearch?.keyword === keyword) return;
+        else owner.atSearch = { keyword };
+      }
+      owner.state.atQuery = keyword;
+      owner.state.atActive = owner.state.atQuery !== "";
+      owner.state.atSuggestions = [];
+    }
+    function probe(query, id) {
+      document.dispatchEvent({
+        type: "cc98-reborn:mention-probe",
+        detail: JSON.stringify({ query, id }),
+        target: textarea
+      });
+    }
+    function retry(query, id) {
+      document.dispatchEvent({
+        type: "cc98-reborn:mention-retry",
+        detail: JSON.stringify({ query, id }),
+        target: textarea
+      });
+    }
+    function more(query, id, from, retry = false) {
+      document.dispatchEvent({
+        type: "cc98-reborn:mention-more",
+        detail: JSON.stringify({ query, id, from, retry }),
+        target: textarea
+      });
+    }
+    return { textarea, visual, anotherPane, messages, owner, start, probe, retry, more };
+  };
+  const editor = makeEditor();
+  const another = makeEditor();
+  const draft = "正文@1109 后文";
+  const q = "1109";
+  mentionResponses.set(queryUrl(q), () =>
+    Response.json({
+      data: [{ id: 42, name: "1109同学", portraitUrl: "/portrait.png", hiddenField: "not needed" }],
+      count: 38,
+      errorCode: 0
+    })
+  );
+  editor.start(draft, draft.indexOf(" "));
+  const beforeProbe = fetchCount;
+  editor.probe(q, 1);
+  assert.deepEqual(editor.messages, [{ id: 1, query: q, kind: "pending" }]);
+  assert.equal(
+    fetchCount,
+    beforeProbe,
+    "the bridge claims before the site's delay without fetching"
+  );
+  const gate = deferred();
+  const websiteResponse = editor.owner.fetchAtSuggestions(q, { gate: gate.promise });
+  assert.equal(fetchCount, beforeProbe, "site may wait for login resolution before its GET");
+  gate.resolve();
+  assert.equal(
+    (await websiteResponse).status,
+    200,
+    "the native invocation returns the same response"
+  );
+  await tick();
+  const successful = {
+    id: 1,
+    query: q,
+    kind: "result",
+    status: 200,
+    count: 38,
+    canPage: false,
+    rows: [{ id: "42", name: "1109同学", portraitUrl: "/portrait.png" }]
+  };
+  assert.deepEqual(editor.messages.at(-1), successful);
+  assert.equal(fetchCount, beforeProbe + 1, "there is only the site's own request");
+  editor.probe(q, 1);
+  assert.deepEqual(editor.messages.at(-1), successful);
+  editor.probe(q, 17);
+  assert.equal(editor.messages.length, 3, "a second occurrence cannot claim the same reply");
+  another.probe(q, 13);
+  assert.deepEqual(
+    another.messages,
+    [],
+    "another textarea does not receive the same keyword's response"
+  );
+
+  for (const [query, response, expected] of [
+    ["空列表", () => Response.json({ data: [], errorCode: 0 }), { status: 200, rows: [] }],
+    ["无内容", () => new Response(null, { status: 204 }), { status: 204, rows: [] }],
+    ["过期", () => new Response(null, { status: 401 }), { status: 401 }],
+    ["拒绝", () => new Response(null, { status: 403 }), { status: 403 }],
+    [
+      "限流",
+      () => new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
+      { status: 429, retryAfter: "30" }
+    ],
+    ["业务错误", () => Response.json({ data: [], errorCode: 3 }), { invalid: true }],
+    ["坏数据", () => Response.json({ data: [{ id: 42 }] }), { invalid: true }],
+    [
+      "登录页",
+      () => new Response("<html>", { status: 403, headers: { "Content-Type": "text/html" } }),
+      { invalid: true }
+    ],
+    ["断线", () => Promise.reject(Error("offline")), { invalid: true }]
+  ]) {
+    mentionResponses.set(queryUrl(query), response);
+    editor.start("@" + query);
+    await editor.owner.fetchAtSuggestions(query).catch(() => {});
+    await tick();
+    editor.probe(query, "late-" + query);
+    assert.deepEqual(editor.messages.at(-1), {
+      id: "late-" + query,
+      query,
+      kind: "result",
+      canPage: false,
+      ...expected
+    });
+    if (expected.status !== 403) {
+      const requestCount = fetchCount;
+      editor.retry(query, "late-" + query);
+      await tick();
+      assert.equal(fetchCount, requestCount, "non-403 results cannot use the denial retry");
+    }
+  }
+  const retryEditor = makeEditor();
+  const denyFirst = async (id) => {
+    mentionResponses.set(queryUrl(q), () => new Response(null, { status: 403 }));
+    retryEditor.start("@" + q);
+    retryEditor.probe(q, id);
+    await retryEditor.owner.fetchAtSuggestions(q);
+    await tick();
+    assert.equal(retryEditor.messages.at(-1).status, 403);
+  };
+  await denyFirst("retry-first");
+  const beforeRetry = fetchCount;
+  retryEditor.retry(q + "0", "retry-first");
+  retryEditor.retry(q, "other-id");
+  another.retry(q, "retry-first");
+  retryEditor.textarea.selectionStart = 0;
+  retryEditor.retry(q, "retry-first");
+  retryEditor.textarea.selectionStart = q.length + 1;
+  assert.equal(fetchCount, beforeRetry, "wrong query, id, textarea, or caret cannot retry");
+  mentionResponses.set(queryUrl(q), () =>
+    Response.json({ data: [{ id: 29, name: "retry-user" }] })
+  );
+  retryEditor.retry(q, "retry-first");
+  assert.deepEqual(retryEditor.messages.at(-1), { id: "retry-first", query: q, kind: "pending" });
+  retryEditor.retry(q, "retry-first");
+  await tick();
+  assert.equal(fetchCount, beforeRetry + 1, "only one explicit retry calls the native search");
+  assert.deepEqual(retryEditor.messages.at(-1).rows, [{ id: "29", name: "retry-user" }]);
+
+  await denyFirst("retry-denied");
+  const beforeDeniedRetry = fetchCount;
+  retryEditor.retry(q, "retry-denied");
+  retryEditor.retry(q, "retry-denied");
+  await tick();
+  assert.equal(fetchCount, beforeDeniedRetry + 1, "a retry ending in 403 never auto-retries");
+  assert.equal(retryEditor.messages.at(-1).status, 403);
+  mentionResponses.set(queryUrl(q), () => Response.json({ data: [] }));
+  retryEditor.retry(q, "retry-denied");
+  await tick();
+  assert.equal(fetchCount, beforeDeniedRetry + 2, "a new 403 allows another explicit retry");
+  assert.equal(retryEditor.messages.at(-1).status, 200);
+
+  await denyFirst("retry-account");
+  document.dispatchEvent({ type: "storage", key: "userInfo" });
+  const beforeAccountRetry = fetchCount;
+  retryEditor.retry(q, "retry-account");
+  assert.equal(fetchCount, beforeAccountRetry, "an old denial cannot retry after account change");
+
+  await denyFirst("retry-through-pager");
+  retryEditor.owner.loadMoreAtSuggestions = () => assert.fail("first page must not call pager");
+  retryEditor.owner.retryAtSuggestions = async function (from) {
+    assert.equal(this, retryEditor.owner);
+    assert.equal(from, 0);
+    return { status: 200, from, count: 2, rows: [{ id: 29, name: "retry-user" }] };
+  };
+  retryEditor.retry(q, "retry-through-pager");
+  await tick();
+  assert.equal(retryEditor.messages.at(-1).nextFrom, 1);
+  assert.equal(retryEditor.messages.at(-1).status, 200);
+  editor.start("@");
+  const noClaim = editor.messages.length;
+  editor.probe("", 2);
+  assert.equal(editor.messages.length, noClaim, "native editor does not claim a bare mention");
+  editor.start("@" + "q".repeat(21));
+  editor.probe("q".repeat(21), 3);
+  assert.equal(
+    editor.messages.length,
+    noClaim,
+    "native editor does not claim beyond its twenty-character contract"
+  );
+  editor.start("@旧版");
+  delete editor.owner.detectAtQuery;
+  editor.start("@旧版");
+  editor.probe("旧版", 4);
+  assert.equal(
+    editor.messages.length,
+    noClaim,
+    "an old or unknown editor does not prevent fallback"
+  );
+  editor.owner.detectAtQuery = () => {};
+
+  editor.start("@" + q);
+  editor.probe(q, 5);
+  const oldResponse = deferred();
+  mentionResponses.set(queryUrl(q), () => oldResponse.promise);
+  const old = editor.owner.fetchAtSuggestions(q);
+  await tick();
+  another.start("@" + q);
+  another.probe(q, 6);
+  mentionResponses.set(queryUrl(q), () => Response.json({ data: [], errorCode: 0 }));
+  await another.owner.fetchAtSuggestions(q);
+  oldResponse.resolve(Response.json({ data: [{ id: 9, name: "other" }] }));
+  await old;
+  await tick();
+  assert.deepEqual(another.messages.at(-1), {
+    id: 6,
+    query: q,
+    kind: "result",
+    status: 200,
+    canPage: false,
+    rows: []
+  });
+  assert.deepEqual(editor.messages.at(-1), { id: 5, query: q, kind: "pending" });
+
+  // An unrelated request cannot poison a fetch already associated synchronously.
+  editor.start("@" + q);
+  editor.probe(q, 31);
+  const ownedResponse = deferred();
+  mentionResponses.set(queryUrl(q), () => ownedResponse.promise);
+  const owned = editor.owner.fetchAtSuggestions(q);
+  mentionResponses.set(queryUrl(q), () => new Response(null, { status: 403 }));
+  await context.window.fetch(queryUrl(q));
+  ownedResponse.resolve(Response.json({ data: [{ id: 42, name: "1109同学" }] }));
+  await owned;
+  await tick();
+  assert.deepEqual(editor.messages.at(-1)?.rows, [{ id: "42", name: "1109同学" }]);
+
+  // An earlier competing same-keyword request during the site's async auth
+  // is ambiguous until the actual UBB instance commits its suggestions.
+  editor.start("@" + q);
+  editor.probe(q, 32);
+  const auth = deferred();
+  const afterAuth = editor.owner.fetchAtSuggestions(q, { gate: auth.promise });
+  mentionResponses.set(queryUrl(q), () => new Response(null, { status: 403 }));
+  await context.window.fetch(queryUrl(q));
+  mentionResponses.set(queryUrl(q), () => Response.json({ data: [{ id: 43, name: "1109用户" }] }));
+  auth.resolve();
+  await afterAuth;
+  await tick();
+  assert.deepEqual(editor.messages.at(-1)?.rows, [{ id: "43", name: "1109用户" }]);
+
+  editor.start("@" + q);
+  await editor.owner.fetchAtSuggestions(q);
+  await tick();
+  const beforeBlur = editor.messages.length;
+  document.dispatchEvent({ type: "focusout", target: editor.visual });
+  editor.probe(q, 33);
+  assert.equal(
+    editor.messages.length,
+    beforeBlur,
+    "cannot replay after leaving the editing surface"
+  );
+
+  editor.start("@" + q);
+  await editor.owner.fetchAtSuggestions(q);
+  await tick();
+  const beforeStorageSwitch = editor.messages.length;
+  document.dispatchEvent({ type: "storage", key: "userInfo" });
+  editor.probe(q, 34);
+  assert.equal(
+    editor.messages.length,
+    beforeStorageSwitch,
+    "account storage change invalidates this editor's old reply without reading auth data"
+  );
+
+  const pages = makeEditor();
+  const rows = (from, count) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: 300 + from + i,
+      name: q + "同学" + (from + i),
+      ignored: true
+    }));
+  const startPaging = async (id, rowCount = 10, count = 26) => {
+    mentionResponses.set(queryUrl(q), () =>
+      Response.json({
+        data: rows(0, rowCount),
+        from: 0,
+        size: 10,
+        count: count ?? undefined,
+        errorCode: 0
+      })
+    );
+    pages.start("@" + q);
+    await pages.owner.fetchAtSuggestions(q);
+    await tick();
+    pages.probe(q, id);
+  };
+  const secondPage = deferred();
+  let loads = 0;
+  pages.owner.loadMoreAtSuggestions = function () {
+    assert.equal(this, pages.owner);
+    loads++;
+    return loads === 1
+      ? secondPage.promise
+      : Promise.resolve({
+          status: 200,
+          rows: rows(20, 6),
+          count: 26,
+          from: 20
+        });
+  };
+  await startPaging("page");
+  assert.equal(pages.messages.at(-1).count, 26);
+  assert.equal(pages.messages.at(-1).nextFrom, 10);
+  assert.equal(pages.messages.at(-1).canPage, true);
+  now += 16000;
+  pages.more(q, "wrong", 10);
+  pages.more(q + "0", "page", 10);
+  pages.more(q, "page", 20);
+  assert.equal(loads, 0, "only the matching editor session can request its next known offset");
+  pages.more(q, "page", 10);
+  pages.more(q, "page", 10);
+  assert.equal(
+    loads,
+    1,
+    "a long read does not expire pagination, and duplicate clicks do not refetch"
+  );
+  assert.deepEqual(pages.messages.at(-1), { id: "page", query: q, from: 10, kind: "pending" });
+  secondPage.resolve({ status: 200, rows: rows(10, 10), count: 26, from: 10 });
+  await tick();
+  assert.deepEqual(pages.messages.at(-1), {
+    id: "page",
+    query: q,
+    from: 10,
+    kind: "result",
+    status: 200,
+    count: 26,
+    rows: rows(10, 10).map(({ id, name }) => ({ id: String(id), name })),
+    canPage: true,
+    nextFrom: 20
+  });
+  pages.more(q, "page", 20);
+  await tick();
+  assert.equal(pages.messages.at(-1).from, 20);
+  assert.equal(pages.messages.at(-1).canPage, false);
+  assert.equal(pages.messages.at(-1).rows.length, 6);
+  pages.more(q, "page", 26);
+  assert.equal(loads, 2, "the last page cannot request another result");
+
+  pages.owner.loadMoreAtSuggestions = async () => {
+    loads++;
+    return { status: 403, rows: [], from: 10 };
+  };
+  await startPaging("denied");
+  pages.more(q, "denied", 10);
+  await tick();
+  assert.deepEqual(pages.messages.at(-1), {
+    id: "denied",
+    query: q,
+    from: 10,
+    kind: "result",
+    status: 403,
+    canPage: false
+  });
+  pages.more(q, "denied", 10);
+  assert.equal(loads, 3, "ordinary scrolling cannot retry an explicit denial");
+  let explicitPageRetries = 0;
+  pages.owner.retryAtSuggestions = async (from) => {
+    explicitPageRetries++;
+    assert.equal(from, 10);
+    return { status: 200, from, rows: rows(from, 10) };
+  };
+  pages.more(q, "wrong-pager", 10, true);
+  pages.more(q, "denied", 20, true);
+  assert.equal(explicitPageRetries, 0);
+  pages.more(q, "denied", 10, true);
+  pages.more(q, "denied", 10, true);
+  await tick();
+  assert.equal(explicitPageRetries, 1);
+  assert.equal(loads, 3, "native retry helper keeps the original native transport");
+  assert.equal(pages.messages.at(-1).status, 200);
+  assert.equal(pages.messages.at(-1).count, 26, "continuing preserves the known first-page count");
+  assert.equal(pages.messages.at(-1).nextFrom, 20);
+  delete pages.owner.retryAtSuggestions;
+
+  await startPaging("older-pager-denied");
+  pages.more(q, "older-pager-denied", 10);
+  await tick();
+  pages.more(q, "older-pager-denied", 10, true);
+  await tick();
+  assert.equal(loads, 5, "an older pager decides the outcome for one explicitly retried offset");
+  assert.equal(pages.messages.at(-1).status, 403);
+  pages.more(q, "older-pager-denied", 10);
+  assert.equal(loads, 5, "a second 403 still cannot auto-retry by scrolling");
+  pages.more(q, "older-pager-denied", 10, true);
+  pages.more(q, "older-pager-denied", 10, true);
+  await tick();
+  assert.equal(loads, 6, "a 403 can be explicitly retried again, never concurrently");
+
+  const stalePagination = deferred();
+  pages.owner.loadMoreAtSuggestions = () => stalePagination.promise;
+  await startPaging("stale");
+  pages.more(q, "stale", 10);
+  const beforePageSwitch = pages.messages.length;
+  document.dispatchEvent({ type: "storage", key: "userInfo" });
+  stalePagination.resolve({ status: 200, rows: rows(10, 10), count: 26, from: 10 });
+  await tick();
+  assert.equal(
+    pages.messages.length,
+    beforePageSwitch,
+    "old pages are discarded on account change"
+  );
+
+  delete pages.owner.loadMoreAtSuggestions;
+  await startPaging("site-without-pager");
+  assert.equal(
+    pages.messages.at(-1).count,
+    26,
+    "the old site still reports its real first-page count"
+  );
+  assert.equal(pages.messages.at(-1).canPage, false, "a missing site capability is not emulated");
+
+  pages.owner.loadMoreAtSuggestions = async () => ({
+    status: 200,
+    rows: rows(8, 2),
+    count: 26,
+    from: 8
+  });
+  await startPaging("short-known-count", 8, 26);
+  assert.equal(
+    pages.messages.at(-1).nextFrom,
+    8,
+    "a short page with known remaining rows can continue"
+  );
+  pages.more(q, "short-known-count", 8);
+  await tick();
+  assert.equal(
+    pages.messages.at(-1).nextFrom,
+    10,
+    "advance by actual received rows, not requested size"
+  );
+  assert.equal(pages.messages.at(-1).canPage, true);
+
+  let unknownCountFrom = 10;
+  pages.owner.loadMoreAtSuggestions = async () => {
+    const from = unknownCountFrom;
+    const result = { status: 200, rows: rows(from, from === 10 ? 10 : 3), from };
+    unknownCountFrom += result.rows.length;
+    return result;
+  };
+  await startPaging("unknown-count", 10, null);
+  assert.equal(pages.messages.at(-1).count, undefined);
+  assert.equal(pages.messages.at(-1).nextFrom, 10);
+  pages.more(q, "unknown-count", 10);
+  await tick();
+  assert.equal(pages.messages.at(-1).nextFrom, 20, "without total, another full page can continue");
+  pages.more(q, "unknown-count", 20);
+  await tick();
+  assert.equal(pages.messages.at(-1).rows.length, 3);
+  assert.equal(pages.messages.at(-1).canPage, false, "without total, a short page ends the search");
+  await startPaging("unknown-count-short-first", 1, null);
+  assert.equal(pages.messages.at(-1).canPage, false);
+  await startPaging("known-count-shrunk", 10, 9);
+  assert.equal(pages.messages.at(-1).count, undefined);
+  assert.equal(pages.messages.at(-1).canPage, false, "a known total that shrank still ends paging");
+
+  pages.owner.atSearch = null;
+  let retainedFrom = 10;
+  pages.owner.loadMoreAtSuggestions = async () => {
+    const from = retainedFrom;
+    retainedFrom += 10;
+    return { status: 200, rows: rows(from, 10), count: 32, from };
+  };
+  await startPaging("same-live-search", 10, 32);
+  const actualSearch = pages.owner.atSearch;
+  pages.more(q, "same-live-search", 10);
+  await tick();
+  assert.equal(pages.messages.at(-1).nextFrom, 20);
+  pages.start("正文变了 @" + q);
+  assert.equal(pages.owner.atSearch, actualSearch, "native did not start another query");
+  pages.more(q, "same-live-search", 20);
+  await tick();
+  assert.equal(
+    pages.messages.at(-1).nextFrom,
+    30,
+    "same visible search keeps its original paging cursor"
+  );
+
+  const beforeRetainedAccountChange = pages.messages.length;
+  document.dispatchEvent({ type: "storage", key: "userInfo" });
+  pages.start("新账号 @" + q);
+  pages.probe(q, "different-account");
+  pages.more(q, "same-live-search", 30);
+  assert.equal(pages.messages.length, beforeRetainedAccountChange);
+  assert.equal(retainedFrom, 30, "old same-keyword owner state never pages across accounts");
+  pages.start("@");
+  await startPaging("reopened-after-native-cancel", 10, 32);
+  assert.notEqual(pages.owner.atSearch, actualSearch);
+  assert.equal(
+    pages.messages.at(-1).nextFrom,
+    10,
+    "a fresh native search has its own first cursor"
+  );
+  {
+    const vpn = "https://webvpn.zju.edu.cn";
+    const forumMount = "/https/77726476706e69737468656265737421e7e056d22433310830079bab";
+    const apiMount = "/https/77726476706e69737468656265737421f1e748d22433310830079bab";
+    const gatewaySearch = vpn + apiMount + "/user/search";
+    const marker = "vpn-12-o2-www.cc98.org";
+    const tests = [
+      [vpn + forumMount, gatewaySearch, marker, marker, true],
+      [vpn + forumMount, gatewaySearch, marker, "vpn-12-o2-library.zju.edu.cn", false],
+      [vpn + forumMount, gatewaySearch, "vpn-12-o2-library.zju.edu.cn", marker, false],
+      [vpn + forumMount, gatewaySearch, marker + "=unexpected", marker, false],
+      [vpn + forumMount, gatewaySearch, marker + "&from=0", marker, false],
+      [vpn + forumMount, gatewaySearch, marker + "&" + marker, marker, false],
+      [vpn + forumMount, gatewaySearch, marker + "&vpn-12-o1-cc98.org", marker, false],
+      ["https://www-cc98-org-s.webvpn.zju.edu.cn", gatewaySearch, marker, marker, true],
+      [
+        "https://www-cc98-org-s.webvpn.zju.edu.cn",
+        "https://api-cc98-org-s.webvpn.zju.edu.cn/user/search",
+        "vpn-12-o1-cc98.org",
+        "vpn-12-o1-cc98.org",
+        true
+      ],
+      ["https://www.cc98.org", searchBase, marker, marker, false]
+    ];
+    for (const [i, [where, base, requestMarker, responseMarker, expected]] of tests.entries()) {
+      const target = new URL(where + "/editor/17");
+      for (const key of ["hostname", "protocol", "origin", "pathname", "href"])
+        location[key] = target[key];
+      const editor = makeEditor();
+      const query = "网关" + i;
+      const nativeUrl = (flag) => queryUrl(query, base).replace("?", "?" + flag + "&");
+      mentionResponses.set(nativeUrl(requestMarker), () => {
+        const response = Response.json({ data: [{ id: 42, name: query }] });
+        Object.defineProperty(response, "url", { value: nativeUrl(responseMarker) });
+        return response;
+      });
+      editor.start("@" + query);
+      editor.probe(query, "webvpn-" + i);
+      const response = await editor.owner.fetchAtSuggestions(query, {
+        url: nativeUrl(requestMarker)
+      });
+      assert.equal(response.status, 200, "the original fetch is unchanged");
+      await tick();
+      const reply = editor.messages.at(-1);
+      assert.equal(reply.kind, "result");
+      assert.equal(reply.status, expected ? 200 : undefined);
+      assert.equal(reply.invalid, expected ? undefined : true);
+      if (expected) assert.deepEqual(reply.rows, [{ id: "42", name: query }]);
+    }
+    const target = new URL(vpn + forumMount + "/editor/17");
+    for (const key of ["hostname", "protocol", "origin", "pathname", "href"])
+      location[key] = target[key];
+    const query = "网关真实顺序";
+    const wrappedUrl = queryUrl(query, gatewaySearch).replace("?", "?" + marker + "&");
+    mentionResponses.set(wrappedUrl, () => {
+      const response = Response.json({ data: [{ id: 43, name: query }] });
+      Object.defineProperty(response, "url", { value: wrappedUrl });
+      return response;
+    });
+    // The extension's MAIN script runs at document_start. The page then installs
+    // its WebVPN wrapper outside that existing fetch, which sees the rewritten URL.
+    const monitor = context.window.fetch;
+    context.window.fetch = function wrapAtGateway(url, init) {
+      assert.equal(url, queryUrl(query));
+      return monitor.call(this, wrappedUrl, init);
+    };
+    const editor = makeEditor();
+    editor.start("@" + query);
+    editor.probe(query, "wrapped");
+    const beforeGatewayFetch = fetchCount;
+    await editor.owner.fetchAtSuggestions(query);
+    await tick();
+    assert.equal(fetchCount, beforeGatewayFetch + 1);
+    assert.deepEqual(editor.messages.at(-1)?.rows, [{ id: "43", name: query }]);
+    context.window.fetch = monitor;
+  }
+  assert.equal(
+    postMessages.length,
+    foreignEvents,
+    "mention details are sent to the requesting textarea only"
+  );
 }
 
 main()

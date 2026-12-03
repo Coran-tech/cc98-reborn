@@ -1,3 +1,4 @@
+import process from "node:process";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "wxt";
 import baseManifest from "./manifest.json";
@@ -20,20 +21,40 @@ const webAccessibleResources = baseResources.map((entry) => ({
     resource === "popup/popup.html" ? "popup.html" : resource
   )
 }));
+const githubUpdateHosts = new Set([
+  "https://api.github.com/repos/Coran-tech/cc98-reborn/releases*",
+  "https://github.com/Coran-tech/cc98-reborn/releases/*",
+  "https://gh-proxy.com/*"
+]);
+const chromeStoreBuild = process.env.CC98_CHROME_STORE_BUILD === "1";
 
 export default defineConfig({
   srcDir: ".",
   entrypointsDir: "entrypoints",
   outDir: "dist",
+  outDirTemplate: chromeStoreBuild ? "{{browser}}-mv{{manifestVersion}}-chrome-store" : undefined,
   modules: ["@wxt-dev/module-react"],
   // scripts/dev/local-browser.mjs opens Playwright's Chromium itself; keep WXT
   // from trying to launch a second browser when web-ext happens to be installed.
   webExt: { disabled: true },
-  manifest: {
-    ...manifest,
-    action,
-    web_accessible_resources: webAccessibleResources,
-    minimum_chrome_version: "116"
+  manifest: ({ browser }) => {
+    const shared = {
+      ...manifest,
+      action,
+      web_accessible_resources: webAccessibleResources,
+      minimum_chrome_version: "116"
+    };
+    if (!chromeStoreBuild) return shared;
+    if (browser !== "chrome") throw new Error("The store build targets Chrome only.");
+    // Store builds never check GitHub for updates. The missing API host
+    // permission also gates the updater in the service worker.
+    const { version_name: _versionName, ...store } = shared as typeof shared & {
+      version_name?: string;
+    };
+    return {
+      ...store,
+      host_permissions: store.host_permissions.filter((host) => !githubUpdateHosts.has(host))
+    };
   },
   vite: () => ({
     plugins: [tailwindcss()],
@@ -53,16 +74,22 @@ export default defineConfig({
     }
   }),
   hooks: {
-    // KaTeX ships 60 font files. Loading its stylesheet from the extension
-    // origin keeps the font URLs relative and avoids inlining ~2 MB of base64
-    // data into the content-script bundle.
     "build:manifestGenerated": (_wxt, generated) => {
       generated.content_scripts ??= [];
-      generated.content_scripts.push({
+      const forum = {
         matches: CC98_MATCHES,
-        exclude_matches: CC98_EXCLUDE_MATCHES,
-        css: ["src/vendor/katex/katex.min.css"]
-      });
+        exclude_matches: CC98_EXCLUDE_MATCHES
+      };
+      generated.content_scripts.push(
+        // Keep Chromium's extension ID substitution out of Vite's CSS bundling.
+        {
+          ...forum,
+          run_at: "document_start",
+          css: ["assets/fonts/outfit/font-face.css", "assets/fonts/source-han-sans/font-face.css"]
+        },
+        // Keep KaTeX font URLs relative instead of inlining ~2 MB into the bundle.
+        { ...forum, css: ["src/vendor/katex/katex.min.css"] }
+      );
     }
   }
 });

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CC98 Reborn",
   "description": "A refreshed reading and browsing interface for CC98.",
-  "version": "0.4.7",
+  "version": "1.0.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsx4AY7VBQLt9+vyQu66ygsM332JqZkzTbXoGodjciunuxrkJ5PmN7qmlyhJQz3hd6rqxIQq7DRwEimcH3SaEYB6ypOh0fSSSWEWhjIbENVOJuVd0j+9ad8Ww9QE+AA/rfGEci0hHx02IvLarBCUBlROqVJjvofOFNg/8rhozdu/3lpcYqPqq+CKzYZWH7J26TC5Tcau0sXodmM27sI/4q5avmL0cFSruuCuqep69delrU/qSBLkJZar53AIpKPwwz48Jj75XQD5PFEpJ/8mTxiSRQ6cgQH2xypLwIiUbbtDMUmkLzVGEo364hUN1/GavubO6h78T5K8ealXNWUqgHQIDAQAB",
   "permissions": [
     "storage",
@@ -10,7 +10,6 @@
     "alarms",
     "browsingData",
     "identity",
-    "activeTab",
     "webNavigation",
     "scripting"
   ],
@@ -39,6 +38,8 @@
     },
     {
       "resources": [
+        "assets/brand/cc98-reborn-folds.svg",
+        "assets/brand/cc98-reborn-wordmark.svg",
         "images/CC98/*",
         "images/ac/*",
         "images/ac1/*",
@@ -48,6 +49,9 @@
         "images/mahjong/animal2017/*",
         "images/mahjong/carton2017/*",
         "images/mahjong/face2017/*",
+        "assets/fonts/outfit/Outfit-latin.woff2",
+        "assets/fonts/outfit/Outfit-latin-ext.woff2",
+        "assets/fonts/source-han-sans/SourceHanSansCN-VF.ttf.woff2",
         "src/vendor/katex/fonts/*"
       ],
       "matches": [
@@ -62,12 +66,13 @@
     {
       "matches": ["*://*.cc98.org/*", "*://cc98.org/*", "*://*.webvpn.zju.edu.cn/*"],
       "exclude_matches": [
+        "*://account.cc98.org/*",
         "https://openid.cc98.org/*",
         "*://*.webvpn.zju.edu.cn/*/connect/authorize*",
         "*://*.webvpn.zju.edu.cn/*/Account/LogOn*",
         "*://*.webvpn.zju.edu.cn/*/PassKey/LogOn*"
       ],
-      "js": ["src/topic-drawer.js"],
+      "js": ["src/forum-route.js", "src/topic-drawer.js"],
       "run_at": "document_start",
       "all_frames": true
     },
@@ -84,6 +89,7 @@
         "*://*.webvpn.zju.edu.cn/*"
       ],
       "exclude_matches": [
+        "*://account.cc98.org/*",
         "https://openid.cc98.org/*",
         "*://*.webvpn.zju.edu.cn/*/connect/authorize*",
         "*://*.webvpn.zju.edu.cn/*/Account/LogOn*",
@@ -102,12 +108,15 @@
         "*://*.webvpn.zju.edu.cn/*"
       ],
       "exclude_matches": [
+        "*://account.cc98.org/*",
         "https://openid.cc98.org/*",
         "*://*.webvpn.zju.edu.cn/*/connect/authorize*",
         "*://*.webvpn.zju.edu.cn/*/Account/LogOn*",
         "*://*.webvpn.zju.edu.cn/*/PassKey/LogOn*"
       ],
       "js": [
+        "src/forum-route.js",
+        "src/forum-storage.js",
         "src/theme-core.js",
         "src/interface-style.js",
         "src/native-messages.js",
@@ -115,7 +124,6 @@
         "src/vendor/katex/katex.min.js",
         "src/extended-ubb-core.js",
         "src/extended-ubb.js",
-        "src/markup-converter.js",
         "src/conversation-core.js",
         "src/conversation.js",
         "src/topic-search.js",
@@ -138,11 +146,17 @@
         "src/semantic-filter.js",
         "src/new-topics-virtual.js",
         "src/home-live.js",
+        "src/bulk-gift-core.js",
+        "src/bulk-gift-engine.js",
+        "src/bulk-gift-ui.js",
+        "src/auto-signin.js",
         "src/content.js",
         "experiments/question-mark/content.js"
       ],
       "css": [
         "src/theme-tokens.css",
+        "assets/fonts/outfit/font-face.css",
+        "assets/fonts/source-han-sans/font-face.css",
         "src/vendor/katex/katex.min.css",
         "src/styles.css",
         "src/image-favorites.css",
@@ -151,6 +165,7 @@
         "src/user-notes.css",
         "src/topic-search.css",
         "src/topic-archive.css",
+        "src/bulk-gift.css",
         "src/topic-live.css",
         "src/topic-drawer.css",
         "src/extended-ubb.css",
@@ -168,16 +183,16 @@
     "default_title": "CC98 Reborn",
     "default_popup": "popup.html",
     "default_icon": {
-      "16": "assets/icon16.png",
-      "32": "assets/icon32.png",
-      "48": "assets/icon48.png",
-      "128": "assets/icon128.png"
+      "16": "assets/action/cat-rabbit-16.png",
+      "32": "assets/action/cat-rabbit-32.png",
+      "48": "assets/action/cat-rabbit-48.png",
+      "128": "assets/action/cat-rabbit-128.png"
     }
   },
   "icons": {
-    "16": "assets/icon16.png",
-    "32": "assets/icon32.png",
-    "48": "assets/icon48.png",
-    "128": "assets/icon128.png"
+    "16": "assets/action/cat-rabbit-16.png",
+    "32": "assets/action/cat-rabbit-32.png",
+    "48": "assets/action/cat-rabbit-48.png",
+    "128": "assets/action/cat-rabbit-128.png"
   }
 }

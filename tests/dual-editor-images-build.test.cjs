@@ -254,6 +254,13 @@ async function run() {
     assert.equal(await read(), "可撤销末尾");
 
     if (!baseline) {
+      const toolbar = editor.locator(".cc98-rebuild-dual-ubb-toolbar-actions");
+      assert.equal(await toolbar.locator("button").filter({ hasText: "旧预览" }).count(), 0);
+      await toolbar.getByTitle("同步上下编辑区并重新渲染", { exact: true }).click();
+      assert.equal(await read(), "可撤销末尾");
+      assert.ok((await visual.innerText()).includes("可撤销末尾"));
+      assert.equal(await toolbar.getByRole("button").count(), 1, "only sync remains");
+      assert.equal(await toolbar.locator(".cc98-local-syntax-experimental-badge").count(), 0);
       initialNative = mixed;
       await page.reload();
       await source.waitFor();

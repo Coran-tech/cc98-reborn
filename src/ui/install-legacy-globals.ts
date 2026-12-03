@@ -4,10 +4,12 @@ import * as ExtendedUbbCore from "../extended-ubb-core.js";
 import * as FavoriteShareCore from "../favorite-share-core.js";
 import * as FavoriteShareService from "../favorite-share-service.js";
 import * as ImageFavoritesCore from "../image-favorites-core.js";
-import * as MarkupConverter from "../markup-converter.js";
+import * as CollectionBackupCore from "../collection-backup-core.js";
+import * as DraftNotebook from "../draft-notebook-core.js";
 import * as PrivateMessagePinsCore from "../private-message-pins-core.js";
 import * as SemanticClient from "../semantic-client.js";
 import * as SemanticFilterCore from "../semantic-filter-core.js";
+import * as SiteBackupCore from "../site-backup-core.js";
 import * as SettingsBackupCore from "../settings-backup-core.js";
 import * as ThemeCore from "../theme-core.js";
 import * as TopicArchiveStore from "../topic-archive-store.js";
@@ -31,10 +33,12 @@ const APIs: Record<string, unknown> = {
   CC98RebornFavoriteShareCore: apiOf(FavoriteShareCore),
   CC98RebornFavoriteShareService: apiOf(FavoriteShareService),
   CC98RebornImageFavoritesCore: apiOf(ImageFavoritesCore),
-  CC98RebornMarkupConverter: apiOf(MarkupConverter),
+  CC98RebornCollectionBackupCore: apiOf(CollectionBackupCore),
+  CC98RebornDraftNotebook: apiOf(DraftNotebook),
   CC98RebornPrivateMessagePinsCore: apiOf(PrivateMessagePinsCore),
   CC98RebornSemanticClient: apiOf(SemanticClient),
   CC98RebornSemanticFilterCore: apiOf(SemanticFilterCore),
+  CC98RebornSiteBackupCore: apiOf(SiteBackupCore),
   CC98RebornSettingsBackupCore: apiOf(SettingsBackupCore),
   CC98RebornThemeCore: apiOf(ThemeCore),
   CC98RebornTopicArchiveStore: apiOf(TopicArchiveStore),

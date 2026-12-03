@@ -33,6 +33,7 @@ const CC98_WEBVPN_HOST_TOKENS = Object.freeze({
   "api.cc98.org": "77726476706e69737468656265737421f1e748d22433310830079bab"
 });
 const RELEASES_API_URL = "https://api.github.com/repos/Coran-tech/cc98-reborn/releases/latest";
+const GITHUB_UPDATE_PERMISSION = "https://api.github.com/repos/Coran-tech/cc98-reborn/releases*";
 const RELEASES_LIST_API_URL =
   "https://api.github.com/repos/Coran-tech/cc98-reborn/releases?per_page=1";
 const RELEASES_LATEST_PAGE_URL = "https://github.com/Coran-tech/cc98-reborn/releases/latest";
@@ -44,7 +45,6 @@ const CC98_SITE_DATA_ORIGINS = [
   "https://www.cc98.org",
   "https://api.cc98.org",
   "https://openid.cc98.org",
-  "https://account.cc98.org",
   "https://file.cc98.org",
   "https://www-cc98-org-s.webvpn.zju.edu.cn",
   "https://webvpn.zju.edu.cn",
@@ -52,7 +52,6 @@ const CC98_SITE_DATA_ORIGINS = [
   "http://www.cc98.org",
   "http://api.cc98.org",
   "http://openid.cc98.org",
-  "http://account.cc98.org",
   "http://file.cc98.org",
   "http://webvpn.zju.edu.cn"
 ];
@@ -69,7 +68,9 @@ let openIdWebVpnCallbackPromise = null;
 
 function isDirectForumHost(hostname) {
   return (
-    (hostname === "cc98.org" || hostname.endsWith(".cc98.org")) && hostname !== "openid.cc98.org"
+    (hostname === "cc98.org" || hostname.endsWith(".cc98.org")) &&
+    hostname !== "openid.cc98.org" &&
+    hostname !== "account.cc98.org"
   );
 }
 
@@ -194,6 +195,14 @@ function removeBrowsingData(options, dataTypes) {
   });
 }
 
+function isCc98AccountSiteUrl(value) {
+  try {
+    return new URL(value).hostname === "account.cc98.org";
+  } catch {
+    return false;
+  }
+}
+
 function queryCc98Tabs() {
   return new Promise((resolve) => {
     chrome.tabs.query({ url: CC98_TAB_URL_PATTERNS }, (tabs) => {
@@ -201,7 +210,13 @@ function queryCc98Tabs() {
         resolve([]);
         return;
       }
-      resolve(Array.isArray(tabs) ? tabs : []);
+      resolve(
+        Array.isArray(tabs)
+          ? tabs.filter(
+              (tab) => !isCc98AccountSiteUrl(tab.url) && !isCc98AccountSiteUrl(tab.pendingUrl)
+            )
+          : []
+      );
     });
   });
 }
@@ -336,6 +351,7 @@ async function exitCurrentCc98WebAccount() {
 }
 
 async function clearCc98SiteData() {
+  // Origin-scoped browsingData cookie deletion spans cc98.org, including the account site.
   const removed = await removeBrowsingData(
     {
       origins: CC98_SITE_DATA_ORIGINS,
@@ -345,7 +361,6 @@ async function clearCc98SiteData() {
       }
     },
     {
-      cookies: true,
       localStorage: true,
       indexedDB: true,
       cacheStorage: true,
@@ -354,6 +369,20 @@ async function clearCc98SiteData() {
   );
   if (!removed.ok) {
     return removed;
+  }
+  // A deliberate site-data reset must not resurrect drafts after reload.
+  const site = globalThis.CC98RebornSiteBackupCore;
+  if (site) {
+    try {
+      const area = chrome.storage.local;
+      const keys = area.getKeys ? await area.getKeys() : Object.keys(await area.get(null));
+      const mirrors = keys.filter((key) =>
+        CC98_SITE_DATA_ORIGINS.includes(site.identify(key)?.origin)
+      );
+      if (mirrors.length) await area.remove(mirrors);
+    } catch (error) {
+      return { ok: false, error: error.message || "无法清除论坛数据的备份副本" };
+    }
   }
   const reloadedTabs = await reloadCc98Tabs();
   return {
@@ -364,6 +393,7 @@ async function clearCc98SiteData() {
 }
 
 async function clearCc98OpenIdSessionData() {
+  // Origin-scoped browsingData cookie deletion spans cc98.org, including the account site.
   const removed = await removeBrowsingData(
     {
       origins: CC98_OPENID_SESSION_ORIGINS,
@@ -373,7 +403,6 @@ async function clearCc98OpenIdSessionData() {
       }
     },
     {
-      cookies: true,
       localStorage: true,
       indexedDB: true,
       cacheStorage: true,
@@ -1769,7 +1798,23 @@ function normalizeUpdateStatus(status = {}) {
   };
 }
 
+function chromeManagesUpdates() {
+  const hosts = chrome.runtime.getManifest().host_permissions;
+  return Array.isArray(hosts) && !hosts.includes(GITHUB_UPDATE_PERMISSION);
+}
+
+function chromeStoreUpdateStatus() {
+  return {
+    ok: true,
+    checking: false,
+    managedBy: "chrome",
+    hasUpdate: false,
+    currentVersion: getCurrentVersion()
+  };
+}
+
 async function getStoredUpdateStatus() {
+  if (chromeManagesUpdates()) return chromeStoreUpdateStatus();
   const result = await readLocalStorage(UPDATE_STATUS_STORAGE_KEY);
   const status = normalizeUpdateStatus(result[UPDATE_STATUS_STORAGE_KEY]);
   await updateActionBadge(status);
@@ -1908,6 +1953,7 @@ async function fetchLatestReleaseInfo() {
 }
 
 async function checkForUpdates(options = {}) {
+  if (chromeManagesUpdates()) return chromeStoreUpdateStatus();
   const force = Boolean(options.force);
   if (!force) {
     const stored = await getStoredUpdateStatus();
@@ -1945,6 +1991,7 @@ async function checkForUpdates(options = {}) {
 }
 
 async function consumeStartupUpdateNotice() {
+  if (chromeManagesUpdates()) return { show: false, status: chromeStoreUpdateStatus() };
   const stored = await readSessionStorage(UPDATE_STARTUP_NOTICE_SESSION_KEY);
   if (stored[UPDATE_STARTUP_NOTICE_SESSION_KEY]) {
     return { show: false, status: await getStoredUpdateStatus() };
@@ -1962,6 +2009,13 @@ async function consumeStartupUpdateNotice() {
 
 function setupUpdateChecker() {
   removeSessionStorage(UPDATE_STARTUP_NOTICE_SESSION_KEY).catch(() => {});
+  if (chromeManagesUpdates()) {
+    // An existing Chrome Web Store installation may still have the alarm and
+    // action badge left behind by the previous version's GitHub updater.
+    clearAlarm(UPDATE_CHECK_ALARM_NAME).catch(() => {});
+    updateActionBadge(chromeStoreUpdateStatus());
+    return;
+  }
   chrome.alarms.create(UPDATE_CHECK_ALARM_NAME, {
     delayInMinutes: 1,
     periodInMinutes: UPDATE_CHECK_INTERVAL_MINUTES
@@ -2071,6 +2125,10 @@ removeRetiredAccountRecords().catch(() =>
   )
 );
 
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason !== "install") return;
+  chrome.storage.local.set({ "cc98RebornOnboardingInvite:v1": true }).catch(() => {});
+});
 chrome.runtime.onInstalled.addListener(setupUpdateChecker);
 chrome.runtime.onStartup.addListener(setupUpdateChecker);
 chrome.runtime.onInstalled.addListener(() => {
@@ -2096,6 +2154,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 async function initializeTopicDrawerFrame(message, sender) {
   if (
+    sender.id !== chrome.runtime.id ||
     !sender.tab?.id ||
     !sender.frameId ||
     !sender.documentId ||
@@ -2105,15 +2164,16 @@ async function initializeTopicDrawerFrame(message, sender) {
   }
   const url = new URL(sender.url);
   const parentUrl = new URL(sender.tab.url);
+  const forum = globalThis.CC98RebornForumRoute?.parse(url.href);
+  const parentForum = globalThis.CC98RebornForumRoute?.parse(parentUrl.href);
   if (
+    !forum ||
+    forum.transport === "local" ||
+    parentForum?.base !== forum.base ||
     url.origin !== parentUrl.origin ||
-    !/^https?:$/.test(url.protocol) ||
-    !(
-      url.hostname === "cc98.org" ||
-      url.hostname === "www.cc98.org" ||
-      url.hostname.endsWith(".webvpn.zju.edu.cn")
-    ) ||
-    !/\/(?:topic\/\d+|editor\/(?:edit\/)?\d+)(?:\/|$)/i.test(url.pathname)
+    !/^\/(?:topic\/\d+(?:\/\d+|\/postid\/\d+(?:\/\d+)?)?|editor\/(?:edit\/)?\d+(?:\/\d+)*)\/?$/i.test(
+      forum.pathname
+    )
   ) {
     throw new Error("Unsupported topic drawer URL");
   }
@@ -2147,6 +2207,107 @@ async function initializeTopicDrawerFrame(message, sender) {
   return { ok: true };
 }
 
+// Shared-origin WebVPN pages are not all forum pages. Compare the parsed forum
+// endpoints of both documents; never authorize a lookup using a URL in the message.
+function getWebVpnForumSenderRoute(sender) {
+  if (
+    sender?.id !== chrome.runtime.id ||
+    !Number.isInteger(sender.tab?.id) ||
+    sender.tab.id < 0 ||
+    !Number.isInteger(sender.frameId) ||
+    sender.frameId < 0
+  )
+    return null;
+  const parse = globalThis.CC98RebornForumRoute?.parse;
+  const route = parse?.(sender.url);
+  if (!route?.transport.startsWith("proxy-") || parse(sender.tab.url)?.base !== route.base)
+    return null;
+  return route;
+}
+
+function isSharedWebVpnOpenIdSender(message, sender) {
+  // Do not grant other privileged actions to a shared gateway origin. Only the
+  // top-level CC98 mount may initiate binding or mirror a native forum logout.
+  const supported =
+    message?.type === "CC98_REBORN_OPENID_LOGIN" ||
+    (message?.type === "CC98_REBORN_OPENID_LOGOUT" && message.reason === "cc98-web-logout");
+  return (
+    supported &&
+    sender?.frameId === 0 &&
+    typeof sender.documentId === "string" &&
+    Boolean(sender.documentId) &&
+    getWebVpnForumSenderRoute(sender)?.transport === "proxy-path"
+  );
+}
+
+function readWebVpnHeaderProfileFromSender(sender) {
+  return chrome.scripting
+    .executeScript({
+      target: { tabId: sender.tab.id, documentIds: [sender.documentId] },
+      world: "MAIN",
+      func: readNativeWebVpnHeaderProfile
+    })
+    .then(
+      ([result]) => result?.result ?? null,
+      () => null
+    );
+}
+
+async function bindFromSharedWebVpn(expectedAccount, sender) {
+  const expected = normalizeExpectedAccountForStorage(expectedAccount);
+  const profile = expected?.userId ? await readWebVpnHeaderProfileFromSender(sender) : null;
+  if (!profile?.id || String(profile.id) !== expected?.userId) {
+    throw new Error("无法确认当前 WebVPN 网页账号，请刷新已登录的 CC98 页面后再绑定。");
+  }
+  return loginWithCc98OpenId(
+    { userId: profile.id, userName: profile.name },
+    { authTransport: "webvpn" }
+  );
+}
+
+// Runs in the sender's *document* and returns through the extension API, not a
+// page-supplied event. Only the mounted forum account menu's public fields are read.
+function readNativeWebVpnHeaderProfile() {
+  const docs = [document];
+  if (
+    window.parent !== window &&
+    window.parent === window.top &&
+    /^cc98-reborn-topic-drawer:v1:[a-z0-9-]{20,80}$/i.test(window.name)
+  )
+    docs.push(parent.document);
+  for (const doc of docs) {
+    const labels = doc.querySelectorAll(".topBarRight .topBarUserInfo .topBarUserName");
+    for (const label of labels) {
+      if (label.closest(".cc98-rebuild-forced-user-entry,.cc98-rebuild-topbar-snapshot")) continue;
+      const key = Object.keys(label).find(
+        (k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$")
+      );
+      for (let f = key && label[key], i = 0; f && i < 20; f = f.return, i++) {
+        const instance = f.stateNode;
+        const props = instance?.props;
+        const u = props?.userInfo;
+        if (
+          typeof instance?.handleMouseEvent !== "function" ||
+          typeof instance?.logOff !== "function" ||
+          !/^[1-9]\d{0,15}$/.test(String(u?.id)) ||
+          !Number.isSafeInteger(Number(u.id)) ||
+          typeof u.name !== "string" ||
+          !u.name.trim()
+        )
+          continue;
+        const masked = props.showCardUser === false;
+        if (label.textContent.trim() !== (masked ? "隐私模式" : u.name.trim())) continue;
+        return {
+          id: String(u.id),
+          name: masked ? "" : u.name.trim(),
+          portraitUrl: masked ? "" : String(u.portraitUrl || "")
+        };
+      }
+    }
+  }
+  return null;
+}
+
 globalThis.CC98RebornQuestionBackground?.configure({
   isCc98WebPageTabUrl,
   isWebVpnPageUrl,
@@ -2157,6 +2318,63 @@ globalThis.CC98RebornQuestionBackground?.configure({
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "CC98_REBORN_WEBVPN_HEADER_PROFILE") {
+    if (!getWebVpnForumSenderRoute(sender) || !sender.documentId) return false;
+    readWebVpnHeaderProfileFromSender(sender).then(sendResponse);
+    return true;
+  }
+  if (
+    message?.type === "CC98_DRAFT_NOTEBOOK_WRITE" ||
+    message?.type === "CC98_DRAFT_NOTEBOOK_SOURCES"
+  ) {
+    const proxyEditor = /^\/(?:topic|editor)\//i.test(
+      getWebVpnForumSenderRoute(sender)?.pathname || ""
+    );
+    if (!isForumContentSender(sender) && !proxyEditor) return false;
+    const book = globalThis.CC98RebornDraftNotebook,
+      k = message.key,
+      scope = book.info(k);
+    if (!scope) return false;
+    if (message.type === "CC98_DRAFT_NOTEBOOK_SOURCES") {
+      // Enumerate on demand. Older Chromium can only enumerate via get(null);
+      // keep that fallback in the worker and return only this owner's editor IDs.
+      const area = chrome.storage.local;
+      (area.getKeys ? area.getKeys() : area.get(null).then(Object.keys))
+        .then((keys) =>
+          keys
+            .map(book.info)
+            .filter((item) => item?.owner === scope.owner && item.doc !== "manual")
+            .map((item) => item.doc)
+        )
+        .then(
+          (docs) => sendResponse({ ok: true, docs }),
+          (e) => sendResponse({ ok: false, error: e.message })
+        );
+      return true;
+    }
+    navigator.locks
+      .request("cc98-reborn-personal-backup", async () => {
+        const current = (await chrome.storage.local.get(k))[k];
+        if (scope.doc !== "manual" && message.op === "append") {
+          const rows = book.unpack(message.batch);
+          await chrome.storage.local.set({
+            [k]: book.pack([...(current ? book.unpack(current) : []), ...rows])
+          });
+        } else if (scope.doc === "manual" && message.op === "save") {
+          const item = book.manual(message.item);
+          await chrome.storage.local.set({ [k]: book.merge(k, current, [item]) });
+        } else if (scope.doc === "manual" && message.op === "remove") {
+          await chrome.storage.local.set({
+            [k]: (current || []).filter((item) => item.id !== message.id)
+          });
+        } else throw new Error("无效的草稿操作");
+      })
+      .then(
+        () => sendResponse({ ok: true }),
+        (error) => sendResponse({ ok: false, error: error.message })
+      );
+    return true;
+  }
   if (message?.type === "CC98_IMAGE_FAVORITES") {
     globalThis.CC98RebornImageFavoritesStore.handle(message, sender)
       .then(sendResponse)
@@ -2181,7 +2399,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false }));
     return true;
   }
-  if (PRIVILEGED_UI_MESSAGES.has(message?.type) && !isPrivilegedUiSender(sender)) {
+  const sharedWebVpnOpenId = isSharedWebVpnOpenIdSender(message, sender);
+  if (
+    PRIVILEGED_UI_MESSAGES.has(message?.type) &&
+    !sharedWebVpnOpenId &&
+    !isPrivilegedUiSender(sender)
+  ) {
     sendResponse({ ok: false, error: "untrusted-sender" });
     return false;
   }
@@ -2223,9 +2446,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "CC98_REBORN_OPENID_LOGIN") {
-    loginWithCc98OpenId(message.expectedAccount || null, {
-      authTransport: message.authTransport
-    })
+    const binding = sharedWebVpnOpenId
+      ? bindFromSharedWebVpn(message.expectedAccount, sender)
+      : loginWithCc98OpenId(message.expectedAccount || null, {
+          authTransport: message.authTransport
+        });
+    binding
       .then(sendResponse)
       .catch((error) =>
         sendResponse({ ok: false, error: error?.message || "openid-login-failed" })

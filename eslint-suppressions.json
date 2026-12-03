@@ -42,17 +42,14 @@
     "no-self-assign": {
       "count": 1
     },
-    "no-undef": {
+    "no-unreachable": {
       "count": 3
     },
-    "no-unreachable": {
-      "count": 9
-    },
     "no-unused-vars": {
-      "count": 14
+      "count": 10
     },
     "no-useless-assignment": {
-      "count": 19
+      "count": 17
     },
     "no-useless-escape": {
       "count": 1
@@ -74,14 +71,6 @@
   "src/image-favorites-core.js": {
     "no-control-regex": {
       "count": 2
-    }
-  },
-  "src/markup-converter.js": {
-    "no-unreachable": {
-      "count": 1
-    },
-    "no-useless-escape": {
-      "count": 1
     }
   },
   "src/page-submit-monitor.js": {

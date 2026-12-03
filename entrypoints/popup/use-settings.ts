@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_SETTINGS,
   normalizeSettings,
+  SettingsBackupCore,
   STORAGE_KEY,
   ThemeCore,
   type Settings
@@ -41,7 +42,7 @@ export function useSettings() {
           const current = (result[STORAGE_KEY] ?? {}) as Settings;
           const next = {
             ...DEFAULT_SETTINGS,
-            ...current,
+            ...SettingsBackupCore.withoutRetiredSearchSettings(current),
             ...ThemeCore.normalize(current),
             ...patch
           };

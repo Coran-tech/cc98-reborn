@@ -1,0 +1,107 @@
+.cc98-mention-picker {
+  position: fixed;
+  z-index: 2147483001;
+  box-sizing: border-box;
+  width: min(272px, calc(100vw - 16px));
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 4px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: 12px;
+  color: var(--cc98-comfort-text);
+  background: var(--cc98-comfort-surface);
+  box-shadow: var(--cc98-comfort-shadow);
+  font: inherit;
+  line-height: 1.4;
+}
+.cc98-mention-picker--recipient {
+  width: min(340px, calc(100vw - 16px));
+}
+.cc98-mention-picker .mention-heading,
+.cc98-mention-picker .mention-status {
+  margin: 0;
+  padding: 7px 10px 4px;
+  font-size: 0.78rem;
+  color: var(--cc98-comfort-muted);
+}
+.cc98-mention-picker .mention-status {
+  padding-block: 10px;
+}
+.cc98-mention-picker .mention-retry {
+  margin-inline-start: 0.35em;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--cc98-comfort-accent);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.cc98-mention-picker .mention-retry:is(:hover, :focus-visible) {
+  border-color: currentColor;
+}
+.cc98-mention-picker [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.cc98-mention-picker [aria-selected="true"] {
+  background: var(--cc98-comfort-accent-2);
+  color: var(--cc98-comfort-accent);
+}
+.cc98-mention-picker--recipient [aria-disabled="true"] {
+  color: var(--cc98-comfort-muted);
+  cursor: default;
+}
+.cc98-mention-picker--recipient .mention-added {
+  flex: none;
+  font-size: 0.72rem;
+  color: var(--cc98-comfort-muted);
+}
+.cc98-mention-picker .mention-avatar {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--cc98-comfort-muted);
+  background: var(--cc98-comfort-surface-2);
+}
+.cc98-mention-picker .mention-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cc98-mention-picker .mention-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.94rem;
+}
+.cc98-mention-picker mark {
+  color: var(--cc98-comfort-accent);
+  background: none;
+  font-weight: 700;
+}
+.cc98-mention-picker small {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--cc98-comfort-muted);
+}
+:root[data-cc98-comfort-style="ascii"] .cc98-mention-picker,
+:root[data-cc98-comfort-style="ascii"] .cc98-mention-picker [role="option"],
+:root[data-cc98-comfort-style="ascii"] .cc98-mention-picker .mention-retry,
+:root[data-cc98-comfort-style="ascii"] .cc98-mention-picker .mention-avatar {
+  border-radius: 0;
+}
+.ubb-editor.cc98-rebuild-dual-ubb-native-shell .ubb-at-drop {
+  display: none !important;
+}

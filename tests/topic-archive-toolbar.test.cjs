@@ -1,110 +1,249 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const { chromium } = require('playwright');
-const { executable } = require('./new-topics-virtual.test.cjs');
-const { native, shell, png } = require('./topic-archive.test.cjs');
-const root = path.resolve(__dirname, '..'), origin = 'https://www.cc98.org';
-const output = path.join(root, 'outputs/hide-live-entry-20261029/qa');
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { chromium } = require("playwright");
+const { executable } = require("./new-topics-virtual.test.cjs");
+const { native, png } = require("./topic-archive.test.cjs");
 
-function fixture() {
-  const shim = `<script>window.__messages=[];window.__favoriteClicks=0;
-    window.chrome={runtime:{getURL:p=>location.origin+'/'+p,getManifest:()=>({version:'0.4.3',version_name:'beta 0.4.3 (build fixture)'}),onMessage:{addListener(){}},sendMessage:(m,c)=>{__messages.push(m);c?.({ok:false});return Promise.resolve({ok:false})}},storage:{local:{get:(k,c)=>{c?.({});return Promise.resolve({})},set:(v,c)=>{c?.();return Promise.resolve()}},onChanged:{addListener(){}}}};</script>`;
-  const scripts = ['theme-core.js','interface-style.js','conversation-core.js','conversation.js','topic-search.js','topic-archive.js','topic-live.js','content.js'].map(file=>`<script src="/src/${file}"></script>`).join('');
-  const source = native(2).replace(/<video\b[^>]*>[\s\S]*?<\/video>/g,'');
-  return shell(`<div class="native topicInfo-info">${source}</div><main id="cc98-comfort-app"></main>`, shim + scripts + `<script>
-    lastSettings={...DEFAULT_SETTINGS,previsitFirstPageForTopicImages:false,prewarmPostImages:false};
-    scheduleRebuild=()=>{};scheduleSync=()=>{};document.documentElement.removeAttribute('data-cc98-rebuild-transition-veil');
-    document.querySelector('.native .followTopic').onclick=()=>__favoriteClicks++;
-    document.querySelector('#cc98-comfort-app').append(renderPostPager());
-    CC98RebornThemeCore.apply(document.documentElement,lastSettings);
-  </script>`).replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/src/topic-live.css">');
+const root = path.resolve(__dirname, "..");
+const extension = process.env.CC98_TEST_EXTENSION || path.join(root, "dist/cc98-reborn-beta");
+const origin = "https://www.cc98.org";
+const output = path.join(root, "outputs/topic-pager");
+
+function fixture(current) {
+  const forum = native(current)
+    .replace(/<video\b[^>]*>[\s\S]*?<\/video>/g, "")
+    .replace(
+      '<button class="followTopic">',
+      '<button class="followTopic">分享帖子链接</button><button id="native-favorite" class="followTopic">'
+    )
+    .replace("</ul>", '<li><a href="/topic/100/13">13</a></li></ul>');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>分页测试 - CC98论坛</title></head><body>
+    <div id="root"><header class="topBar"><span class="topBarUserName">测试用户</span></header><div class="topicInfo-info">${forum}</div></div>
+    <script>window.favoriteClicks = 0; document.querySelector('#native-favorite').onclick = () => window.favoriteClicks++;</script></body></html>`;
 }
 
-async function appearance(locator) {
-  return locator.evaluate(button=>{
-    const css=getComputedStyle(button);
-    return Object.fromEntries(['height','color','backgroundColor','borderTopColor','borderTopWidth','borderTopStyle','borderRadius','padding','fontFamily','fontSize','fontWeight','lineHeight','outlineColor','outlineWidth','outlineStyle','outlineOffset'].map(key=>[key,css[key]]));
+function appearance(locator) {
+  return locator.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return Object.fromEntries(
+      [
+        "height",
+        "color",
+        "backgroundColor",
+        "borderTopColor",
+        "borderTopWidth",
+        "borderTopStyle",
+        "borderRadius",
+        "padding",
+        "fontFamily",
+        "fontSize",
+        "fontWeight",
+        "lineHeight",
+        "outlineColor",
+        "outlineWidth",
+        "outlineStyle",
+        "outlineOffset"
+      ].map((k) => [k, cs[k]])
+    );
   });
+}
+
+async function assertLayout(pager, style, narrow) {
+  const layout = await pager.evaluate((bar) => {
+    const bounds = bar.getBoundingClientRect();
+    const controls = [...bar.querySelectorAll("a, button, input, .cc98-rebuild-page-gap")]
+      .filter((el) => el.getClientRects().length)
+      .map((el) => {
+        const { left, right, top, width, height } = el.getBoundingClientRect();
+        return {
+          label: el.textContent.trim(),
+          left,
+          right,
+          top,
+          width,
+          height,
+          radius: getComputedStyle(el).borderRadius
+        };
+      });
+    return {
+      controls,
+      left: bounds.left,
+      right: bounds.right,
+      scroll: bar.scrollWidth - bar.clientWidth,
+      documentOverflow: document.documentElement.scrollWidth - innerWidth
+    };
+  });
+  assert(layout.scroll <= 1, `pager overflows by ${layout.scroll}px`);
+  assert(layout.documentOverflow <= 1, "no page-level horizontal scroll");
+  assert(
+    layout.controls.every((c) => c.left >= layout.left - 1 && c.right <= layout.right + 1),
+    "controls visible without horizontal scrolling"
+  );
+  if (narrow)
+    assert(new Set(layout.controls.map((c) => Math.round(c.top))).size > 1, "controls wrap");
+  const numbers = layout.controls.filter((c) => /^\d+$/.test(c.label));
+  assert(numbers.some((c) => c.label === "13") && numbers.some((c) => c.label === "3"));
+  for (const c of numbers) {
+    if (style === "modern") {
+      assert(
+        Math.abs(c.width - numbers[0].width) < 1 && Math.abs(c.height - numbers[0].height) < 1,
+        "matching boxes for single/double digits and current page"
+      );
+      assert.equal(c.radius, numbers[0].radius);
+      assert(parseFloat(c.radius) > 0);
+    } else assert.equal(c.radius, "0px");
+  }
 }
 
 async function main() {
-  await fs.mkdir(output,{recursive:true});
-  const browser=await chromium.launch({executablePath:await executable(),headless:true});
-  const context=await browser.newContext({viewport:{width:1280,height:850}}), page=await context.newPage();
-  const errors=[],unexpectedRequests=[],checks=[],samples=[];
-  page.on('pageerror',error=>errors.push(error.message));
-  await context.route('**/*',async route=>{
-    const request=route.request(),url=new URL(request.url());
-    if(url.origin===origin && url.pathname==='/topic/100/2' && request.resourceType()==='document')return route.fulfill({contentType:'text/html',body:fixture()});
-    if(url.origin===origin && url.pathname==='/src/content.js') {
-      const source=await fs.readFile(path.join(root,'src/content.js'),'utf8'), cut=source.lastIndexOf('\narmInitialRebuildTransitionVeil();');
-      assert(cut>0,'fixture uses the production rendering code without booting the whole app');
-      return route.fulfill({contentType:'text/javascript',body:source.slice(0,cut)});
-    }
-    if(url.origin===origin && url.pathname.startsWith('/src/'))return route.fulfill({path:path.join(root,url.pathname)});
-    if(request.resourceType()==='image')return route.fulfill({contentType:'image/png',body:png});
-    if(url.pathname.endsWith('/favicon.ico'))return route.fulfill({status:204,body:''});
-    unexpectedRequests.push({url:url.href,type:request.resourceType()});return route.abort();
+  await fs.mkdir(output, { recursive: true });
+  const manifest = JSON.parse(await fs.readFile(path.join(extension, "manifest.json"), "utf8"));
+  const beta = /^beta\s/i.test(manifest.version_name || "");
+  const ctx = await chromium.launchPersistentContext("", {
+    executablePath: await executable(),
+    headless: true,
+    ignoreDefaultArgs: ["--disable-extensions"],
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    viewport: { width: 1280, height: 850 },
+    reducedMotion: "reduce"
   });
   try {
-    await page.goto(origin+'/topic/100/2');
-    const search=page.locator('.cc98-topic-search-entry'), archive=page.locator('.cc98-topic-archive-entry');
-    await archive.waitFor();
-    assert.equal(await page.locator('.cc98-topic-live-entry').count(),1,'beta runtime entry is retained');
-    assert.equal(await page.locator('.cc98-topic-live-entry').isVisible(),false,'entry occupies no toolbar space');
-    const order=await page.locator('.cc98-rebuild-pager-action:visible').allTextContents();
-    assert.deepEqual(order,['全文搜索','存档本帖','收藏']);
-    assert(await archive.evaluate(button=>button.nextElementSibling.classList.contains('cc98-rebuild-topic-favorite-action')));
-    checks.push('Production renderPostPager orders full-text search, archive, favorite');
-    for(const themeStyle of ['modern','ascii']) for(const themeMode of ['light','dark']) {
-      await page.evaluate(settings=>{Object.assign(lastSettings,settings);CC98RebornThemeCore.apply(document.documentElement,lastSettings);CC98RebornInterfaceStyle.sync(lastSettings)}, {themeStyle,themeMode});
-      await page.mouse.move(0,0);await page.evaluate(()=>document.activeElement?.blur());await page.waitForTimeout(250);
-      const normal=await appearance(search);assert.deepEqual(await appearance(archive),normal,`${themeStyle}/${themeMode} default styles`);
-      assert.equal(await page.locator('.cc98-topic-live-entry').isVisible(),false,`${themeStyle}/${themeMode}: live entry remains hidden`);
-      if(themeStyle==='ascii')assert.equal(normal.borderRadius,'0px');
-      await search.hover();await page.waitForTimeout(250);const hover=await appearance(search);
-      await archive.hover();await page.waitForTimeout(250);assert.deepEqual(await appearance(archive),hover,`${themeStyle}/${themeMode} hover styles`);
-      await page.mouse.move(0,0);await page.keyboard.press('Tab');await search.focus();await page.waitForTimeout(250);
-      assert(await search.evaluate(button=>button.matches(':focus-visible')));
-      const focus=await appearance(search);await archive.focus();await page.waitForTimeout(250);
-      assert(await archive.evaluate(button=>button.matches(':focus-visible')));assert.deepEqual(await appearance(archive),focus,`${themeStyle}/${themeMode} focus styles`);
-      await page.evaluate(()=>document.activeElement?.blur());await page.waitForTimeout(250);
-      await page.locator('.cc98-rebuild-pager').screenshot({path:path.join(output,`${themeStyle}-${themeMode}.png`)});
-      samples.push({themeStyle,themeMode,normal,hover,focus});
-    }
-    checks.push('Modern/ASCII light/dark share height, colors, borders, radius, typography, hover and keyboard focus');
-    await page.setViewportSize({width:390,height:850});
-    for(const themeStyle of ['modern','ascii']) {
-      await page.evaluate(settings=>{Object.assign(lastSettings,settings);CC98RebornThemeCore.apply(document.documentElement,lastSettings);CC98RebornInterfaceStyle.sync(lastSettings)}, {themeStyle,themeMode:'light'});
-      const geometry=await page.locator('.cc98-rebuild-pager-action:visible').evaluateAll(buttons=>buttons.map(button=>{const rect=button.getBoundingClientRect();return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}}));
-      assert(geometry.every((rect,index)=>index===0 || rect.left>geometry[index-1].left && Math.abs(rect.top-geometry[index-1].top)<1),JSON.stringify(geometry));
-      // Preserve the existing single-row horizontally scrolling pager.
-      for(const button of await page.locator('.cc98-rebuild-pager-action:visible').all()) {
-        await button.scrollIntoViewIfNeeded();
-        assert(await button.evaluate(button=>{const item=button.getBoundingClientRect(),bar=button.parentElement.getBoundingClientRect();return item.left>=bar.left-1 && item.right<=bar.right+1}));
-      }
-      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no horizontal page overflow');
-      await page.locator('.cc98-rebuild-pager').screenshot({path:path.join(output,`${themeStyle}-narrow.png`)});
-    }
-    checks.push('390px toolbar retains local horizontal scrolling, all buttons remain reachable in order without page overflow');
-    await archive.click();assert(await page.locator('.cc98-topic-archive-dialog').isVisible());assert.equal(await page.locator('.cc98-topic-search-dialog').count(),0);
-    await page.getByRole('button',{name:'关闭',exact:true}).click();
-    await search.click();assert(await page.locator('.cc98-topic-search-dialog').isVisible());assert.equal(await page.locator('.cc98-topic-archive-dialog').count(),0);
-    await page.keyboard.press('Escape');await page.locator('.cc98-rebuild-topic-favorite-action').click();
-    await page.waitForFunction(()=>__favoriteClicks===1);
-    assert(!(await page.evaluate(()=>__messages)).some(message=>/^CC98_ARCHIVE_(?:BEGIN|RESOURCE|PAGE)/.test(message.type)));
-    checks.push('Each button opens its own dialog; favorite proxies the original click; no capture starts');
-    await page.evaluate(()=>{
-      document.querySelector('#cc98-comfort-app').append(renderPostPager());
-      const live=document.querySelector('.cc98-topic-live-entry');live.focus();
+    const errors = [],
+      unexpected = [];
+    await ctx.setOffline(true);
+    await ctx.addInitScript(() => {
+      if (location.origin === "https://www.cc98.org")
+        localStorage.setItem("userInfo", "obj-" + JSON.stringify({ id: 12345, name: "测试用户" }));
     });
-    assert.equal(await page.locator('.cc98-topic-live-entry').count(),2);
-    assert(await page.locator('.cc98-topic-live-entry').evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).display==='none' && !node.getClientRects().length && document.activeElement!==node)));
-    checks.push('Beta follow entry remains hidden in both pagers and cannot receive focus; retained runtime never starts');
-    assert.deepEqual(errors,[]);assert.deepEqual(unexpectedRequests,[]);
-    await fs.writeFile(path.join(output,'validation.json'),JSON.stringify({passed:true,checks,samples,errors,unexpectedRequests},null,2));
-    console.log(JSON.stringify({passed:true,checks}));
-  }finally{await context.close();await browser.close()}
+    await ctx.route("**/*", async (route) => {
+      const u = new URL(route.request().url());
+      if (u.protocol === "chrome-extension:") return route.continue();
+      // The real background worker checks this project for updates on startup.
+      if (u.href === "https://api.github.com/repos/Coran-tech/cc98-reborn/releases/latest")
+        return route.fulfill({
+          json: {
+            tag_name: "v" + manifest.version,
+            html_url: "https://github.com/Coran-tech/cc98-reborn/releases/tag/v" + manifest.version
+          }
+        });
+      const topic = u.origin === origin && u.pathname.match(/^\/topic\/100(?:\/(\d+))?$/);
+      if (topic && route.request().resourceType() === "document")
+        return route.fulfill({ contentType: "text/html", body: fixture(Number(topic[1] || 1)) });
+      if (route.request().resourceType() === "image")
+        return route.fulfill({ contentType: "image/png", body: png });
+      unexpected.push(u.href);
+      return route.abort();
+    });
+    const worker = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker"));
+    await worker.evaluate(() => {
+      globalThis.toolbarArchiveWrites = [];
+      chrome.runtime.onMessage.addListener((m) => {
+        if (/^CC98_ARCHIVE_(?:BEGIN|RESOURCE|PAGE)/.test(m.type))
+          globalThis.toolbarArchiveWrites.push(m.type);
+      });
+    });
+    const page = await ctx.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    const pagers = page.locator("#cc98-comfort-app .cc98-rebuild-pager"),
+      pager = pagers.first();
+    const search = pager.locator(".cc98-topic-search-entry"),
+      archive = pager.locator(".cc98-topic-archive-entry");
+    for (const themeStyle of ["modern", "ascii"]) {
+      for (const themeMode of ["light", "dark"]) {
+        await worker.evaluate(
+          async (settings) => {
+            await chrome.storage.local.set({
+              cc98ComfortSettings: {
+                enabled: true,
+                rebuildUi: true,
+                prewarmPostImages: false,
+                previsitFirstPageForTopicImages: false,
+                ...settings
+              },
+              "cc98RebornOpenIdBinding:v1": {
+                bound: true,
+                userId: "12345",
+                userName: "测试用户",
+                boundAt: Date.now()
+              }
+            });
+          },
+          { themeStyle, themeMode }
+        );
+        await page.setViewportSize({ width: 1280, height: 850 });
+        await page.goto(origin + "/topic/100/3");
+        await archive.waitFor();
+        assert.equal(await pagers.count(), 2);
+        assert.deepEqual(
+          await pager.locator(".cc98-rebuild-pager-action:visible").allTextContents(),
+          ["分享帖子链接", "全文搜索", "存档本帖", "收藏"]
+        );
+        assert.equal(await pagers.locator(".cc98-topic-live-entry").count(), beta ? 2 : 0);
+        assert.equal(await pagers.locator(".cc98-topic-live-entry:visible").count(), 0);
+        if (beta)
+          assert(
+            await pagers.locator(".cc98-topic-live-entry").evaluateAll((all) =>
+              all.every((el) => {
+                el.focus();
+                return !el.getClientRects().length && document.activeElement !== el;
+              })
+            )
+          );
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => document.activeElement.blur());
+        const base = await appearance(search);
+        assert.deepEqual(await appearance(archive), base);
+        if (themeStyle === "ascii") assert.equal(base.borderRadius, "0px");
+        await search.hover();
+        await page.waitForTimeout(250);
+        const hover = await appearance(search);
+        await archive.hover();
+        await page.waitForTimeout(250);
+        assert.deepEqual(await appearance(archive), hover);
+        await page.mouse.move(0, 0);
+        await page.keyboard.press("Tab");
+        await search.focus();
+        await page.waitForTimeout(250);
+        assert(await search.evaluate((el) => el.matches(":focus-visible")));
+        const focus = await appearance(search);
+        await archive.focus();
+        await page.waitForTimeout(250);
+        assert(await archive.evaluate((el) => el.matches(":focus-visible")));
+        assert.deepEqual(await appearance(archive), focus);
+        await page.evaluate(() => document.activeElement.blur());
+        await assertLayout(pager, themeStyle, false);
+        await pager.screenshot({ path: path.join(output, `${themeStyle}-${themeMode}.png`) });
+        await page.setViewportSize({ width: 390, height: 850 });
+        for (const bar of await pagers.all()) await assertLayout(bar, themeStyle, true);
+        await pager.screenshot({
+          path: path.join(output, `${themeStyle}-${themeMode}-narrow.png`)
+        });
+      }
+    }
+    await archive.click();
+    assert(await page.locator(".cc98-topic-archive-dialog").isVisible());
+    assert.equal(await page.locator(".cc98-topic-search-dialog").count(), 0);
+    await page
+      .locator(".cc98-topic-archive-dialog")
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
+    await search.click();
+    assert(await page.locator(".cc98-topic-search-dialog").isVisible());
+    await page.keyboard.press("Escape");
+    await pager.locator(".cc98-rebuild-topic-favorite-action").click();
+    await page.waitForFunction(() => window.favoriteClicks === 1);
+    assert.deepEqual(await worker.evaluate(() => globalThis.toolbarArchiveWrites), []);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(unexpected, []);
+    console.log(
+      "PASS: packaged topic pager, four themes, wrapping, archive/search/favorite and hidden follow."
+    );
+  } finally {
+    await ctx.close();
+  }
 }
-main().catch(error=>{console.error(error);process.exitCode=1});
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

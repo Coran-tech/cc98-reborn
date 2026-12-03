@@ -3,6 +3,11 @@ import { DEFAULT_SETTINGS, SettingsBackupCore, STORAGE_KEY, ThemeCore } from "./
 export const BLACKLIST_ROUTE_HASH = "#cc98-reborn-blacklist";
 export const BLACKLIST_PAGE_URL = `https://www.cc98.org/${BLACKLIST_ROUTE_HASH}`;
 
+// The store package omits the permission the service worker uses to enable the updater.
+const GITHUB_UPDATE_PERMISSION = "https://api.github.com/repos/Coran-tech/cc98-reborn/releases*";
+export const CHROME_MANAGED_UPDATES =
+  chrome.runtime.getManifest?.().host_permissions?.includes(GITHUB_UPDATE_PERMISSION) === false;
+
 export function sendRuntimeMessage(message: unknown): Promise<any> {
   return new Promise((resolve) => {
     try {
@@ -51,6 +56,7 @@ export async function requestUpdateStatus(force = false): Promise<any> {
     type: force ? "CC98_REBORN_CHECK_UPDATE" : "CC98_REBORN_GET_UPDATE_STATUS",
     force
   });
+  if (status?.managedBy === "chrome") return status;
   if (!force && (!status?.checkedAt || Date.now() - Number(status.checkedAt) > 30 * 60 * 1000)) {
     return sendRuntimeMessage({ type: "CC98_REBORN_CHECK_UPDATE", force: false });
   }
@@ -99,7 +105,65 @@ export async function openArchives(): Promise<any> {
   return sendRuntimeMessage({ type: "CC98_ARCHIVE_OPEN" });
 }
 
+export async function openOnboardingGuide(): Promise<void> {
+  const parse = (
+    globalThis as unknown as {
+      CC98RebornForumRoute?: {
+        parse: (value: string) => { transport: string; base: string } | null;
+      };
+    }
+  ).CC98RebornForumRoute?.parse;
+  const getForum = (url: string) => {
+    const forum = parse?.(url);
+    return forum && forum.transport !== "local" ? forum : null;
+  };
+  const preferred = getForum(new URLSearchParams(location.search).get("forum") || "");
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const active = tabs.find((tab) => tab.active);
+  const activeForum = getForum(active?.url ?? "");
+  const preferredBase = preferred?.base || activeForum?.base;
+  const ordered = active ? [active, ...tabs.filter((tab) => tab !== active)] : tabs;
+  const suitable = ordered.filter((tab) => {
+    const forum = getForum(tab.url ?? "");
+    return forum && (!preferredBase || forum.base === preferredBase);
+  });
+  const inPopup = window.parent === window && !(await chrome.tabs.getCurrent());
+  for (const tab of suitable) {
+    if (tab.id == null || tab.discarded) continue;
+    try {
+      const result = await chrome.tabs.sendMessage(
+        tab.id,
+        { type: "cc98-reborn:onboarding:open" },
+        { frameId: 0 }
+      );
+      if (result?.ok !== true) continue;
+      if (!tab.active) await chrome.tabs.update(tab.id, { active: true });
+      if (inPopup) window.close();
+      return;
+    } catch {
+      // The forum may still be loading or the guide cannot open over this page.
+    }
+  }
+  const base = preferredBase || getForum(suitable[0]?.url ?? "")?.base || "https://www.cc98.org";
+  const destination = new URL(base + "/");
+  destination.searchParams.set("cc98RebornGuide", "1");
+  await chrome.tabs.create({ url: destination.href });
+  if (inPopup) window.close();
+}
+
 export async function openBlacklistPage(): Promise<void> {
+  const parse = (
+    globalThis as unknown as {
+      CC98RebornForumRoute?: {
+        parse: (value: string) => { transport: string; base: string } | null;
+      };
+    }
+  ).CC98RebornForumRoute?.parse;
+  const standaloneForum = parse?.(new URLSearchParams(location.search).get("forum") || "");
+  if (window.top === window && standaloneForum?.transport === "proxy-path") {
+    window.location.assign(standaloneForum.base.replace(/\/$/, "") + "/" + BLACKLIST_ROUTE_HASH);
+    return;
+  }
   const openUrl = (url: string) => {
     try {
       chrome.tabs?.create?.({ url });
@@ -179,10 +243,85 @@ export interface BackupPreview {
 function describeBackup(data: Record<string, unknown>): string {
   const count = SettingsBackupCore.summary(data);
   const accounts = count.accounts ? `（${count.accounts} 个账号）` : "";
-  return `${count.settings} 项插件设置、${count.notes} 条用户备注、${count.contacts} 位私信置顶、${count.boards} 个版面置顶${accounts}`;
+  const labels: Record<string, string> = {
+    settings: "项插件设置",
+    sort: "项搜索排序",
+    notes: "条用户备注",
+    contacts: "位私信置顶",
+    boards: "个版面置顶",
+    images: "张收藏图片",
+    readLater: "条稍后再看",
+    history: "条搜索历史",
+    draft: "份编辑器草稿",
+    auto: "个自动草稿版本",
+    manual: "份手动草稿"
+  };
+  return (
+    Object.entries(labels)
+      .filter(([k]) => count[k])
+      .map(([k, label]) => `${count[k]} ${label}`)
+      .join("、") + accounts
+  );
 }
 
 export async function exportSettings(): Promise<string> {
+  // On upgrade, a forum tab can still be running an earlier version. Don't
+  // silently claim a complete export if it can't flush its old page-local data.
+  const forumUrls = [
+    "*://cc98.org/*",
+    "*://www.cc98.org/*",
+    "*://www-cc98-org-s.webvpn.zju.edu.cn/*",
+    "https://webvpn.zju.edu.cn/https/77726476706e69737468656265737421e7e056d22433310830079bab/*"
+  ];
+  const tabs = await chrome.tabs.query({ url: forumUrls });
+  const origins = new Map<string, number>();
+  let olderTabs = false;
+  for (const tab of tabs) {
+    if (tab.id === undefined || !tab.url || tab.discarded) continue;
+    const id = tab.id,
+      origin = new URL(tab.url).origin;
+    origins.set(origin, id);
+    const frames = await chrome.webNavigation.getAllFrames({ tabId: id }).catch(() => null);
+    await Promise.all(
+      (frames || [{ frameId: 0, url: tab.url }])
+        .filter((frame) => {
+          try {
+            return new URL(frame.url).origin === origin;
+          } catch {
+            return false;
+          }
+        })
+        .map(async (frame) => {
+          let res;
+          try {
+            res = await chrome.tabs.sendMessage(
+              id,
+              { type: "CC98_REBORN_FLUSH_NOTEBOOK" },
+              { frameId: frame.frameId }
+            );
+          } catch {
+            return;
+          }
+          if (res?.ok === false) throw new Error(res.error || "编辑器中的最近改动尚未保存");
+        })
+    );
+  }
+  for (const id of origins.values()) {
+    let reply;
+    try {
+      reply = await chrome.tabs.sendMessage(
+        id,
+        { type: "CC98_REBORN_SYNC_SITE_BACKUP" },
+        { frameId: 0 }
+      );
+    } catch {
+      olderTabs = true;
+      continue;
+    }
+    if (reply?.ok === false)
+      throw new Error(reply.error || "站点数据同步失败，请刷新论坛页面后重试");
+    if (!reply?.ok) olderTabs = true;
+  }
   const records = (await chrome.storage.local.get(null)) as Record<string, any>;
   records[STORAGE_KEY] = {
     ...(records[STORAGE_KEY] || {}),
@@ -208,7 +347,12 @@ export async function exportSettings(): Promise<string> {
         }
       );
     });
-    return `已导出 ${describeBackup(parsed.data)}。不含登录凭证及 API 密钥。`;
+    return (
+      `已导出 ${describeBackup(parsed.data)}。` +
+      (olderTabs
+        ? "有论坛标签未响应；要备份该入口的旧数据，请刷新后再导出。"
+        : "不含登录凭证及 API 密钥。")
+    );
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
@@ -221,11 +365,10 @@ export async function readBackup(file: File): Promise<BackupPreview> {
 }
 
 export async function importBackup(data: Record<string, unknown>): Promise<string> {
-  const current = (await chrome.storage.local.get(STORAGE_KEY)) as Record<string, any>;
-  const next = { ...data };
-  if (next[STORAGE_KEY]) {
-    next[STORAGE_KEY] = { ...(current[STORAGE_KEY] || {}), ...(next[STORAGE_KEY] as object) };
-  }
-  await chrome.storage.local.set(next);
+  await navigator.locks.request("cc98-reborn-personal-backup", async () => {
+    const current = await chrome.storage.local.get(Object.keys(data));
+    const next = SettingsBackupCore.restore(data, current);
+    await chrome.storage.local.set(next);
+  });
   return `已恢复 ${describeBackup(data)}。`;
 }

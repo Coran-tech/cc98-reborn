@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
+import { aboutStarKeyframes } from "./about-star-motion";
 
 const people = [
   {
@@ -31,6 +33,90 @@ function AboutLink({ href, label, owner }: { href: string; label: string; owner?
   );
 }
 
+const STAR_DURATION = 2300;
+
+function AboutVersion({ version }: { version: string }) {
+  const count = useRef(0);
+  const image = useRef<HTMLImageElement>(null);
+  const star = useRef<HTMLSpanElement>(null);
+  const reset = useRef<number | undefined>(undefined);
+  const flight = useRef<Animation | null>(null);
+  const [active, setActive] = useState(false);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(reset.current);
+      flight.current?.cancel();
+    },
+    []
+  );
+
+  function dropStar() {
+    if (reset.current !== undefined) return;
+    count.current += 1;
+    if (count.current < 10) return;
+    count.current = 0;
+    const mark = image.current;
+    const spark = star.current;
+    if (!mark || !spark) return;
+
+    flight.current?.cancel();
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const from = mark.getBoundingClientRect();
+      const to = spark.getBoundingClientRect();
+      // The logo's sparkle sits at (59, 19) in its 830 × 126 viewBox.
+      const x = from.left + (59 / 830) * from.width - (to.left + to.width / 2);
+      const y = from.top + (19 / 126) * from.height - (to.top + to.height / 2);
+      flight.current = spark.animate(aboutStarKeyframes(x, y, STAR_DURATION), {
+        duration: STAR_DURATION,
+        fill: "both"
+      });
+    }
+    setActive(true);
+    reset.current = window.setTimeout(() => {
+      reset.current = undefined;
+      setActive(false);
+    }, STAR_DURATION);
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1.5 py-2.5">
+      <button
+        type="button"
+        className="about-brand-trigger w-52 max-w-full"
+        data-star-active={active || undefined}
+        onClick={dropStar}
+      >
+        <img
+          ref={image}
+          src={chrome.runtime.getURL("assets/brand/cc98-reborn-wordmark.svg")}
+          alt="CC98 Reborn"
+          width={830}
+          height={126}
+          className="block h-auto w-full"
+          draggable={false}
+        />
+      </button>
+      <p className="text-xs text-muted">
+        当前版本 <strong className="relative z-2 text-foreground">{version}</strong>
+        <span
+          className="about-version-star"
+          data-active={active || undefined}
+          aria-hidden="true"
+          ref={star}
+        >
+          <svg viewBox="0 0 16 16" fill="currentColor" focusable="false">
+            <path d="M8 1.25c.93 3.57 3.18 5.82 6.75 6.75-3.57.93-5.82 3.18-6.75 6.75C7.07 11.18 4.82 8.93 1.25 8 4.82 7.07 7.07 4.82 8 1.25Z" />
+          </svg>
+        </span>
+      </p>
+      <span className="sr-only" role="status">
+        {active ? "星星落到了版本号旁边。" : ""}
+      </span>
+    </div>
+  );
+}
+
 export function AboutPanel({ version }: { version: string }) {
   return (
     <section
@@ -38,9 +124,7 @@ export function AboutPanel({ version }: { version: string }) {
       aria-label="关于 CC98 Reborn"
       className="about-panel absolute right-0 top-full z-20 mt-1 w-80 max-w-full divide-y divide-border rounded-xl border border-border bg-surface px-3.5 shadow-xl"
     >
-      <p className="py-2.5 text-xs text-muted">
-        当前版本 <strong className="text-foreground">{version}</strong>
-      </p>
+      <AboutVersion version={version} />
       {people.map(({ name, role, avatar, github, forum }) => (
         <section key={name} aria-label={name} className="flex items-center gap-2.5 py-3">
           <img

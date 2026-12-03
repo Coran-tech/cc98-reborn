@@ -41,23 +41,23 @@
   }
 
   function assertSession(session) {
+    const access = runtime.readAccess();
     if (
       active !== session ||
       scope() !== session.scope ||
       route() !== session.route ||
-      localStorage.getItem("accessToken") !== session.tokenSnapshot
+      access.token !== session.tokenSnapshot
     ) {
       const error = new Error("页面或登录账号已变化，请重新打开分享收藏夹");
       error.code = "ACCOUNT_CHANGED";
       error.status = 401;
       throw error;
     }
+    return access;
   }
 
-  function authorization() {
-    const value = String(localStorage.getItem("accessToken") || "").replace(/^str-/, "");
-    const expiration = Number(localStorage.getItem("accessToken_expirationTime") || 0);
-    if (!/^Bearer\s+\S+$/i.test(value) || (expiration && expiration * 1000 <= Date.now())) {
+  function requireAuthorization(value) {
+    if (!value) {
       const error = new Error("登录已过期，请刷新 CC98 页面后重试");
       error.status = 401;
       throw error;
@@ -68,7 +68,7 @@
   function makeService(session) {
     return serviceFactory.create({
       request: async (path, options = {}) => {
-        assertSession(session);
+        const access = assertSession(session);
         const method = options.method || "GET";
         const allowed =
           method === "GET"
@@ -80,7 +80,10 @@
         const response = await fetch(`${apiBase()}${path}`, {
           method,
           signal: options.signal,
-          headers: { Authorization: authorization(), Accept: "application/json" },
+          headers: {
+            Authorization: requireAuthorization(access.authorization),
+            Accept: "application/json"
+          },
           credentials: /(?:^|\.)webvpn\.zju\.edu\.cn$/.test(location.hostname)
             ? "include"
             : "same-origin",
@@ -254,7 +257,7 @@
       for (const topic of data.topics.slice(0, 50)) {
         const row = element("li");
         const link = element("a", "", topic.title || `帖子 ${topic.id}`);
-        link.href = makeAbsoluteCc98Url(`/topic/${topic.id}`);
+        link.href = runtime.absoluteUrl(`/topic/${topic.id}`);
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         row.append(link, element("span", "cc98-favorite-share-topic-id", `#${topic.id}`));
@@ -382,7 +385,7 @@
       trigger,
       scope: scope(),
       route: route(),
-      tokenSnapshot: localStorage.getItem("accessToken"),
+      tokenSnapshot: runtime.readAccess().token,
       groups: [],
       retryTopics: [],
       decoded: null,
@@ -523,7 +526,7 @@
       if (
         scope() !== session.scope ||
         route() !== session.route ||
-        localStorage.getItem("accessToken") !== session.tokenSnapshot ||
+        runtime.readAccess().token !== session.tokenSnapshot ||
         !layer.isConnected ||
         !runtime.enabled()
       )

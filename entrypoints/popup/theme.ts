@@ -64,13 +64,6 @@ export const DEFAULT_SETTINGS: Settings = {
   softenAvatars: true,
   hideSticky: false,
   focusReading: false,
-  aiSearchSuggestEnabled: false,
-  aiSearchSuggestProvider: "openai",
-  aiSearchSuggestEndpoint: "",
-  aiSearchSuggestModel: "",
-  aiSearchSuggestApiKey: "",
-  externalAiSearchConsent: false,
-  advancedFuzzySearch: false,
   blockedBoards: "",
   blockedTitleKeywords: "",
   blockedUserIds: "",
@@ -87,7 +80,7 @@ export const PALETTES = ThemeCore.PALETTES as Array<{
 export function normalizeSettings(raw: Settings | undefined): Settings {
   return {
     ...DEFAULT_SETTINGS,
-    ...(raw ?? {}),
+    ...SettingsBackupCore.withoutRetiredSearchSettings(raw),
     ...ThemeCore.normalize(raw ?? {})
   };
 }
