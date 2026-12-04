@@ -1,0 +1,85 @@
+#cc98-reborn-store-migration {
+  box-sizing: border-box;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(20px, 5vw, 30px);
+  overflow: auto;
+  border: 1px solid var(--cc98-comfort-border, #4a535c);
+  border-radius: var(--cc98-comfort-radius-lg, 18px);
+  background: var(--cc98-comfort-surface, #23262a);
+  color: var(--cc98-comfort-text, #f4f5f7);
+  box-shadow: 0 24px 70px #0006;
+  font-family: var(--cc98-comfort-font-body, system-ui, sans-serif);
+  font-size: 15px;
+  line-height: 1.65;
+  text-align: start;
+}
+
+#cc98-reborn-store-migration::backdrop {
+  background: rgb(12 16 21 / 58%);
+}
+
+#cc98-reborn-store-migration h2 {
+  margin: 0 0 12px;
+  color: inherit;
+  font-size: clamp(21px, 4.9vw, 25px);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+#cc98-reborn-store-migration p {
+  margin: 0;
+}
+
+#cc98-reborn-store-migration .store-migration-backup {
+  margin-top: 10px;
+  color: var(--cc98-comfort-muted, #b6c0ca);
+  font-size: 14px;
+}
+
+#cc98-reborn-store-migration footer {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+#cc98-reborn-store-migration :is(.store-migration-dismiss, .store-migration-link) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 6px 13px;
+  border: 1px solid var(--cc98-comfort-border, #4a535c);
+  border-radius: var(--cc98-comfort-radius, 10px);
+  background: transparent;
+  color: var(--cc98-comfort-text, #f4f5f7);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+#cc98-reborn-store-migration .store-migration-link {
+  border-color: transparent;
+  background: var(--cc98-comfort-accent, #a3ded2);
+  color: var(--cc98-comfort-on-accent, #142b28);
+}
+
+#cc98-reborn-store-migration :is(.store-migration-dismiss, .store-migration-link):focus-visible {
+  outline: 2px solid var(--cc98-comfort-accent, #a3ded2);
+  outline-offset: 2px;
+}
+
+#cc98-reborn-store-migration :is(.store-migration-dismiss, .store-migration-link):hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:root[data-cc98-comfort-style=ascii] :is(#cc98-reborn-store-migration, #cc98-reborn-store-migration :is(button, a)) {
+  border-radius: 0;
+}
