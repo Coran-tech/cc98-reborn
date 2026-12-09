@@ -25,6 +25,10 @@ const vpn = vpnOrigin + vpnMount;
 const unrelated = vpnOrigin + "/https/synthetic-non-cc98-service";
 const guideQuery = "?cc98RebornGuide=1";
 const sections = new Set((process.env.CC98_ONBOARDING_ONLY || "").split(",").filter(Boolean));
+// To exercise the real storage carried over by a same-ID update, pass the
+// unpacked 1.0.0 store package and select the store-upgrade section.
+const upgradeFrom = process.env.CC98_ONBOARDING_UPGRADE_FROM;
+const previousProgress = { "full:reading": { index: 2, completed: true } };
 const firstTopic = 7000000;
 const entries = [
   "校园摄影：从图书馆走到湖边",
@@ -202,20 +206,82 @@ async function run() {
     "verification must use the current project's candidate"
   );
   assert(!manifest.permissions?.includes("activeTab"), "guide must not restore activeTab");
-  const context = await chromium.launchPersistentContext("", {
-    headless: true,
-    executablePath: await chromiumExecutable(),
-    ignoreDefaultArgs: ["--disable-extensions"],
-    args: [
-      "--load-extension=" + ext,
-      "--disable-extensions-except=" + ext,
-      "--host-resolver-rules=MAP * ~NOTFOUND",
-      "--no-proxy-server",
-      "--disable-quic"
-    ],
-    locale: "zh-CN",
-    viewport: { width: 1280, height: 800 }
-  });
+  const executablePath = await chromiumExecutable();
+  const launch = async (bundle, profile = "") => {
+    const context = await chromium.launchPersistentContext(profile, {
+      headless: true,
+      executablePath,
+      ignoreDefaultArgs: ["--disable-extensions"],
+      args: [
+        "--load-extension=" + bundle,
+        "--disable-extensions-except=" + bundle,
+        "--host-resolver-rules=MAP * ~NOTFOUND",
+        "--no-proxy-server",
+        "--disable-quic"
+      ],
+      locale: "zh-CN",
+      viewport: { width: 1280, height: 800 }
+    });
+    await context.setOffline(true);
+    return context;
+  };
+  const getWorker = async (context) =>
+    context.serviceWorkers()[0] || context.waitForEvent("serviceworker", { timeout: 15000 });
+  const requestUpgrade = sections.has("store-upgrade");
+  if (requestUpgrade) {
+    assert(upgradeFrom, "supply CC98_ONBOARDING_UPGRADE_FROM for this section");
+  }
+  const scratch = requestUpgrade
+    ? await fs.mkdtemp(path.join(screenshots, "store-upgrade-"))
+    : null;
+  const cleanup = async () => {
+    if (!scratch) return;
+    assert.equal(path.dirname(scratch), screenshots);
+    await fs.rm(scratch, { recursive: true, force: true });
+  };
+  let context, previousId;
+  try {
+    if (scratch) {
+      const profile = path.join(scratch, "profile");
+      const installed = path.join(scratch, "extension");
+      const metadata = path.join(installed, "manifest.json");
+      await fs.cp(path.resolve(upgradeFrom), installed, { recursive: true });
+      const previousManifest = JSON.parse(await fs.readFile(metadata, "utf8"));
+      assert.equal(previousManifest.version, "1.0.0");
+      assert.equal(
+        previousManifest.key,
+        manifest.key,
+        "store packages must have the same identity"
+      );
+      const previous = await launch(installed, profile);
+      try {
+        const worker = await getWorker(previous);
+        previousId = new URL(worker.url()).host;
+        const pending = await worker.evaluate(async (key) => {
+          for (let i = 0; i < 30; i++) {
+            if ((await chrome.storage.local.get(key))[key] === true) return true;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          return false;
+        }, inviteKey);
+        assert.equal(pending, true, "an unopened 1.0.0 install has a legacy pending invitation");
+        await worker.evaluate((values) => chrome.storage.local.set(values), {
+          [progressKey]: previousProgress
+        });
+      } finally {
+        await previous.close();
+      }
+      await fs.cp(ext, installed, { recursive: true });
+      // An unpacked browser restart preserves the actual extension storage,
+      // but does not require the Chrome Store to deliver an update event.
+      context = await launch(installed, profile);
+    } else {
+      context = await launch(ext);
+    }
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
   const report = {
     passed: false,
     version: manifest.version,
@@ -228,7 +294,6 @@ async function run() {
   let forceDrawerBinding = false;
   const seenMutations = [];
   try {
-    await context.setOffline(true);
     await context.route("**/*", async (route) => {
       const req = route.request();
       const u = new URL(req.url());
@@ -304,9 +369,7 @@ async function run() {
       localStorage.setItem("userInfo", 'obj-{"id":795406,"name":"独立测试账号"}');
     });
 
-    const worker =
-      context.serviceWorkers()[0] ||
-      (await context.waitForEvent("serviceworker", { timeout: 15000 }));
+    const worker = await getWorker(context);
     const fixtureSettings = {
       enabled: true,
       rebuildUi: true,
@@ -391,6 +454,46 @@ async function run() {
       await button(chooser, label).click();
     };
     await set({ cc98ComfortSettings: fixtureSettings });
+    if (requestUpgrade) {
+      await check("store-upgrade", async () => {
+        assert.equal(new URL(worker.url()).host, previousId);
+        assert.equal(
+          await worker.evaluate(() => chrome.runtime.getManifest().version),
+          manifest.version
+        );
+        assert.equal(await read(inviteKey), true, "legacy pending state was genuinely persisted");
+        const p = await page();
+        await p.locator("html[data-cc98-rebuild-transition-veil]").waitFor({ state: "detached" });
+        await p.waitForTimeout(850);
+        assert.equal(
+          await p.locator("[data-cc98-guide]").count(),
+          0,
+          "legacy pending invite is ignored"
+        );
+        await set({ [inviteKey]: "1.0.0" });
+        await p.reload();
+        await p.locator('#cc98-comfort-app [data-home-section-kind="hot"]').waitFor();
+        await p.locator("html[data-cc98-rebuild-transition-veil]").waitFor({ state: "detached" });
+        await p.waitForTimeout(850);
+        assert.equal(
+          await p.locator("[data-cc98-guide]").count(),
+          0,
+          "older version markers are ignored too"
+        );
+        assert.deepEqual(await read(progressKey), previousProgress);
+        const settings = await context.newPage();
+        try {
+          await settings.goto(extensionOrigin + "/" + manifest.action.default_popup);
+          await settings.locator("#openOnboardingGuide").click();
+          await guide(p, "chooser").waitFor();
+        } finally {
+          await settings.close();
+        }
+      });
+      assert.deepEqual(report.failures, [], "store upgrade acceptance failed");
+      report.passed = true;
+      return;
+    }
     if (sections.has("fixture")) {
       const p = await page();
       await p.locator('[data-home-section-kind="hot"] a.cc98-rebuild-card-title').first().click();
@@ -420,16 +523,20 @@ async function run() {
     }
     await check("fresh-install-and-skip", async () => {
       // Verify actual runtime.onInstalled wrote the marker; do not seed it.
-      for (let i = 0; i < 30 && (await read(inviteKey)) !== true; i++)
+      for (let i = 0; i < 30 && (await read(inviteKey)) !== manifest.version; i++)
         await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(
         await read(inviteKey),
-        true,
+        manifest.version,
         "fresh installation should put the invitation in pending state"
       );
       const p = await page();
       const invite = guide(p, "invite");
       await invite.waitFor();
+      assert.equal(
+        await invite.getByText(`CC98 Reborn · ${manifest.version}`, { exact: true }).count(),
+        1
+      );
       assert.equal(
         await invite.getByRole("heading").innerText(),
         "Ciallo～ (∠・ω< )⌒★\n欢迎来到 Reborn！",
@@ -453,12 +560,12 @@ async function run() {
       await p.reload();
       await p.locator("#cc98-comfort-app").waitFor();
       await expectHidden(invite, "skip survives reload");
-      assert.notEqual(await read(inviteKey), true, "skip consumes pending state");
+      assert.notEqual(await read(inviteKey), manifest.version, "skip consumes pending state");
       await p.close();
     });
     await check("fresh-install-late-first-home-spa", async () => {
       // Previous check covers a genuine onInstalled; explicitly seed only a fresh pending invite here.
-      await set({ [inviteKey]: true });
+      await set({ [inviteKey]: manifest.version });
       const p = await context.newPage();
       lastPage = p;
       p.setDefaultTimeout(10000);
@@ -798,6 +905,7 @@ async function run() {
   } finally {
     await context.close();
     await fs.writeFile(path.join(screenshots, "acceptance.json"), JSON.stringify(report, null, 2));
+    await cleanup();
   }
 }
 

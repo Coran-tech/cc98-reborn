@@ -6,12 +6,12 @@ Run all commands below from the repository root.
 
 Maintain the Chrome Web Store and GitHub manual-install builds in parallel.
 Both take their numeric version from `manifest.json`; the current target is
-`1.0.0`. Only publish the package intended for each channel:
+`1.0.2`. Only publish the package intended for each channel:
 
-| Channel          | ZIP for 1.0.0                       | Updates                                                                                                                              |
+| Channel          | ZIP for 1.0.2                       | Updates                                                                                                                              |
 | ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Chrome Web Store | `dist/cc98-reborn-1.0.0-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
-| GitHub Releases  | `dist/cc98-reborn-1.0.0.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
+| Chrome Web Store | `dist/cc98-reborn-1.0.2-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
+| GitHub Releases  | `dist/cc98-reborn-1.0.2.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
 
 Build each package from the same source revision:
 
@@ -32,6 +32,19 @@ builds retain the same extension ID, so test the unpacked folders in separate
 browser profiles. Update the existing Chrome Web Store listing, not a new
 extension ID. Use the store dashboard's release status and Analytics → Users
 by item version to track that channel.
+
+For changes to content-script wiring, run the offline MV3 checks against the
+**unpacked release candidate**, not the source checkout:
+
+```powershell
+node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.2 dist/cc98-reborn-1.0.2-chrome
+node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.2-chrome
+node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.2-chrome
+```
+
+These cover persisted notes and account switching, async regex/semantic results,
+and the drawer’s same-page links and per-account reading position. They use
+synthetic forum pages and do not need a forum login or local model server.
 
 Only publish a stable GitHub Release when the manual-install ZIP is attached.
 For a Chrome-only update, record it in the changelog and submit it to the store
@@ -234,10 +247,12 @@ third-party fixtures are intentionally excluded.
    For Microsoft Edge Add-ons, run `./scripts/package-extension.ps1 -EdgeStore`
    after building. Upload `dist/cc98-reborn-<version>-edge.zip`. Instead of bundling
    a second ZIP, its semantic settings link to the deployment source under
-   `experiments/semantic-lab` in the public `v<version>` tag. Verify that tag
-   exists before uploading. The Edge store manifest omits `key`; the source,
-   Chrome, GitHub and pre-release manifests retain it. Those builds also keep
-   the offline download.
+   `experiments/semantic-lab` in the public `v<version>` tag. If that tag is
+   not public yet, pass `-EdgeSemanticSourceRef v<older-version>` only after
+   confirming the older public tag contains the same deployment files. Verify
+   the resulting source link before uploading. The Edge store manifest omits
+   `key`; the source, Chrome, GitHub and pre-release manifests retain it.
+   Those builds also keep the offline download.
 
    Once the Edge listing has its final extension ID, check the direct CC98 OpenID
    client's registered redirects against `chrome.identity.getRedirectURL()` from

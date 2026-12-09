@@ -8,7 +8,7 @@ const { chromium } = require("playwright");
 const { executable } = require("./new-topics-virtual.test.cjs");
 
 const dist = path.join(__dirname, "..", "dist");
-const version = "1.0.0";
+const { version } = require("../manifest.json");
 const stableIcons = Object.fromEntries(
   [16, 32, 48, 128].map((size) => [size, `assets/action/cat-rabbit-${size}.png`])
 );
@@ -132,7 +132,7 @@ async function checkChannel(directory, channel) {
         has: page.getByRole("heading", { name: "版本与更新", exact: true })
       });
       await updates
-        .getByText("当前版本 1.0.0 · Chrome 应用商店自动更新", { exact: true })
+        .getByText(`当前版本 ${version} · Chrome 应用商店自动更新`, { exact: true })
         .waitFor();
       assert.deepEqual(
         await page.evaluate(() => window.legacyUpdaterRenders),
@@ -240,9 +240,9 @@ async function main() {
   const onlyPre = flags.includes("--pre-release-only");
   const [github, chrome] = positional;
   if (!onlyPre) {
-    await checkChannel(path.resolve(github || path.join(dist, "cc98-reborn-1.0.0")), "github");
+    await checkChannel(path.resolve(github || path.join(dist, `cc98-reborn-${version}`)), "github");
     await checkChannel(
-      path.resolve(chrome || path.join(dist, "cc98-reborn-1.0.0-chrome")),
+      path.resolve(chrome || path.join(dist, `cc98-reborn-${version}-chrome`)),
       "chrome-store"
     );
   }

@@ -4,6 +4,9 @@
   if (!editions || !route?.parse(location.href) || window !== window.top) return;
 
   const inviteKey = "cc98RebornOnboardingInvite:v1";
+  // Only the package that issued the install invite may show it. In
+  // particular, an unconsumed boolean invite from 1.0.0 is not carried over.
+  const currentVersion = chrome.runtime.getManifest().version;
   const progressKey = "cc98RebornOnboardingProgress:v1";
   const sessionKey = "cc98RebornOnboardingSession:v1";
   const openParam = "cc98RebornGuide";
@@ -216,7 +219,7 @@
     }
 
     if (screen === "invite") {
-      eyebrow.textContent = "CC98 Reborn · 1.0.0";
+      eyebrow.textContent = `CC98 Reborn · ${currentVersion}`;
       heading.append("Ciallo～ (∠・ω< )⌒★", node("br"), "欢迎来到 Reborn！");
       bulletList([
         "带你快速逛一遍新界面和几个超顺手的小工具",
@@ -639,7 +642,7 @@
     if (area !== "local") return;
     if (changes[progressKey]) progress = changes[progressKey].newValue || {};
     if (changes[inviteKey]) {
-      invite = changes[inviteKey].newValue === true;
+      invite = changes[inviteKey].newValue === currentVersion;
       if (invite) {
         watchForFirstHome();
         probeMount();
@@ -652,7 +655,7 @@
   void chrome.storage.local
     .get([inviteKey, progressKey])
     .then((values) => {
-      invite = values[inviteKey] === true;
+      invite = values[inviteKey] === currentVersion;
       progress = values[progressKey] || {};
       const url = new URL(location.href);
       if (!invite && !url.searchParams.has(openParam) && !session()) return;

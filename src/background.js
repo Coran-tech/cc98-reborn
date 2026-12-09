@@ -2127,7 +2127,9 @@ removeRetiredAccountRecords().catch(() =>
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason !== "install") return;
-  chrome.storage.local.set({ "cc98RebornOnboardingInvite:v1": true }).catch(() => {});
+  chrome.storage.local
+    .set({ "cc98RebornOnboardingInvite:v1": chrome.runtime.getManifest().version })
+    .catch(() => {});
 });
 chrome.runtime.onInstalled.addListener(setupUpdateChecker);
 chrome.runtime.onStartup.addListener(setupUpdateChecker);

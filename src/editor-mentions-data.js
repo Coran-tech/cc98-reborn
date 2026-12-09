@@ -76,6 +76,11 @@
     function httpError(status) {
       return Object.assign(Error("用户查询失败"), { status });
     }
+    function networkError(cause) {
+      return Object.assign(Error("未能连接 CC98 用户查询", { cause }), {
+        code: "MENTION_NETWORK_FAILURE"
+      });
+    }
     function limit(after, rate = searchRate) {
       rate.until = Math.max(
         rate.until,
@@ -84,9 +89,10 @@
       );
     }
     function readNativeSearch(
-      { status, rows, invalid, retryAfter, count, nextFrom, canPage, from },
+      { status, rows, invalid, networkFailure, retryAfter, count, nextFrom, canPage, from },
       expectedFrom = 0
     ) {
+      if (networkFailure === true) throw networkError();
       if (invalid || !Number.isInteger(status) || status < 100 || status > 599)
         throw Error("无法读取原站用户列表");
       if (status === 429) limit(retryAfter);
@@ -138,15 +144,21 @@
       rate = searchRate
     ) {
       if (Date.now() < rate.until) throw httpError(429);
-      const res = await fetch(base + path, {
-        headers: auth
-          ? { Authorization: auth, Accept: "application/json" }
-          : { Accept: "application/json" },
-        credentials: base.startsWith("https://webvpn.zju.edu.cn/") ? "include" : "same-origin",
-        redirect: "error",
-        cache: "no-store",
-        signal
-      });
+      let res;
+      try {
+        res = await fetch(base + path, {
+          headers: auth
+            ? { Authorization: auth, Accept: "application/json" }
+            : { Accept: "application/json" },
+          credentials: base.startsWith("https://webvpn.zju.edu.cn/") ? "include" : "same-origin",
+          redirect: "error",
+          cache: "no-store",
+          signal
+        });
+      } catch (error) {
+        if (!signal.aborted && error?.name === "TypeError") throw networkError(error);
+        throw error;
+      }
       // An HTTP status coming from an HTML gateway page describes the gateway,
       // not the forum account. Rate limiting still applies to the connection.
       if (
@@ -303,9 +315,10 @@
         read.page = searchPage(result.data.length, from, result.count ?? count, "extension", true);
         return read;
       },
-      async find(q, signal, nativeSearch, { paginate = false } = {}) {
+      async find(q, signal, nativeSearch, { paginate = false, retryNativeSearch, withRetry } = {}) {
         if (!q) return contacts(signal);
-        if (paginate && !canUseExtensionSearch) throw mentionSessionError(sessionState);
+        if (paginate && !nativeSearch && !canUseExtensionSearch)
+          throw mentionSessionError(sessionState);
         const observed = nativeSearch?.(q, signal);
         const cached = cache.get(q);
         if (!observed && !paginate && cached?.until > Date.now()) return cached.value;
@@ -320,7 +333,15 @@
                 readUsers(result).users.find((u) => u.id === String(uid))
               )
             : null,
-          searchByName(q, signal, known, observed, paginate)
+          searchByName(
+            q,
+            signal,
+            known,
+            observed,
+            paginate && canUseExtensionSearch,
+            retryNativeSearch,
+            withRetry
+          )
         ]);
         const exactUser = exact.value?.id === String(uid) ? [exact.value] : [];
         const groups = [
@@ -348,11 +369,19 @@
         return resultGroups(groups, searchError && scopedError(searchError, "name-search"));
       }
     });
-    async function searchByName(q, signal, known, observed, paginate) {
+    async function searchByName(
+      q,
+      signal,
+      known,
+      observed,
+      paginate,
+      retryNativeSearch,
+      withRetry
+    ) {
       const needle = q.toLowerCase();
       const keyword = encodeURIComponent(q);
       const isExact = (u) => u?.name.toLowerCase() === needle;
-      const [fuzzy, exact] = await Promise.allSettled([
+      const search = () =>
         observed
           ? observed.then(readNativeSearch)
           : get("/user/search?keyword=" + keyword + "&from=0&size=" + searchSize, signal).then(
@@ -368,7 +397,13 @@
                 }
                 return read;
               }
-            ),
+            );
+      const retry =
+        observed && retryNativeSearch
+          ? () => retryNativeSearch(q, signal).then(readNativeSearch)
+          : search;
+      const [fuzzy, exact] = await Promise.allSettled([
+        withRetry ? withRetry(search, retry) : search(),
         observed
           ? null
           : known.find(isExact) || get("/user/name/" + keyword, signal, true).then(readUser)

@@ -5,7 +5,9 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 const { executable } = require("./new-topics-virtual.test.cjs");
 const root = path.resolve(__dirname, "..");
-const out = path.join(root, "outputs/image-viewer-transform-20261109/qa");
+const out =
+  process.env.CC98_IMAGE_VIEWER_PREVIEW ||
+  path.join(root, "outputs/image-viewer-transform-20261109/qa");
 const origin = "https://www.cc98.org";
 const viewer = "#cc98-comfort-image-viewer";
 const image = viewer + " .cc98-image-viewer-stage img";
@@ -26,6 +28,13 @@ async function main() {
   await context.addInitScript(() => {
     localStorage.setItem("userInfo", JSON.stringify({ id: 1234, name: "测试用户" }));
     window.__downloads = [];
+    // The source-only fixture skips mv3's TypeScript icon installer.
+    window.CC98RebornIcons = {
+      set(control, icon, { label }) {
+        control.dataset.icon = icon;
+        if (label) control.setAttribute("aria-label", label);
+      }
+    };
     window.chrome = {
       runtime: {
         getManifest: () => ({ version: "0.4.3" }),
@@ -75,8 +84,8 @@ async function main() {
     return route.fulfill({ status: 204, body: "" });
   });
   async function matrix() {
-    // Wait for the viewer's short transform animation to settle.
-    await page.waitForTimeout(125);
+    // Wait for a wheel target or rotation to settle.
+    await page.waitForTimeout(190);
     return page.locator(image).evaluate((n) => {
       const m = new DOMMatrix(getComputedStyle(n).transform),
         r = n.getBoundingClientRect();
@@ -199,6 +208,70 @@ async function main() {
     await reset();
     m = await matrix();
     await page.mouse.move(m.cx, m.cy);
+    const sample = await page.locator(image).evaluate(async (n) => {
+      const stage = n.closest(".cc98-image-viewer-stage");
+      const bounds = stage.getBoundingClientRect();
+      const x = bounds.left + bounds.width / 2 + 60;
+      const y = bounds.top + bounds.height / 2 + 25;
+      const wheel = (deltaY, deltaMode = 0, deltaX = 0) =>
+        n.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY,
+            deltaMode,
+            deltaX,
+            clientX: x,
+            clientY: y,
+            bubbles: true
+          })
+        );
+      const frame = () => new Promise(requestAnimationFrame);
+      const scale = () => new DOMMatrix(getComputedStyle(n).transform).a;
+      const local = () => {
+        const box = n.getBoundingClientRect();
+        return [
+          (x - (box.left + box.right) / 2) / scale(),
+          (y - (box.top + box.bottom) / 2) / scale()
+        ];
+      };
+      const before = local();
+      const scales = [];
+      const positions = [];
+      for (let i = 0; i < 6; i++) {
+        wheel(-5);
+        await frame();
+        scales.push(scale());
+        positions.push(local());
+      }
+      await new Promise((done) => setTimeout(done, 190));
+      const fine = scale();
+      wheel(0, 0, 100);
+      await frame();
+      const horizontal = scale();
+      // Four lines (16 px each) are equivalent to 64 pixel-mode units.
+      wheel(-4, 1);
+      await new Promise((done) => setTimeout(done, 190));
+      const line = scale();
+      wheel(94);
+      await new Promise((done) => setTimeout(done, 190));
+      return { before, scales, positions, fine, horizontal, line, back: scale() };
+    });
+    const closeTo = (actual, expected, label) =>
+      assert(Math.abs(actual - expected) < 0.002, `${label}: ${actual} vs ${expected}`);
+    assert(sample.scales.filter((s, i) => s > (sample.scales[i - 1] || 1)).length >= 3);
+    closeTo(sample.fine, Math.pow(1.12, 0.3), "small trackpad deltas add proportionally");
+    closeTo(sample.horizontal, sample.fine, "horizontal wheel does not change zoom");
+    closeTo(sample.line, Math.pow(1.12, 0.94), "line and pixel units are normalized");
+    closeTo(sample.back, 1, "reversing the same distance restores scale");
+    for (const p of sample.positions) {
+      near(p[0], sample.before[0], "pointer anchor X throughout the animation");
+      near(p[1], sample.before[1], "pointer anchor Y throughout the animation");
+    }
+    await page.locator(image).dispatchEvent("wheel", { deltaY: -350, bubbles: true });
+    await reset();
+    checks.push(
+      "Fine wheel input grows across frames, stays pinned to the pointer, and reset cancels in-flight zoom"
+    );
+
     for (let i = 0; i < 32; i++) await page.mouse.wheel(0, -100);
     m = await matrix();
     near(m.scale, 20, "maximum zoom is 20x");

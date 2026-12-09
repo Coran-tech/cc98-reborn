@@ -13,6 +13,10 @@ const fresh = "存档时新出现的文字";
 const drawerTopic = 7000000;
 const listDestination = 7000001;
 const otherDestination = 7000002;
+const largeTopic = 7100322;
+const traceSource = 1000004;
+const vpnOrigin = "https://webvpn.zju.edu.cn";
+const vpnMount = "/https/77726476706e69737468656265737421e7e056d22433310830079bab";
 const documentURL = (page, id = topic) => `${origin}/topic/${id}/${page}`;
 const routeTitle = (id) => `路由测试帖 ${id}`;
 const routeText = (id) => `只在帖子 ${id} 出现的正文`;
@@ -35,14 +39,37 @@ function fixture(page, updated, id = topic) {
         : page === 2
           ? quote(1) + "第二页的回复"
           : quote(11) + keyword + (updated ? fresh : "");
+  const authoredLink =
+    id === topic
+      ? `<div class="pagination"><div class="page-nav"><a href="${documentURL(9999)}">正文中的链接</a></div></div>`
+      : "";
   const native = `<section class="topicInfo-info"><h1 id="essay1">${topicTitle}</h1><button class="followTopic">收藏</button></section>
     <div class="reply" data-floor="${floor}" id="post-${floor}"><span class="reply-floor">#${floor}</span><a href="/user/id/${1000 + floor}">测试用户${floor}</a>
-      <div class="reply-content"><div class="substance"><article>${text}</article></div></div><div class="comment1">发表于 2026-10-12 12:00:00</div>
+      <div class="reply-content"><div class="substance"><article>${text}${authoredLink}</article></div></div><div class="comment1">发表于 2026-10-12 12:00:00</div>
     </div><div class="pagination"><ul class="page-nav">${pages.map((n) => `<li><a href="${documentURL(n, id)}">${n}</a></li>`).join("")}</ul></div>`;
   // Page three deliberately has no floors in its initial HTML; a plain fetch cannot read it.
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${topicTitle} - CC98论坛</title></head>
     <body><div id="root"><header class="topBar"><span class="topBarUserName">合成用户</span></header><div id="posts">${page === 3 ? "" : native}</div></div>
     ${page === 3 ? `<script>setTimeout(()=>document.getElementById("posts").innerHTML=${JSON.stringify(native)},40)</script>` : ""}</body></html>`;
+}
+
+function largeTopicFixture(base, trace) {
+  const topicPath = `/topic/${largeTopic}`;
+  const prefix = topicPath + (trace ? `/postid/${traceSource}` : "");
+  const lastPage = trace ? 576 : 10002;
+  const link = (number) => `<li><a href="${base}${prefix}/${number}#1">${number}</a></li>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>长帖分页 - CC98论坛</title></head>
+    <body><div id="root"><section class="topicInfo-info"><h1 id="essay1">长帖分页</h1></section>
+      <div class="pagination"><ul class="page-nav">${[1, 569, 570, 571, lastPage].map(link).join("")}
+        <li><a href="https://example.invalid${prefix}/20000">外部链接</a></li>
+        <li><a href="${base}${topicPath}/postid/5555/30000">另一条追踪</a></li>
+        <li><a href="${base}${prefix}/9007199254740993">无效页码</a></li>
+      </ul></div>
+      <div class="reply" data-floor="5691" id="post-5691"><span class="reply-floor">#5691</span>
+        <a href="/user/id/5555">测试用户</a><div class="reply-content"><div class="substance"><article>
+        <p>当前页正文。</p><a href="${base}${prefix}/9999">正文中的 9999</a>
+        </article></div></div>
+      </div></div></body></html>`;
 }
 
 // Simulate the site's router without replacing the document or touching extension internals.
@@ -116,7 +143,24 @@ async function main() {
       const req = route.request(),
         u = new URL(req.url());
       if (u.protocol === "chrome-extension:") return route.continue();
-      if (u.origin !== origin) return route.abort();
+      const base =
+        u.origin === vpnOrigin && u.pathname.startsWith(vpnMount + "/")
+          ? vpnOrigin + vpnMount
+          : u.origin === origin
+            ? origin
+            : "";
+      if (!base) return route.abort();
+      const routePath = (u.origin + u.pathname).slice(base.length);
+      const largeMatch = routePath.match(
+        new RegExp(`^/topic/${largeTopic}(/postid/${traceSource})?/570$`)
+      );
+      if (largeMatch) {
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: largeTopicFixture(base, Boolean(largeMatch[1]))
+        });
+      }
+      if (base !== origin) return route.abort();
       if (u.pathname === "/newTopics")
         return route.fulfill({ contentType: "text/html; charset=utf-8", body: listFixture(2) });
       const match = u.pathname.match(/^\/topic\/(\d+)(?:\/(\d+))?$/);
@@ -163,6 +207,17 @@ async function main() {
     await cdp.send("Runtime.enable");
     await page.goto(documentURL(2));
     const entry = page.locator(".cc98-topic-search-entry").first();
+    await entry.waitFor();
+    const pager = page.getByRole("navigation", { name: "帖子页码" }).first();
+    await pager.getByRole("link", { name: "3", exact: true }).waitFor();
+    assert.equal(await pager.getByRole("link", { name: "9999", exact: true }).count(), 0);
+    assert.equal(
+      await page
+        .locator("#cc98-comfort-app .cc98-rebuild-post-body")
+        .getByText("正文中的链接")
+        .count(),
+      1
+    );
     await entry.click();
     await page.getByLabel("关键词", { exact: true }).fill(keyword);
     await page.getByRole("button", { name: "开始搜索", exact: true }).click();
@@ -237,6 +292,30 @@ async function main() {
     ).contentFrame();
     await checkSinglePageArchive(context, frame, drawerTopic);
     assert.equal(page.url(), origin + "/newTopics");
+    assert.equal(
+      reads.some(([number]) => number === 9999),
+      false
+    );
+
+    for (const [base, trace, lastPage] of [
+      [origin, false, 10002],
+      [vpnOrigin + vpnMount, false, 10002],
+      [origin, true, 576]
+    ]) {
+      const prefix = `/topic/${largeTopic}` + (trace ? `/postid/${traceSource}` : "");
+      await page.goto(base + prefix + "/570");
+      await pager.getByRole("link", { name: String(lastPage), exact: true }).waitFor();
+      assert.equal(await pager.getByRole("link", { name: "9999", exact: true }).count(), 0);
+      assert.equal(await pager.locator('[aria-current="page"]').textContent(), "570");
+      assert.equal(
+        await pager.getByRole("link", { name: "下一页", exact: true }).getAttribute("href"),
+        base + prefix + "/571"
+      );
+      assert.equal(
+        await pager.getByRole("link", { name: String(lastPage), exact: true }).getAttribute("href"),
+        base + prefix + "/" + lastPage
+      );
+    }
     assert.deepEqual(errors, []);
     console.log(
       "Real WXT extension: search, cached conversation, page hydration, archive readback, SPA and drawer archives passed."

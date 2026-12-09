@@ -89,11 +89,16 @@ const WATERMARK_DIRECTION_INTERVAL = 3600;
 const WATERMARK_REVALIDATE_INTERVAL = 5 * 60 * 1000;
 const REPLY_REBORN_TAIL_LEGACY_BRAND_UBB =
   "[color=#eb2f96]C[/color][color=#de2f9d]C[/color][color=#d02fa3]9[/color][color=#c32faa]8[/color] [color=#b52fb0]R[/color][color=#a82eb7]e[/color][color=#9a2ebd]b[/color][color=#8d2ec4]o[/color][color=#7f2eca]r[/color][color=#722ed1]n[/color]";
-const REPLY_REBORN_TAIL_BRAND_UBB = `[url=https://www.cc98.org/topic/6521472]${REPLY_REBORN_TAIL_LEGACY_BRAND_UBB}[/url]`;
-const REPLY_REBORN_TAIL_MARKER =
-  "\u2014\u2014\u6765\u81ea\u300c[url=https://www.cc98.org/topic/6521472]";
+const REPLY_REBORN_TAIL_URL = "https://www.cc98.org/topic/6726862";
+const REPLY_REBORN_TAIL_PREVIOUS_URL = "https://www.cc98.org/topic/6521472";
+const REPLY_REBORN_TAIL_BRAND_UBB = `[url=${REPLY_REBORN_TAIL_URL}]${REPLY_REBORN_TAIL_LEGACY_BRAND_UBB}[/url]`;
+const replyRebornTailLinkMarker = (url) => `\u2014\u2014\u6765\u81ea\u300c[url=${url}]`;
 const REPLY_REBORN_TAIL_LEGACY_MARKER = "\u2014\u2014\u6765\u81ea\u300c[color=#eb2f96]C[/color]";
 const REPLY_REBORN_TAIL_UBB = `[align=right]\u2014\u2014\u6765\u81ea\u300c${REPLY_REBORN_TAIL_BRAND_UBB}\u300d[/align]`;
+const REPLY_REBORN_TAIL_PREVIOUS_LINK_UBB = REPLY_REBORN_TAIL_UBB.replace(
+  REPLY_REBORN_TAIL_URL,
+  REPLY_REBORN_TAIL_PREVIOUS_URL
+);
 const REPLY_REBORN_TAIL_LEGACY_RIGHT_UBB = `[right]\u2014\u2014\u6765\u81ea\u300c${REPLY_REBORN_TAIL_LEGACY_BRAND_UBB}\u300d\uff0c[/right]`;
 const REPLY_REBORN_TAIL_LEGACY_ALIGN_UBB = `[align=right]\u2014\u2014\u6765\u81ea\u300c${REPLY_REBORN_TAIL_LEGACY_BRAND_UBB}\u300d\uff0c[/align]`;
 
@@ -126,7 +131,7 @@ const DEFAULT_SETTINGS = {
   blockedTitleKeywords: "",
   blockedUserIds: "",
   blockedContentRules: "[]",
-  placeholderText: "已根据你的屏蔽规则折叠一条内容"
+  placeholderText: "内容已折叠"
 };
 
 const SEAMLESS_SCROLL_SYNC_PAGE_KINDS = new Set([
@@ -1918,17 +1923,20 @@ function getImageViewerItems(activeImage) {
   return { items, index: Math.max(0, index) };
 }
 
-function updateImageViewerTransform() {
-  const image = document.querySelector("#cc98-comfort-image-viewer img");
+function getImageViewerFit(image, stage) {
+  const sideways = Math.abs(imageViewerRotation / 90) % 2 === 1;
+  const width = sideways ? image.clientHeight : image.clientWidth;
+  const height = sideways ? image.clientWidth : image.clientHeight;
+  // Zoom is relative to the fitted, rotated rectangle.
+  return width && height ? Math.min(1, stage.clientWidth / width, stage.clientHeight / height) : 1;
+}
+
+function updateImageViewerTransform(
+  image = document.querySelector("#cc98-comfort-image-viewer img"),
+  fit
+) {
   if (image) {
-    const stage = image.closest(".cc98-image-viewer-stage");
-    const sideways = Math.abs(imageViewerRotation / 90) % 2 === 1;
-    const width = sideways ? image.clientHeight : image.clientWidth;
-    const height = sideways ? image.clientWidth : image.clientHeight;
-    // Fit the rotated rectangle, not its original layout box. Zoom remains
-    // relative to that fitted size; translating is always in screen pixels.
-    const fit =
-      width && height ? Math.min(1, stage.clientWidth / width, stage.clientHeight / height) : 1;
+    fit ??= getImageViewerFit(image, image.closest(".cc98-image-viewer-stage"));
     image.style.transform = `translate(${imageViewerOffsetX}px, ${imageViewerOffsetY}px) scale(${imageViewerScale * fit}) rotate(${imageViewerRotation}deg)`;
   }
 }
@@ -1946,26 +1954,11 @@ function rotateImageViewer(delta) {
   updateImageViewerTransform();
 }
 
-function zoomImageViewerAt(viewerImage, clientX, clientY, nextScale) {
-  if (!(viewerImage instanceof HTMLImageElement)) {
-    return;
-  }
-  const stage = viewerImage.closest(".cc98-image-viewer-stage");
-  const stageRect = stage?.getBoundingClientRect?.();
-  const currentScale = imageViewerScale || 1;
-  const clampedScale = Math.min(20, Math.max(0.35, nextScale));
-  if (!stageRect || Math.abs(clampedScale - currentScale) < 0.001) {
-    imageViewerScale = clampedScale;
-    updateImageViewerTransform();
-    return;
-  }
-  const centerX = stageRect.left + stageRect.width / 2;
-  const centerY = stageRect.top + stageRect.height / 2;
-  const ratio = clampedScale / currentScale;
-  imageViewerOffsetX += (1 - ratio) * (clientX - centerX - imageViewerOffsetX);
-  imageViewerOffsetY += (1 - ratio) * (clientY - centerY - imageViewerOffsetY);
-  imageViewerScale = clampedScale;
-  updateImageViewerTransform();
+function zoomImageViewerAt(anchorX, anchorY, nextScale) {
+  const ratio = nextScale / imageViewerScale;
+  imageViewerOffsetX += (1 - ratio) * (anchorX - imageViewerOffsetX);
+  imageViewerOffsetY += (1 - ratio) * (anchorY - imageViewerOffsetY);
+  imageViewerScale = nextScale;
 }
 
 function updateImageViewerSource(resetTransform = true) {
@@ -2161,6 +2154,54 @@ function openImageViewer(image) {
     applyRebornIcon(closeButton, "x", "关闭", 20);
   }
   const stage = viewer.querySelector(".cc98-image-viewer-stage");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const logWheelFactor = Math.log(1.12) / 100;
+  let zoomFrame = null;
+  let zoomGeometry;
+  let zoomTarget = 0;
+  let zoomX = 0;
+  let zoomY = 0;
+  let previousZoomFrame = 0;
+  let latestWheelTime = 0;
+  function stopWheelZoom() {
+    if (zoomFrame !== null) cancelAnimationFrame(zoomFrame);
+    zoomFrame = null;
+    zoomGeometry = null;
+  }
+  function paintWheelZoom(now) {
+    if (!zoomGeometry) {
+      const { left, top, width, height } = stage.getBoundingClientRect();
+      zoomGeometry = {
+        x: left + width / 2,
+        y: top + height / 2,
+        fit: getImageViewerFit(viewerImage, stage)
+      };
+    }
+    const current = Math.log(imageViewerScale);
+    const remaining = zoomTarget - current;
+    const settled =
+      reducedMotion.matches || Math.abs(remaining) < 0.001 || now - latestWheelTime > 160;
+    const elapsed = Math.max(1, now - previousZoomFrame);
+    previousZoomFrame = now;
+    const next = settled ? zoomTarget : current + remaining * (1 - Math.exp(-elapsed / 32));
+    zoomImageViewerAt(zoomX - zoomGeometry.x, zoomY - zoomGeometry.y, Math.exp(next));
+    updateImageViewerTransform(viewerImage, zoomGeometry.fit);
+    if (settled) stopWheelZoom();
+    else zoomFrame = requestAnimationFrame(paintWheelZoom);
+  }
+  const refreshGeometry = () => {
+    stopWheelZoom();
+    updateImageViewerTransform(viewerImage);
+  };
+  function rotate(delta) {
+    stopWheelZoom();
+    viewer.classList.remove("is-zooming");
+    rotateImageViewer(delta);
+  }
+  function showAdjacentImage(delta) {
+    stopWheelZoom();
+    switchImageViewer(delta);
+  }
   const counter = createElement("div", "cc98-image-viewer-counter");
   const saveButton = createButton("cc98-image-viewer-save", "\u4fdd\u5b58", (event) => {
     event.preventDefault();
@@ -2195,7 +2236,7 @@ function openImageViewer(image) {
       (event) => {
         event.preventDefault();
         event.stopPropagation();
-        rotateImageViewer(direction * 90);
+        rotate(direction * 90);
       }
     );
     applyRebornIcon(button, direction < 0 ? "rotate-ccw" : "rotate-cw", label);
@@ -2209,13 +2250,13 @@ function openImageViewer(image) {
   const prevButton = createButton("cc98-image-viewer-nav cc98-image-viewer-prev", "", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    switchImageViewer(-1);
+    showAdjacentImage(-1);
   });
   applyRebornIcon(prevButton, "chevron-left", "上一张", 24);
   const nextButton = createButton("cc98-image-viewer-nav cc98-image-viewer-next", "", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    switchImageViewer(1);
+    showAdjacentImage(1);
   });
   applyRebornIcon(nextButton, "chevron-right", "下一张", 24);
   if (stage) {
@@ -2224,8 +2265,8 @@ function openImageViewer(image) {
     viewer.append(nextButton);
   }
   document.body.append(viewer);
-  viewerImage.addEventListener("load", updateImageViewerTransform);
-  window.addEventListener("resize", updateImageViewerTransform);
+  viewerImage.addEventListener("load", refreshGeometry);
+  window.addEventListener("resize", refreshGeometry);
   updateImageViewerSource(true);
 
   history.pushState({ cc98ComfortImageViewer: true }, "", location.href);
@@ -2246,26 +2287,41 @@ function openImageViewer(image) {
     "wheel",
     (event) => {
       event.preventDefault();
-      const factor = event.deltaY < 0 ? 1.12 : 0.9;
-      zoomImageViewerAt(viewerImage, event.clientX, event.clientY, imageViewerScale * factor);
+      const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+      const delta = event.deltaY * units;
+      if (!delta || !Number.isFinite(delta)) return;
+      const current = zoomFrame === null ? Math.log(imageViewerScale) : zoomTarget;
+      const next = Math.min(
+        Math.log(20),
+        Math.max(Math.log(0.35), current - delta * logWheelFactor)
+      );
+      if (next === current) return;
+      zoomTarget = next;
+      zoomX = event.clientX;
+      zoomY = event.clientY;
+      latestWheelTime = performance.now();
+      if (zoomFrame === null) {
+        // Let the frame scheduler own the easing; a new CSS transition on
+        // every wheel event would lag behind both the pointer and the trackpad.
+        viewer.classList.add("is-zooming");
+        previousZoomFrame = latestWheelTime;
+        zoomFrame = requestAnimationFrame(paintWheelZoom);
+      }
     },
     { passive: false }
   );
 
   let isDragging = false;
-  let dragStartX = 0;
-  let dragStartY = 0;
-  let dragOriginX = 0;
-  let dragOriginY = 0;
+  let previousDragX = 0;
+  let previousDragY = 0;
   viewerImage.draggable = false;
   viewerImage.addEventListener("dragstart", (event) => event.preventDefault());
   viewerImage.addEventListener("pointerdown", (event) => {
     event.preventDefault();
+    stopWheelZoom();
     isDragging = true;
-    dragStartX = event.clientX;
-    dragStartY = event.clientY;
-    dragOriginX = imageViewerOffsetX;
-    dragOriginY = imageViewerOffsetY;
+    previousDragX = event.clientX;
+    previousDragY = event.clientY;
     viewer.classList.add("is-dragging");
     viewerImage.setPointerCapture?.(event.pointerId);
   });
@@ -2273,9 +2329,11 @@ function openImageViewer(image) {
     if (!isDragging) {
       return;
     }
-    imageViewerOffsetX = dragOriginX + event.clientX - dragStartX;
-    imageViewerOffsetY = dragOriginY + event.clientY - dragStartY;
-    updateImageViewerTransform();
+    imageViewerOffsetX += event.clientX - previousDragX;
+    imageViewerOffsetY += event.clientY - previousDragY;
+    previousDragX = event.clientX;
+    previousDragY = event.clientY;
+    updateImageViewerTransform(viewerImage, zoomGeometry?.fit);
   });
   const endDrag = (event) => {
     if (!isDragging) {
@@ -2299,17 +2357,18 @@ function openImageViewer(image) {
       document.removeEventListener("keydown", onKeydown, true);
     }
     if (event.key === "0") {
+      stopWheelZoom();
       resetImageViewerTransform();
     }
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      if (event.shiftKey) rotateImageViewer(-90);
-      else switchImageViewer(-1);
+      if (event.shiftKey) rotate(-90);
+      else showAdjacentImage(-1);
     }
     if (event.key === "ArrowRight") {
       event.preventDefault();
-      if (event.shiftKey) rotateImageViewer(90);
-      else switchImageViewer(1);
+      if (event.shiftKey) rotate(90);
+      else showAdjacentImage(1);
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
@@ -2319,9 +2378,10 @@ function openImageViewer(image) {
   };
   document.addEventListener("keydown", onKeydown, true);
   imageViewerCleanup = () => {
+    stopWheelZoom();
     document.removeEventListener("keydown", onKeydown, true);
-    window.removeEventListener("resize", updateImageViewerTransform);
-    viewerImage.removeEventListener("load", updateImageViewerTransform);
+    window.removeEventListener("resize", refreshGeometry);
+    viewerImage.removeEventListener("load", refreshGeometry);
   };
 }
 
@@ -7982,6 +8042,12 @@ function isNewTopicsPage() {
   return /^\/newTopics(?:\/|$)/i.test(getCurrentCc98RoutePath());
 }
 
+function getNativeFocusRoot() {
+  return /^\/focus(?:[/?#]|$)/i.test(getCurrentCc98RoutePath())
+    ? document.querySelector(".focus-root")
+    : null;
+}
+
 function getNewTopicsRouteAge() {
   const routeKey = getRoutePageKey();
   if (newTopicPageRouteKey !== routeKey) {
@@ -11848,27 +11914,40 @@ function sanitizePostContent(contentNode, supplementalMediaSources = []) {
   return readable;
 }
 
-function getTopicPageNumberFromHref(href, topicId, tracePostId = "") {
-  if (!href || !topicId) {
-    return null;
-  }
-  try {
-    const routePath = getCc98RoutePathFromHref(href) || href;
-    const url = new URL(routePath, "https://www.cc98.org");
-    if (tracePostId) {
-      const trace = getTopicTracePathTarget(url.pathname);
-      return trace?.topicId === topicId && trace.postId === tracePostId ? trace.page : null;
+function getNativeTopicPageLinks(doc, topicId, tracePostId = "", baseHref = location.href) {
+  const pages = new Map();
+  const links = doc.querySelectorAll(".pagination .page-nav a[href], .ant-pagination a[href]");
+  for (const link of links) {
+    // Only native navigation can establish a page bound: a reply can link to
+    // any page, and a rebuilt pager may belong to an earlier render.
+    if (
+      link.closest(
+        "#cc98-comfort-app, .cc98-rebuild-pager, .reply, .reply-content, .substance, .post-content, .user-post-content, .signature, article, blockquote, .ubb-editor, #sendTopicInfo, [contenteditable]"
+      )
+    ) {
+      continue;
     }
-    const match = url.pathname.match(new RegExp(`^/topic/${topicId}(?:/(\\d+))?/?$`, "i"));
-    if (!match) {
-      return null;
+    const href = link.getAttribute("href")?.trim();
+    if (!href || href.startsWith("#")) continue;
+    try {
+      const url = new URL(href, baseHref);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) continue;
+      const route = getCc98RoutePathFromHref(url.href);
+      if (!route) continue;
+      const { pathname, search } = new URL(route, "https://www.cc98.org");
+      const match = tracePostId
+        ? pathname.match(/^\/topic\/(\d+)\/postid\/(\d+)(?:\/(\d+))?\/?$/i)
+        : pathname.match(/^\/topic\/(\d+)(?:\/(\d+))?\/?$/i);
+      if (match?.[1] !== topicId || (tracePostId && match[2] !== tracePostId)) continue;
+      const page = Number(match[tracePostId ? 3 : 2] || 1);
+      if (Number.isSafeInteger(page) && page >= 1) {
+        pages.set(page, buildCc98RouteHref(pathname + search));
+      }
+    } catch {
+      // A malformed href is not pagination evidence.
     }
-    return Math.max(1, Number(match[1] || 1));
-  } catch {
-    if (tracePostId) return null;
-    const match = String(href).match(new RegExp(`/topic/${topicId}(?:/(\\d+))?/?(?:[?#]|$)`, "i"));
-    return match ? Math.max(1, Number(match[1] || 1)) : null;
   }
+  return pages;
 }
 
 // Full-topic actions retain their ordinary page map; only the reader's pager
@@ -11885,15 +11964,8 @@ function getTopicPageInfo(tracePostId = "") {
   const current = tracePostId
     ? getTopicTracePathTarget(location.pathname)?.page || 1
     : Math.max(1, Number(match[2] || 1));
-  const pages = new Map([[1, buildTopicPageHref(topicId, 1, tracePostId)]]);
-  document.querySelectorAll(`a[href*="/topic/${topicId}"]`).forEach((link) => {
-    const href = link.href || link.getAttribute("href") || "";
-    const page = getTopicPageNumberFromHref(href, topicId, tracePostId);
-    if (!page) {
-      return;
-    }
-    pages.set(page, stripUrlHash(href));
-  });
+  const pages = getNativeTopicPageLinks(document, topicId, tracePostId);
+  if (!pages.has(1)) pages.set(1, buildTopicPageHref(topicId, 1, tracePostId));
 
   const maxKnown = Math.max(current, ...pages.keys());
   const canGoNext = pages.has(current + 1) || maxKnown > current;
@@ -12852,76 +12924,33 @@ function isRenderableSignatureCandidate(node) {
   );
 }
 
-function isSignatureNoticeTag(tag) {
-  return (
-    tag instanceof HTMLElement &&
-    cleanupPostText(tag.textContent).includes("通知本主题所有回复用户")
-  );
+function readPostNoticeText(tag) {
+  const text = (tag.textContent || "").replace(/\s+/gu, "");
+  return /^该用户今日在本版发布了\d+个主题帖$/u.test(text) ||
+    /^本楼使用了(?:“通知本主题所有回复用户”|"通知本主题所有回复用户")功能$/u.test(text)
+    ? text
+    : "";
 }
 
-function normalizeSignatureLayout(signature) {
-  if (!(signature instanceof HTMLElement)) {
-    return;
-  }
-  ["align-self", "margin", "margin-top", "margin-bottom", "margin-left", "margin-right"].forEach(
-    (prop) => {
-      signature.style.removeProperty(prop);
-    }
-  );
-  signature.querySelectorAll(".ant-tag").forEach((tag) => {
-    if (!isSignatureNoticeTag(tag)) {
-      return;
-    }
-    tag.classList.add("cc98-rebuild-signature-notice-tag");
-    const holder = tag.closest("div, p, section, article");
-    if (holder instanceof HTMLElement && signature.contains(holder)) {
-      holder.classList.add("cc98-rebuild-signature-notice");
-      [
-        "align-self",
-        "margin",
-        "margin-top",
-        "margin-bottom",
-        "margin-left",
-        "margin-right"
-      ].forEach((prop) => {
-        holder.style.removeProperty(prop);
-      });
-    }
-  });
+function getPostNoticeTags(post) {
+  const replyContent = post.querySelector(".reply-content");
+  if (!replyContent) return [];
+  // Native metadata sits beside .substance. Identical words in a post or signature
+  // are user content, not a system notice.
+  return [
+    ...replyContent.querySelectorAll(":scope > div:not(.substance, .vote-content) > .ant-tag")
+  ]
+    .filter(
+      (tag) =>
+        !tag.parentElement.matches(
+          "[class*='signature' i], [id*='signature' i], [class*='usersign' i], [id*='usersign' i]"
+        )
+    )
+    .map((tag) => ({ tag, text: readPostNoticeText(tag) }))
+    .filter(({ text }) => text);
 }
 
-function appendSignatureNoticeTags(signature, post, signatureSource) {
-  if (!(signature instanceof HTMLElement) || !(post instanceof Element)) {
-    return;
-  }
-  const existingTexts = new Set(
-    [...signature.querySelectorAll(".ant-tag")]
-      .map((tag) => cleanupPostText(tag.textContent))
-      .filter(Boolean)
-  );
-  [...post.querySelectorAll(".ant-tag")].forEach((tag) => {
-    if (!isSignatureNoticeTag(tag) || tag.closest("#cc98-comfort-app")) {
-      return;
-    }
-    const text = cleanupPostText(tag.textContent);
-    if (!text || existingTexts.has(text)) {
-      return;
-    }
-    const source =
-      tag.closest(".cc98-rebuild-signature-content, .signature, [class*='signature'], div, p") ||
-      tag;
-    if (signatureSource instanceof Element && signatureSource.contains(source)) {
-      return;
-    }
-    const notice = normalizeRichContentNode(source, { keepSignatureChildren: true });
-    notice.classList.add("cc98-rebuild-signature-notice");
-    normalizeSignatureLayout(notice);
-    signature.append(notice);
-    existingTexts.add(text);
-  });
-}
-
-function getPostSignatureContent(post, supplementalMediaSources = []) {
+function getPostSignatureContent(post, supplementalMediaSources = [], noticeTags = null) {
   if (!(post instanceof Element)) {
     return null;
   }
@@ -12954,36 +12983,51 @@ function getPostSignatureContent(post, supplementalMediaSources = []) {
     !(lotteryContent && node.contains(lotteryContent)) &&
     !node.closest(".reply-content .substance, .substance") &&
     isRenderableSignatureCandidate(node);
-  const signatureSource =
-    [...post.querySelectorAll(primarySignatureSelectors)]
-      .filter((node) => node instanceof HTMLElement)
-      .filter(baseCandidateFilter)[0] ||
-    [...post.querySelectorAll(fallbackSignatureSelectors)]
-      .filter((node) => node instanceof HTMLElement)
-      .filter(baseCandidateFilter)[0];
-  if (!signatureSource) {
-    return null;
+  const noticeHolders = new Set(
+    (noticeTags ?? getPostNoticeTags(post)).map(({ tag }) => tag.parentElement)
+  );
+  const candidates = [
+    ...post.querySelectorAll(primarySignatureSelectors),
+    ...post.querySelectorAll(fallbackSignatureSelectors)
+  ];
+  for (const signatureSource of candidates) {
+    if (!baseCandidateFilter(signatureSource)) continue;
+    const signaturePayload = signatureSource.matches("article")
+      ? signatureSource
+      : signatureSource.querySelector("article") || signatureSource;
+    const signature = normalizeRichContentNode(signaturePayload, { keepSignatureChildren: true });
+    if (noticeHolders.has(signaturePayload)) {
+      for (const tag of signature.querySelectorAll(":scope > .ant-tag")) {
+        if (readPostNoticeText(tag)) tag.remove();
+      }
+      if (!isRenderableSignatureCandidate(signature)) continue;
+    }
+    for (const property of [
+      "align-self",
+      "margin",
+      "margin-top",
+      "margin-bottom",
+      "margin-left",
+      "margin-right"
+    ]) {
+      signature.style.removeProperty(property);
+    }
+    hydrateCapturedLazyMediaSlots(signature, supplementalMediaSources);
+    ensurePostMediaCoverage(signature, supplementalMediaSources);
+    materializeAudioPlayers(signature, signaturePayload);
+    materializePostMedia(signature);
+    parseInlineUbbTextNodes(signature);
+    materializeAudioPlayers(signature, signaturePayload);
+    materializePostMedia(signature);
+    classifyPostImages(signature);
+    strengthenInlineTextStyles(signature);
+    markInlineUbbStyleClasses(signature);
+    markInlineEmojiContainers(signature);
+    stabilizeEmojiRendering(signature);
+    signature.classList.add("cc98-rebuild-signature-content");
+    return signature;
   }
-  const signaturePayload = signatureSource.matches("article")
-    ? signatureSource
-    : signatureSource.querySelector("article") || signatureSource;
-  const signature = normalizeRichContentNode(signaturePayload, { keepSignatureChildren: true });
-  hydrateCapturedLazyMediaSlots(signature, supplementalMediaSources);
-  ensurePostMediaCoverage(signature, supplementalMediaSources);
-  materializeAudioPlayers(signature, signaturePayload);
-  materializePostMedia(signature);
-  parseInlineUbbTextNodes(signature);
-  materializeAudioPlayers(signature, signaturePayload);
-  materializePostMedia(signature);
-  classifyPostImages(signature);
-  strengthenInlineTextStyles(signature);
-  markInlineUbbStyleClasses(signature);
-  markInlineEmojiContainers(signature);
-  stabilizeEmojiRendering(signature);
-  appendSignatureNoticeTags(signature, post, signatureSource);
-  normalizeSignatureLayout(signature);
-  signature.classList.add("cc98-rebuild-signature-content");
-  return signature;
+  return null;
 }
 
 function getPostAwardRows(post) {
@@ -13569,7 +13613,8 @@ function getPostItems() {
           ? null
           : getPostAuthorCardInfo(post, authorLink ? uidMatch?.[1] : "");
       const content = contentNode ? sanitizePostContent(contentNode, capturedMediaSources) : null;
-      const signature = getPostSignatureContent(post, capturedSignatureMediaSources);
+      const noticeTags = getPostNoticeTags(post);
+      const signature = getPostSignatureContent(post, capturedSignatureMediaSources, noticeTags);
       let awardState = getPostAwardState(post);
       const awardAutoExpanding = ensurePostAwardExpanded(post, awardState);
       if (awardAutoExpanding) {
@@ -13617,6 +13662,7 @@ function getPostItems() {
         authorCard,
         text,
         content,
+        notices: [...new Set(noticeTags.map(({ text }) => text))],
         voteContent,
         lotteryContent,
         signature,
@@ -15880,9 +15926,21 @@ function shouldBlockRebuiltItem(item) {
 
 function renderBlockedPlaceholder(reason, options = {}) {
   const placeholder = createElement("article", "cc98-rebuild-card cc98-rebuild-blocked");
-  placeholder.append(
-    createElement("div", "cc98-rebuild-card-title", `${lastSettings.placeholderText} · ${reason}`)
-  );
+  const text = lastSettings.placeholderText;
+  if (options.hotRank) {
+    placeholder.classList.add("cc98-rebuild-hot-blocked");
+    const main = createElement("div", "cc98-rebuild-hot-blocked-main");
+    const rank = createElement("span", "cc98-rebuild-rank", String(options.hotRank));
+    const copy = createElement("div", "cc98-rebuild-hot-blocked-copy");
+    copy.append(
+      createElement("div", "cc98-rebuild-card-title", text),
+      createElement("p", "cc98-rebuild-card-meta cc98-rebuild-hot-blocked-reason", reason)
+    );
+    main.append(rank, copy);
+    placeholder.append(main);
+  } else {
+    placeholder.append(createElement("div", "cc98-rebuild-card-title", `${text} · ${reason}`));
+  }
   if (typeof options.onReveal === "function") {
     const actions = createElement("div", "cc98-rebuild-blocked-actions");
     actions.append(
@@ -16002,7 +16060,7 @@ function getTopicCardRenderState(item, reason, saved) {
   ]);
 }
 
-function renderTopicCard(item) {
+function renderTopicCard(item, { homeHot = false } = {}) {
   const reason = shouldBlockRebuiltItem(item);
   let saved = false;
   const remember = (card) => {
@@ -16012,6 +16070,7 @@ function renderTopicCard(item) {
   if (reason && !isBlacklistItemRevealed(item)) {
     return remember(
       renderBlockedPlaceholder(reason, {
+        hotRank: homeHot ? item.rank : 0,
         onReveal: () => {
           revealBlacklistItem(item);
           scheduleRebuild();
@@ -16531,6 +16590,13 @@ function renderPostCard(item) {
   header.append(byline);
   card.append(header);
 
+  if (item.notices?.length) {
+    const notices = createElement("div", "cc98-rebuild-post-notices");
+    item.notices.forEach((text) => {
+      notices.append(createElement("p", "cc98-rebuild-post-notice", text));
+    });
+    card.append(notices);
+  }
   card.append(renderPostBody(item));
 
   const awardTable = renderPostAwardTable(item.awards, {
@@ -17092,7 +17158,8 @@ function restoreNativeNode(node) {
     });
   }
   if (node.classList?.contains("cc98-rebuild-native-user-nav")) {
-    delete node.dataset.cc98SettingsOpen;
+    node.removeAttribute("data-cc98-user-subpanel-open");
+    restoreNativeUserNavCurrent(node);
     node
       .querySelectorAll?.(".cc98-rebuild-blacklist-nav-entry, .cc98-rebuild-settings-nav-entry")
       .forEach((entry) => {
@@ -17415,6 +17482,7 @@ function stripRebornReplyTail(value) {
   let nextValue = String(value || "").trimEnd();
   const tails = [
     REPLY_REBORN_TAIL_UBB,
+    REPLY_REBORN_TAIL_PREVIOUS_LINK_UBB,
     REPLY_REBORN_TAIL_LEGACY_RIGHT_UBB,
     REPLY_REBORN_TAIL_LEGACY_ALIGN_UBB
   ];
@@ -17456,7 +17524,21 @@ function appendRebornReplyTailIfNeeded(editor, submitControl = null) {
   if (!value.trim()) {
     return false;
   }
-  if (value.includes(REPLY_REBORN_TAIL_MARKER)) {
+  const contentEnd = value.trimEnd().length;
+  const previousTail = REPLY_REBORN_TAIL_PREVIOUS_LINK_UBB;
+  const previousOffset = contentEnd - previousTail.length;
+  if (previousOffset >= 0 && value.startsWith(previousTail, previousOffset)) {
+    // Upgrade a draft's own saved tail without rewriting old links in quoted content.
+    setNativeMessageInputValue(
+      textarea,
+      value.slice(0, previousOffset) + REPLY_REBORN_TAIL_UBB + value.slice(contentEnd)
+    );
+    return true;
+  }
+  if (
+    value.includes(replyRebornTailLinkMarker(REPLY_REBORN_TAIL_URL)) ||
+    value.includes(replyRebornTailLinkMarker(REPLY_REBORN_TAIL_PREVIOUS_URL))
+  ) {
     return false;
   }
   if (value.includes(REPLY_REBORN_TAIL_LEGACY_MARKER)) {
@@ -24779,15 +24861,6 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
       window.setTimeout(() => syncFromNative(true), delay);
     });
   };
-  const addButton = (label, title, before, after = before) => {
-    const button = createButton("cc98-rebuild-message-editor-button", label, (event) => {
-      event?.preventDefault?.();
-      insertPrivateMessageUbb(textarea, before, after);
-    });
-    button.type = "button";
-    button.title = title;
-    toolbar.append(button);
-  };
   const addActionButton = (label, title, onClick) => {
     const button = createButton("cc98-rebuild-message-editor-button", label, (event) => {
       event?.preventDefault?.();
@@ -24795,9 +24868,16 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
     });
     button.type = "button";
     button.title = title;
+    button.setAttribute("aria-label", title);
+    const icon = COMPOSE_TOOL_ICONS.get(label)?.[1];
+    if (icon && !(compact && (label === "图" || label === "表"))) {
+      applyRebornIcon(button, icon, title, 16);
+    }
     toolbar.append(button);
     return button;
   };
+  const addButton = (label, title, before, after = before) =>
+    addActionButton(label, title, () => insertPrivateMessageUbb(textarea, before, after));
 
   addButton("B", "粗体", "[b]", "[/b]");
   addButton("I", "斜体", "[i]", "[/i]");
@@ -24842,15 +24922,14 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
     }
   });
   emojiButton.dataset.cc98EmojiTrigger = "true";
-  addActionButton("预", "预览", () => {
-    const willShow = preview.hidden;
-    if (willShow) {
-      renderPrivateMessageEditorPreview(preview, textarea.value);
-    } else {
-      preview.hidden = true;
-    }
-    editor.classList.toggle("cc98-rebuild-message-preview-open", willShow);
-  });
+  const togglePreview = (visible) => {
+    if (visible) renderPrivateMessageEditorPreview(preview, textarea.value);
+    else preview.hidden = true;
+    editor.classList.toggle("cc98-rebuild-message-preview-open", visible);
+    previewButton.setAttribute("aria-pressed", String(visible));
+  };
+  const previewButton = addActionButton("预", "预览", () => togglePreview(preview.hidden));
+  previewButton.setAttribute("aria-pressed", "false");
 
   const size = document.createElement("select");
   size.className = "cc98-rebuild-message-editor-select";
@@ -24872,8 +24951,16 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
     }
   });
   size.addEventListener("pointerdown", () => rememberEditorFontSizeSelection(editor, size));
-  appendEditorFontSizeSplitSelect(editor, toolbar, size);
-  appendEditorColorSplitButton(editor, toolbar);
+  const sizeSplit = appendEditorFontSizeSplitSelect(editor, toolbar, size);
+  const applySize = sizeSplit.querySelector(".cc98-rebuild-font-size-apply");
+  applyRebornIcon(applySize, "text-size", applySize.title, 16);
+  const colorSplit = appendEditorColorSplitButton(editor, toolbar);
+  applyRebornIcon(
+    colorSplit.querySelector(".cc98-rebuild-message-editor-color-label"),
+    "baseline",
+    null,
+    16
+  );
 
   const footer = createElement("div", "cc98-rebuild-message-editor-footer");
   const send = createButton("cc98-rebuild-message-editor-send", "发送", (event) => {
@@ -24898,10 +24985,7 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
     const format = createButton("cc98-rebuild-message-editor-button", "格式", () => {
       toolbar.hidden = !toolbar.hidden;
       format.setAttribute("aria-expanded", String(!toolbar.hidden));
-      if (toolbar.hidden) {
-        preview.hidden = true;
-        editor.classList.remove("cc98-rebuild-message-preview-open");
-      }
+      if (toolbar.hidden) togglePreview(false);
     });
     format.type = "button";
     format.setAttribute("aria-expanded", "false");
@@ -30148,9 +30232,10 @@ function syncHomeHotStats() {
 }
 
 function renderHomeTopicCard(item, section, index, hotOnly) {
-  const card = renderTopicCard(item);
+  const homeHot = isHotHomeSection(section);
+  const card = renderTopicCard(item, { homeHot });
   card.dataset.itemKey = `home-topic:${item.href || `${section.title}:${index}:${item.title}`}`;
-  if (item.rank && isHotHomeSection(section) && !card.classList.contains("cc98-rebuild-blocked")) {
+  if (item.rank && homeHot && !card.classList.contains("cc98-rebuild-blocked")) {
     const id = getHomeHotRankItemKey(item).match(/^topic:(\d+)$/)?.[1];
     if (id) {
       const stats = createHomeHotStats(id);
@@ -30158,7 +30243,7 @@ function renderHomeTopicCard(item, section, index, hotOnly) {
       card.append(stats);
     }
   }
-  if (hotOnly && isHotHomeSection(section)) {
+  if (hotOnly && homeHot) {
     const title = card.querySelector(".cc98-rebuild-card-title");
     if (title instanceof HTMLAnchorElement) title.title = item.title || "";
   }
@@ -30527,17 +30612,178 @@ function createNewTopicModeControls() {
   return panel;
 }
 
+function getFocusFilterRoute(href) {
+  return getCc98RoutePathFromHref(href).split(/[?#]/, 1)[0].replace(/\/$/, "").toLowerCase();
+}
+
+function syncFocusControls(sideColumn, root) {
+  let panel = sideColumn.querySelector(".cc98-rebuild-focus-controls");
+  const tabs = [...root.querySelectorAll(".focus-nav a[href]")]
+    .map((link) => ({
+      route: getFocusFilterRoute(link.getAttribute("href")),
+      text: cleanupPostText(link.textContent)
+    }))
+    .filter(({ route, text }) => /^\/focus\/(board|user|favorite)$/.test(route) && text);
+  if (!tabs.length) {
+    panel?.remove();
+    return;
+  }
+  const route = getFocusFilterRoute(location.href);
+  const activeRoute = route === "/focus" ? "/focus/board" : route;
+  const sourceBoards =
+    activeRoute === "/focus/board"
+      ? [...root.querySelectorAll(".focus-board-area .focus-board[id^='focusBoard_']")]
+      : [];
+  const boards = sourceBoards
+    .map((source) => ({
+      id: source.id.match(/^focusBoard_(\d+)$/)?.[1],
+      text: cleanupPostText(source.textContent)
+    }))
+    .filter(({ id, text }) => id && text);
+  const signature = JSON.stringify([tabs, boards]);
+  if (panel?.dataset.focusControls !== signature) {
+    const next = createElement(
+      "section",
+      "cc98-rebuild-new-topic-controls cc98-rebuild-focus-controls"
+    );
+    next.dataset.focusControls = signature;
+    next.setAttribute("aria-label", "关注筛选");
+    const heading = createElement("div", "cc98-rebuild-new-topic-controls-heading");
+    heading.append(createElement("strong", "", "关注筛选"));
+    const tabGroup = createElement("nav", "cc98-rebuild-new-topic-mode-group");
+    tabGroup.setAttribute("aria-label", "关注分类");
+    for (const { route, text } of tabs) {
+      const link = createElement("a", "cc98-rebuild-new-topic-mode", text);
+      link.href = buildCc98RouteHref(route);
+      link.dataset.focusRoute = route;
+      link.dataset.cc98RebuildNoNewTab = "true";
+      link.addEventListener("click", (event) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          isWebVpnHost() ||
+          lastSettings?.openLinksInNewTab
+        ) {
+          return;
+        }
+        const source = [...root.querySelectorAll(".focus-nav a[href]")].find(
+          (anchor) => getFocusFilterRoute(anchor.getAttribute("href")) === route
+        );
+        if (!source) return;
+        event.preventDefault();
+        triggerOriginalControl(source);
+      });
+      tabGroup.append(link);
+    }
+    next.append(heading, tabGroup);
+    if (boards.length) {
+      const boardLink = createElement("a", "cc98-rebuild-new-topic-refresh", "进入版面");
+      boardLink.dataset.focusOpenBoard = "true";
+      heading.append(boardLink);
+      const boardGroup = createElement("div", "cc98-rebuild-focus-board-options");
+      boardGroup.setAttribute("role", "group");
+      boardGroup.setAttribute("aria-label", "关注版面筛选");
+      for (const { id, text } of boards) {
+        const button = createButton("cc98-rebuild-new-topic-mode", text, () => {
+          const source = document.getElementById(`focusBoard_${id}`);
+          if (!root.contains(source)) return;
+          triggerOriginalControl(source);
+          syncFocusControls(sideColumn, root);
+        });
+        button.dataset.focusBoard = id;
+        if (id !== "0") {
+          button.addEventListener("dblclick", () =>
+            navigateToRebuiltHref(buildCc98RouteHref(`/board/${id}`))
+          );
+        }
+        boardGroup.append(button);
+      }
+      next.append(boardGroup);
+    }
+    if (panel) panel.replaceWith(next);
+    else sideColumn.querySelector("summary")?.after(next);
+    panel = next;
+  }
+
+  for (const link of panel.querySelectorAll("[data-focus-route]")) {
+    const active = link.dataset.focusRoute === activeRoute;
+    link.classList.toggle("is-active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  const activeBoard = sourceBoards.find((entry) => entry.classList.contains("focus-hover"));
+  const activeId = activeBoard?.id.match(/^focusBoard_(\d+)$/)?.[1] || "0";
+  for (const button of panel.querySelectorAll("[data-focus-board]")) {
+    const active = button.dataset.focusBoard === activeId;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  const boardLink = panel.querySelector("[data-focus-open-board]");
+  if (boardLink) {
+    boardLink.hidden = activeId === "0";
+    if (boardLink.hidden) boardLink.removeAttribute("href");
+    else boardLink.href = buildCc98RouteHref(`/board/${activeId}`);
+  }
+}
+
+let watchedFocusRoot = null;
+let focusSyncFrame = 0;
+let focusSourceObserver = null;
+
+function watchNativeFocusRoot(root) {
+  if (root === watchedFocusRoot) return;
+  focusSourceObserver?.disconnect();
+  focusSourceObserver = null;
+  if (focusSyncFrame) cancelAnimationFrame(focusSyncFrame);
+  focusSyncFrame = 0;
+  watchedFocusRoot = root;
+  if (root) {
+    focusSourceObserver = new MutationObserver(() => {
+      if (focusSyncFrame) return;
+      focusSyncFrame = requestAnimationFrame(() => {
+        focusSyncFrame = 0;
+        if (!syncMountedFocusFeed()) scheduleRebuild({ automatic: true });
+      });
+    });
+    focusSourceObserver.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class"]
+    });
+  }
+}
+
+function renderFocusFeedEmpty(feed, root, count) {
+  if (count) return;
+  const nativeMessage = cleanupPostText(
+    root.querySelector(".focus-empty, .noResultText")?.textContent
+  );
+  const current = feed.querySelector(".cc98-rebuild-empty-state");
+  if (current && (current.querySelector("p")?.textContent || "") === nativeMessage) return;
+  const empty = createElement("section", "cc98-rebuild-empty-state");
+  empty.append(createElement("h2", "", "暂时没有帖子"));
+  if (nativeMessage) empty.append(createElement("p", "", nativeMessage));
+  if (current) current.replaceWith(empty);
+  else feed.append(empty);
+}
+
 function renderTopics(app) {
   const pageKind = getPageKind();
   const isSearchPage = pageKind === "search";
+  const focusRoot = getNativeFocusRoot();
   const hasReadLaterSidebar = isReadLaterSidebarTopicsPage() || isSearchPage;
   if (isNewTopicsPage()) {
     scheduleNewTopicEntryAutoRefresh();
   }
-  const topics = getTopicItems();
+  const topics = getTopicItems(focusRoot || document);
   const searchKeyword = isSearchPage ? getCurrentSearchKeyword() : "";
   const sortedTopics = isSearchPage ? sortSearchTopicItems(topics, searchKeyword) : topics;
-  if (!topics.length && !isSearchPage) {
+  if (!topics.length && !isSearchPage && !focusRoot) {
     const nativeEmptyMessage = cleanupPostText(
       document.querySelector(
         ".noResultText, .focus-empty, [class*='emptyResult'], [class*='noResult']"
@@ -30594,6 +30840,7 @@ function renderTopics(app) {
       feed.append(card);
     });
   }
+  if (focusRoot) renderFocusFeedEmpty(feed, focusRoot, topics.length);
   if (hasReadLaterSidebar) {
     const layout = createElement("div", "cc98-rebuild-topics-read-later-layout");
     feed.classList.add("cc98-rebuild-topics-read-later-feed");
@@ -30611,6 +30858,7 @@ function renderTopics(app) {
       sideColumn.append(modeControls);
       layout.classList.add("has-new-topic-controls");
     }
+    if (focusRoot) syncFocusControls(sideColumn, focusRoot);
     sideColumn.append(readLaterSidebar, createRebuiltBackToTopControl());
     layout.append(feed, sideColumn);
     app.append(layout);
@@ -30866,7 +31114,55 @@ function renderBoards(app) {
   });
 }
 
-function showEmbeddedBlacklistPanel(router, panel, app, navSource) {
+function restoreNativeUserNavCurrent(nav) {
+  nav.querySelectorAll("[data-cc98-native-user-current]").forEach((link) => {
+    if (
+      link.classList.contains("user-center-navigation-active") &&
+      !link.hasAttribute("aria-current")
+    ) {
+      link.setAttribute("aria-current", "page");
+    }
+    link.removeAttribute("data-cc98-native-user-current");
+  });
+}
+
+function syncEmbeddedUserCenterNav(app) {
+  const { nav } = getUserSettingsShellParts(app);
+  const settingsOpen = !!app?.querySelector(".cc98-rebuild-user-settings-panel:not([hidden])");
+  const blacklistOpen =
+    !settingsOpen && !!app?.querySelector(".cc98-rebuild-user-blacklist-panel:not([hidden])");
+  const hasManagedSelection = settingsOpen || blacklistOpen;
+  if (nav) {
+    nav.toggleAttribute("data-cc98-user-subpanel-open", hasManagedSelection);
+    for (const [selector, active] of [
+      [".cc98-rebuild-settings-nav-entry", settingsOpen],
+      [".cc98-rebuild-blacklist-nav-entry", blacklistOpen]
+    ]) {
+      nav.querySelectorAll(selector).forEach((entry) => {
+        entry.classList.toggle("is-active", active);
+        if (active) entry.setAttribute("aria-current", "page");
+        else entry.removeAttribute("aria-current");
+      });
+    }
+    if (hasManagedSelection) {
+      // React owns the route class. Only suppress the native current announcement
+      // while its page is covered by an extension panel.
+      nav
+        .querySelectorAll(".user-center-navigation-active[aria-current='page']")
+        .forEach((link) => {
+          link.setAttribute("data-cc98-native-user-current", "");
+          link.removeAttribute("aria-current");
+        });
+    } else {
+      restoreNativeUserNavCurrent(nav);
+    }
+  }
+  const settingsLink = app?.querySelector(".cc98-rebuild-nav [data-cc98-settings-link]");
+  if (settingsOpen) settingsLink?.setAttribute("aria-current", "page");
+  else settingsLink?.removeAttribute("aria-current");
+}
+
+function showEmbeddedBlacklistPanel(router, panel, app) {
   const settingsPanel = app?.querySelector(".cc98-rebuild-user-settings-panel");
   if (settingsPanel && !settingsPanel.hidden) {
     if (!lastSettings.enabled || !lastSettings.rebuildUi) {
@@ -30883,13 +31179,8 @@ function showEmbeddedBlacklistPanel(router, panel, app, navSource) {
   router.hidden = true;
   router.dataset.cc98EmbeddedBlacklistHidden = "true";
   panel.hidden = false;
-  navSource?.querySelectorAll?.(".cc98-rebuild-blacklist-nav-entry").forEach((entry) => {
-    entry.classList.add("is-active");
-  });
-  const title = app?.querySelector?.(".cc98-rebuild-user-hero h1");
-  if (title) {
-    title.textContent = "屏蔽规则";
-  }
+  syncEmbeddedUserCenterNav(app);
+  updateUserCenterHero(app);
 }
 
 function hideEmbeddedBlacklistPanel(router, panel, app) {
@@ -30901,16 +31192,11 @@ function hideEmbeddedBlacklistPanel(router, panel, app) {
   if (panel instanceof HTMLElement) {
     panel.hidden = true;
   }
-  panel
-    ?.closest?.(".cc98-rebuild-user-layout")
-    ?.querySelectorAll?.(".cc98-rebuild-blacklist-nav-entry")
-    .forEach((entry) => {
-      entry.classList.remove("is-active");
-    });
+  syncEmbeddedUserCenterNav(app);
   updateUserCenterHero(app);
 }
 
-function createBlacklistNavLink(router = null, panel = null, app = null, navSource = null) {
+function createBlacklistNavLink(router = null, panel = null, app = null) {
   const link = createElement("button", "fa fa-ban cc98-rebuild-blacklist-nav-entry");
   link.type = "button";
   const label = createElement("span", "center-nav-item", "屏蔽规则");
@@ -30918,7 +31204,7 @@ function createBlacklistNavLink(router = null, panel = null, app = null, navSour
   link.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    showEmbeddedBlacklistPanel(router, panel, app, navSource);
+    showEmbeddedBlacklistPanel(router, panel, app);
   });
   return link;
 }
@@ -30930,7 +31216,7 @@ function injectBlacklistUserNavEntry(navSource, router = null, panel = null, app
   ) {
     return;
   }
-  const link = createBlacklistNavLink(router, panel, app, navSource);
+  const link = createBlacklistNavLink(router, panel, app);
   const controls = [...navSource.querySelectorAll("a, button, li, div")].filter(
     (node) => node instanceof HTMLElement
   );
@@ -30979,16 +31265,7 @@ function hideEmbeddedUserSettingsPanel(router, panel, app) {
     delete router.dataset.cc98EmbeddedSettingsHidden;
   }
   if (panel instanceof HTMLElement) panel.hidden = true;
-  app
-    ?.querySelectorAll(".cc98-rebuild-native-user-nav, .cc98-rebuild-user-nav")
-    .forEach((nav) => delete nav.dataset.cc98SettingsOpen);
-  app?.querySelectorAll(".cc98-rebuild-settings-nav-entry").forEach((entry) => {
-    entry.classList.remove("is-active");
-    entry.removeAttribute("aria-current");
-  });
-  app
-    ?.querySelector(".cc98-rebuild-nav [data-cc98-settings-link]")
-    ?.removeAttribute("aria-current");
+  syncEmbeddedUserCenterNav(app);
   updateUserCenterHero(app);
   if (app?.isConnected && app.dataset.routeKey === getRoutePageKey()) {
     releaseRebuildTransitionVeil({ immediate: true });
@@ -31023,21 +31300,11 @@ function showEmbeddedUserSettingsPanel(router, panel, app, navSource) {
   app.querySelectorAll(".cc98-rebuild-user-blacklist-panel").forEach((node) => {
     node.hidden = true;
   });
-  navSource
-    .querySelectorAll(".cc98-rebuild-blacklist-nav-entry")
-    .forEach((node) => node.classList.remove("is-active"));
   router.hidden = true;
   delete router.dataset.cc98EmbeddedBlacklistHidden;
   router.dataset.cc98EmbeddedSettingsHidden = "true";
   panel.hidden = false;
-  navSource.dataset.cc98SettingsOpen = "true";
-  navSource.querySelectorAll(".cc98-rebuild-settings-nav-entry").forEach((entry) => {
-    entry.classList.add("is-active");
-    entry.setAttribute("aria-current", "page");
-  });
-  app
-    .querySelector(".cc98-rebuild-nav [data-cc98-settings-link]")
-    ?.setAttribute("aria-current", "page");
+  syncEmbeddedUserCenterNav(app);
   if (!panel.firstElementChild) {
     const standalone = standaloneForumSettingsLink(
       "打开插件设置 ↗",
@@ -31076,8 +31343,7 @@ function showEmbeddedUserSettingsPanel(router, panel, app, navSource) {
           showEmbeddedBlacklistPanel(
             router,
             app.querySelector(".cc98-rebuild-user-blacklist-panel"),
-            app,
-            navSource
+            app
           );
         }
       };
@@ -31298,7 +31564,7 @@ function renderUserCenter(app) {
       main.append(actionGrid);
     }
     const panel = createEmbeddedBlacklistPanel();
-    nav.append(createBlacklistNavLink(main, panel, app, nav));
+    nav.append(createBlacklistNavLink(main, panel, app));
     const settingsPanel = createEmbeddedUserSettingsPanel();
     injectUserSettingsNavEntry(nav);
     const host = createElement("div", "cc98-rebuild-user-router-host");
@@ -31306,7 +31572,7 @@ function renderUserCenter(app) {
     layout.append(nav, host);
     app.append(layout);
     if (embeddedBlacklistOpenPath === getCurrentCc98RoutePath()) {
-      showEmbeddedBlacklistPanel(main, panel, app, nav);
+      showEmbeddedBlacklistPanel(main, panel, app);
     }
     if (isUserSettingsRoute()) showEmbeddedUserSettingsPanel(main, settingsPanel, app, nav);
     nav.addEventListener("click", (event) => {
@@ -31341,7 +31607,7 @@ function renderUserCenter(app) {
   layout.append(navSource, host);
   app.append(layout);
   if (embeddedBlacklistOpenPath === getCurrentCc98RoutePath()) {
-    showEmbeddedBlacklistPanel(router, panel, app, navSource);
+    showEmbeddedBlacklistPanel(router, panel, app);
   }
   if (isUserSettingsRoute()) showEmbeddedUserSettingsPanel(router, settingsPanel, app, navSource);
 }
@@ -32693,7 +32959,7 @@ function renderBlacklistGroup(group) {
     count.min = "0";
     count.max = "100000";
     count.step = "1";
-    count.value = "3";
+    count.placeholder = "次数";
     count.required = true;
     count.setAttribute("aria-label", "匹配次数");
     const add = createElement("button", "cc98-rebuild-search-submit", "添加规则");
@@ -32742,7 +33008,7 @@ function renderBlacklistGroup(group) {
     threshold.step = "any";
     threshold.min = "-1000000000";
     threshold.max = "1000000000";
-    threshold.value = "-3";
+    threshold.placeholder = "阈值";
     threshold.required = true;
     threshold.setAttribute("aria-label", "指标阈值");
     const save = createElement("button", "cc98-rebuild-search-submit", "添加数值规则");
@@ -32769,7 +33035,7 @@ function renderBlacklistGroup(group) {
     metric.addEventListener("change", () => {
       guard.hidden = metric.value !== "赞踩比";
       compare.value = metric.value === "踩" ? ">" : metric.value === "赞踩总数" ? ">=" : "<";
-      threshold.value = metric.value === "风评" ? "-3" : metric.value === "赞踩比" ? "0.5" : "20";
+      threshold.value = metric.value === "风评" ? "" : metric.value === "赞踩比" ? "0.5" : "20";
     });
     numeric.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -33548,6 +33814,7 @@ function refreshRebuiltFromLoadedNativeContent() {
   // Native infinite-loading updates the existing virtual feed. Recreating its
   // shell would expose an empty spacer-only tree until the next animation frame.
   if (syncMountedNewTopicsFeed()) return;
+  if (syncMountedFocusFeed()) return;
 
   const interactionRevision = seamlessScrollInteractionRevision;
   const scrollState = captureSeamlessRebuildScrollState();
@@ -33606,6 +33873,14 @@ function getNativeRouteRenderState(kind) {
       );
     });
     if (!ready && topic?.tracePostId && getTopicTraceOutcome()) ready = true;
+  }
+  if (kind === "topics") {
+    // Focus tabs can have an empty result. The mounted native list still owns the tab.
+    const focusList = getNativeFocusRoot()?.querySelector(".focus-topic-topicArea");
+    if (focusList) {
+      nodes.push(focusList);
+      ready = true;
+    }
   }
   const empty = document.querySelector("#noResultBoard, .noResultText, .no-topic");
   if (empty && !empty.closest("#cc98-comfort-app")) {
@@ -33747,6 +34022,9 @@ function renderPendingPageContent(app, kind) {
 function renderRebuiltUi(options = {}) {
   if (!isHomeLiveActive()) homeLiveController?.stop();
   syncTopicDrawer();
+  watchNativeFocusRoot(
+    lastSettings?.enabled && lastSettings.rebuildUi ? getNativeFocusRoot() : null
+  );
   if (!isNewTopicsPage() || !lastSettings?.enabled || !lastSettings.rebuildUi) {
     globalThis.CC98RebornNewTopicsVirtual?.destroy();
     clearNativeTopicItemCache();
@@ -34571,6 +34849,78 @@ function reconcileCardFeed(feed, entries) {
   });
 }
 
+function syncTopicFeedCards(feed, items, replaceMissing = false) {
+  const mounted = new Map([...feed.children].map((card) => [card.dataset.itemKey, card]));
+  // Resolve the current account once for this batch, not once per card.
+  const savedKeys = new Set(readReadLaterItems().map((item) => item.key));
+  items.forEach((item, index) => {
+    const key = `topic:${item.href}`;
+    let card = mounted.get(key);
+    mounted.delete(key);
+    const reason = card ? shouldBlockRebuiltItem(item) : "";
+    const blocked = reason && !isBlacklistItemRevealed(item);
+    const state =
+      card &&
+      getTopicCardRenderState(
+        item,
+        reason,
+        !blocked && savedKeys.has(getReadLaterKeyFromHref(item.href))
+      );
+    // Reuse unchanged cards, including their loaded media and focused controls.
+    if (!state || topicCardRenderStates.get(card) !== state) {
+      const next = renderTopicCard(item);
+      next.dataset.itemKey = key;
+      if (!card) {
+        feed.append(next);
+        card = next;
+      } else if (!card.isEqualNode(next)) {
+        card.replaceWith(next);
+        card = next;
+      } else {
+        topicCardRenderStates.set(card, topicCardRenderStates.get(next));
+      }
+    }
+    if (replaceMissing && feed.children[index] !== card) {
+      feed.insertBefore(card, feed.children[index] || null);
+    }
+  });
+  // Focus can replace its results; ordinary infinite feeds intentionally only append.
+  if (replaceMissing) {
+    for (const node of mounted.values()) node.remove();
+  }
+}
+
+function syncMountedFocusFeed(app = document.querySelector("#cc98-comfort-app")) {
+  const root = getNativeFocusRoot();
+  if (
+    !root ||
+    isRebuilding ||
+    nativeRouteRebuildPending ||
+    !lastSettings?.enabled ||
+    !lastSettings.rebuildUi ||
+    app?.dataset.routeKey !== getRoutePageKey()
+  ) {
+    return false;
+  }
+  const feed = app.querySelector('[data-feed-kind="topics"]');
+  const sideColumn = app.querySelector(".cc98-rebuild-topics-side-column");
+  if (!feed || !sideColumn) return false;
+  watchNativeFocusRoot(root);
+  syncFocusControls(sideColumn, root);
+  const items = getTopicItems(root);
+  if (items.length || !feed.querySelector(".cc98-rebuild-empty-state")) {
+    syncTopicFeedCards(feed, items, true);
+  }
+  renderFocusFeedEmpty(feed, root, items.length);
+  rememberSeamlessNativeContentSignature();
+  committedNativeRoute = {
+    routeKey: getRoutePageKey(),
+    kind: "topics",
+    ...getNativeRouteRenderState("topics")
+  };
+  return true;
+}
+
 function syncRebuiltContent() {
   syncHomeLive();
   globalThis.CC98RebornTopicLive?.sync();
@@ -34633,32 +34983,7 @@ function syncRebuiltContent() {
       globalThis.CC98RebornNewTopicsVirtual.update(feed, getTopicItems(), { refresh: true });
       return;
     }
-    const mounted = new Map([...feed.children].map((card) => [card.dataset.itemKey, card]));
-    // Resolve the current account and its saved topics once for this sync, not
-    // once per card. This snapshot never survives the synchronous batch.
-    const savedKeys = new Set(readReadLaterItems().map((item) => item.key));
-    getTopicItems().forEach((item) => {
-      const key = `topic:${item.href}`;
-      const existing = mounted.get(key);
-      const reason = existing ? shouldBlockRebuiltItem(item) : "";
-      const blocked = reason && !isBlacklistItemRevealed(item);
-      const state =
-        existing &&
-        getTopicCardRenderState(
-          item,
-          reason,
-          !blocked && savedKeys.has(getReadLaterKeyFromHref(item.href))
-        );
-      // Native infinite feeds append frequently. Keep unchanged mounted cards,
-      // including their loaded images, ASCII decorations and focused controls.
-      if (state && topicCardRenderStates.get(existing) === state) return;
-      const next = renderTopicCard(item);
-      if (!upsertCard(feed, key, next) && existing) {
-        // A changed input can produce identical visible DOM (for example a
-        // revealed filter result). Remember it even when upsert keeps the node.
-        topicCardRenderStates.set(existing, topicCardRenderStates.get(next));
-      }
-    });
+    if (!syncMountedFocusFeed(app)) syncTopicFeedCards(feed, getTopicItems());
     return;
   }
 
@@ -35531,7 +35856,7 @@ globalThis.CC98RebornConversation?.configure?.({
   getPostSignatureContent,
   findPostVoteContentNode,
   findPostLotteryContentNode,
-  getTopicPageNumberFromHref,
+  getNativeTopicPageLinks,
   getTopicPathTarget,
   makeWebVpnCc98ResourceUrl,
   shouldBlockRebuiltItem,
@@ -35588,6 +35913,33 @@ globalThis.CC98RebornMentionDirectory?.configure?.({
 const readingAccountContext = {
   ownerId: () => (hasVisibleCc98GuestLoginEntry() ? "" : getCurrentReadLaterUserId()),
   enabled: () => Boolean(lastSettings?.enabled && lastSettings.rebuildUi)
+};
+globalThis.CC98RebornUserNotes?.configure?.({
+  ...readingAccountContext,
+  route: getCurrentCc98RoutePath
+});
+globalThis.CC98RebornContentFilter?.configure?.({
+  scheduleRebuild,
+  scheduleFiltering,
+  isLegacyQuoteStyle
+});
+globalThis.CC98RebornSemanticFilter?.configure?.({
+  scheduleRebuild,
+  scheduleFiltering,
+  getAccount: getCurrentCc98WebAccount
+});
+// The drawer runs separately in the same extension world, including in the reader frame.
+// Resolve these services at click time so the drawer need not wait for the reader bundle.
+globalThis.CC98RebornTopicDrawerContext = {
+  ownerId: readingAccountContext.ownerId,
+  isLinkedImageClick: (event) => Boolean(getLinkedImageAction(getImageViewerEventImage(event))),
+  closeImageLinkMenu,
+  getOriginalPostQuoteTargetFromLink,
+  getSameTopicFloorFromLink,
+  scrollToRebuiltFloor,
+  captureSeamlessRebuildScrollState,
+  restoreSeamlessRebuildScrollState,
+  requestSecurityWatermarkRedraw
 };
 globalThis.CC98RebornPrivateMessagePins?.configure?.({
   ...readingAccountContext,

@@ -151,7 +151,8 @@ async function main() {
             const item = getPostItems().find((item) => item.index === floor);
             return {
               reason: item ? shouldBlockRebuiltItem(item) : "missing item",
-              metrics: item?.metrics
+              metrics: item?.metrics,
+              pending: CC98RebornContentFilter.status().pending
             };
           }
         });
@@ -242,8 +243,8 @@ async function main() {
     }
     async function settled(floor) {
       for (let i = 0; i < 100; i++) {
-        const reason = await blocked(floor);
-        if (!reason.startsWith("正在检查")) return reason;
+        const { reason, pending } = await contentState(floor);
+        if (!pending) return reason;
         await page.waitForTimeout(100);
       }
       throw new Error("Content rule did not finish");
@@ -293,13 +294,14 @@ async function main() {
           target: { tabId: tab.id },
           func: () => {
             const html = "<p>ABCabc</p>";
-            return [undefined, 9].map((dislikes) =>
+            const reasons = [undefined, 9].map((dislikes) =>
               CC98RebornContentFilter.reason({
                 type: "post",
                 contentHtml: html,
                 metrics: { dislikes }
               })
             );
+            return { reasons, pending: CC98RebornContentFilter.status().pending };
           }
         });
         return result[0].result;
@@ -307,12 +309,13 @@ async function main() {
     let probed;
     for (let i = 0; i < 40; i++) {
       probed = await probe();
-      if (probed.every((value) => !value.startsWith("正在检查"))) break;
+      if (!probed.pending) break;
       await page.waitForTimeout(100);
     }
-    assert.equal(probed[0], "");
+    assert.equal(probed.pending, 0);
+    assert.equal(probed.reasons[0], "");
     assert.match(
-      probed[1],
+      probed.reasons[1],
       /内容规则/,
       "regex cache separates identical texts with different metrics"
     );

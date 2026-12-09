@@ -421,25 +421,27 @@
   outline: 2px solid var(--cc98-comfort-accent);
   outline-offset: 2px;
 }
-:root.cc98-comfort .cc98-topic-drawer-panel .cc98-topic-drawer-refresh {
+:root.cc98-comfort
+  .cc98-topic-drawer-header
+  :is(.cc98-topic-drawer-refresh, .cc98-topic-drawer-close) {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
+  /* Override the forum-wide comfort button skin without changing the focus outline. */
+  border: 0 !important;
+  background: transparent !important;
 }
-:root.cc98-comfort .cc98-topic-drawer-refresh:hover:not([aria-disabled="true"]) {
-  border-color: var(--cc98-comfort-accent);
-  color: var(--cc98-comfort-accent);
+:root.cc98-comfort
+  .cc98-topic-drawer-header
+  :is(.cc98-topic-drawer-refresh, .cc98-topic-drawer-close):hover:not([aria-disabled="true"]) {
+  color: var(--cc98-comfort-accent) !important;
 }
 :root.cc98-comfort .cc98-topic-drawer-refresh[aria-disabled="true"] {
   opacity: 0.55;
   cursor: wait;
-}
-:root.cc98-comfort .cc98-topic-drawer-panel .cc98-topic-drawer-close {
-  font-size: 20px;
-  line-height: 1;
 }
 :root.cc98-comfort .cc98-topic-drawer-content {
   position: relative;

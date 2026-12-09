@@ -200,6 +200,7 @@ async function run() {
   try {
     await ctx.setOffline(true);
     const requests = [];
+    const extensionPageOffsets = [];
     const vpnQueries = [];
     const overlapRequests = [];
     const pagedRequests = [];
@@ -378,16 +379,17 @@ async function run() {
           if (source !== expectedSource) return route.fulfill({ status: 403, json: {} });
           if (from !== 0 && from !== 10 && from !== 20 && from !== 30)
             return route.fulfill({ status: 400, json: {} });
-          if (from === 10 && ["分页受限", "迟到分页"].includes(q)) {
+          if (from === 10 && ["分页受限", "持续受限", "迟到分页"].includes(q)) {
             const attempts = pagedRequests.filter(
               (request) =>
                 request.pagination === pagination && request.q === q && request.from === from
             ).length;
-            if (attempts === 1) return route.fulfill({ status: 403, json: {} });
-            if (q === "分页受限") {
+            if (attempts <= (q === "持续受限" ? 2 : 1))
+              return route.fulfill({ status: 403, json: {} });
+            if (q !== "迟到分页") {
               return route.fulfill({
                 json: {
-                  data: [{ id: 82380, name: "分页受限重试命中" }],
+                  data: [{ id: 82380, name: q + "重试命中" }],
                   count: 11,
                   from,
                   size,
@@ -431,12 +433,15 @@ async function run() {
         if (source === "other-editor")
           return route.fulfill({ json: { data: [{ id: 814, name: keyword + "其他编辑器" }] } });
         if (!native || keyword === "禁止") return route.fulfill({ status: 403, json: {} });
-        if (keyword === "原站可重试") {
+        if (["原站可重试", "原站暂断", "原站取消"].includes(keyword)) {
           const attempts = overlapRequests.filter((request) => request.keyword === keyword);
-          if (attempts.length === 1) return route.fulfill({ status: 403, json: {} });
+          if (attempts.length === 1)
+            return keyword === "原站暂断"
+              ? route.abort("failed")
+              : route.fulfill({ status: 403, json: {} });
           return route.fulfill({
             json: {
-              data: [{ id: 82412, name: "原站重试命中" }],
+              data: [{ id: 82412, name: keyword + "命中" }],
               count: 1,
               from: 0,
               size: 10,
@@ -494,9 +499,15 @@ async function run() {
         data = null;
       } else if (u.pathname === "/user/search") {
         assert.equal(route.request().method(), "GET");
-        assert.equal(u.searchParams.get("from"), "0");
-        assert.equal(u.searchParams.get("size"), "10");
         const q = u.searchParams.get("keyword");
+        const offset = u.searchParams.get("from");
+        if (!onVpn && q === "仅扩展翻页") {
+          assert(["0", "10"].includes(offset), "only the fixture's two offsets are valid");
+          extensionPageOffsets.push(Number(offset));
+        } else {
+          assert.equal(offset, "0", "only the pagination fixture should request another page");
+        }
+        assert.equal(u.searchParams.get("size"), "10");
         if (onVpn) {
           vpnQueries.push(q);
           assert.equal(route.request().headers().authorization, undefined);
@@ -516,12 +527,20 @@ async function run() {
         if (q === "可重试" || q === "1110") {
           initialRetries.push({ q, url: u.href, auth: route.request().headers().authorization });
           const attempts = initialRetries.filter((request) => request.q === q).length;
-          if (attempts <= (q === "可重试" ? 2 : 1)) status = 403;
+          if (attempts <= (q === "可重试" ? 3 : 1)) status = 403;
           else
             data = {
               count: 1,
               data: [{ id: 82401, name: q === "可重试" ? "可重试命中" : "1110重试命中" }]
             };
+        }
+        if (q === "仅扩展翻页") {
+          const from = Number(offset);
+          data = {
+            count: 11,
+            from,
+            data: from === 0 ? tenUsers(q) : [{ id: 82460, name: q + "后页" }]
+          };
         }
         if (q === "你好") data = { count: 11, data: [user(2)] };
         if (["失联", "单独命中", "号同"].includes(q)) {
@@ -692,17 +711,17 @@ async function run() {
     await write(source, "@可重试");
     await list.getByText("当前查询未获授权").waitFor();
     await page.waitForTimeout(250);
-    assert.equal(initialRetries.filter(({ q }) => q === "可重试").length, 1);
+    assert.equal(initialRetries.filter(({ q }) => q === "可重试").length, 2);
     const retryFirst = list.getByRole("button", { name: /重试/ });
     await retryFirst.waitFor();
-    const secondDenial = page.waitForResponse((response) => {
+    const thirdDenial = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname === "/user/search" && url.searchParams.get("keyword") === "可重试";
     });
     await page.keyboard.down("Alt");
     try {
       await page.keyboard.down("Enter");
-      assert.equal((await secondDenial).status(), 403);
+      assert.equal((await thirdDenial).status(), 403);
       await retryFirst.waitFor();
       // Holding Enter produces a repeated keydown rather than a new explicit action.
       await page.keyboard.down("Enter");
@@ -711,13 +730,11 @@ async function run() {
       await page.keyboard.up("Alt");
     }
     await page.waitForTimeout(250);
-    assert.equal(initialRetries.filter(({ q }) => q === "可重试").length, 2);
+    assert.equal(initialRetries.filter(({ q }) => q === "可重试").length, 3);
     await retryFirst.click();
     await ready("可重试命中");
     const repeatedInitialRequest = initialRetries.filter(({ q }) => q === "可重试");
-    assert.equal(repeatedInitialRequest.length, 3);
-    assert.deepEqual(repeatedInitialRequest[1], repeatedInitialRequest[0]);
-    assert.deepEqual(repeatedInitialRequest[2], repeatedInitialRequest[0]);
+    assert.deepEqual(repeatedInitialRequest, Array(4).fill(repeatedInitialRequest[0]));
     assert.equal(repeatedInitialRequest[0].auth, "Bearer offline-fixture");
     await list.getByRole("option").filter({ hasText: "可重试命中" }).click();
     await verify("@可重试命中 ");
@@ -731,16 +748,24 @@ async function run() {
       await names(),
       hits1109.map((u) => u.name)
     );
-    assert.equal(await list.locator(".mention-status").count(), 0);
+    await list.getByText("已加载 10 / 38 条匹配").waitFor();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await verify("@1109同学1 ");
     await write(visual, "@1110");
     await ready("按 UID 找到的用户");
-    await list.getByText("用户名模糊查询未获授权").waitFor();
-    await list.getByRole("button", { name: /重试/ }).click();
     await ready("1110重试命中");
     assert.deepEqual(await names(), ["按 UID 找到的用户", "1110重试命中"]);
+    await write(source, "@仅扩展翻页");
+    await ready("仅扩展翻页匹配9");
+    await list.getByText("已加载 10 / 11 条匹配").waitFor();
+    await page.waitForTimeout(350);
+    assert.deepEqual(extensionPageOffsets, [0], "no second page before the user scrolls");
+    await list.evaluate((panel) => {
+      panel.scrollTop = panel.scrollHeight;
+    });
+    await ready("仅扩展翻页后页");
+    assert.deepEqual(extensionPageOffsets, [0, 10], "scroll requests exactly the next page");
     await write(source, "@服务故障");
     await list.getByText("未能取得用户列表，可继续手动输入").waitFor();
     await write(visual, "@重登");
@@ -822,16 +847,21 @@ async function run() {
     );
     await pairedWrite(pairedLower, "@空匹配");
     await pairedList.getByText("没有匹配的用户").waitFor();
+    assert.deepEqual(
+      overlapRequests.filter(({ keyword }) => keyword === "空匹配").map(({ source }) => source),
+      ["forum-editor"]
+    );
     await pairedWrite(pairedLower, "@禁止");
     await pairedList.getByText("当前查询未获授权").waitFor();
+    assert.deepEqual(
+      overlapRequests.filter(({ keyword }) => keyword === "禁止").map(({ source }) => source),
+      ["forum-editor", "forum-editor"],
+      "persistent 403 stops after one automatic retry"
+    );
     await pairedWrite(pairedLower, "@原站可重试");
-    await pairedList.getByText("当前查询未获授权").waitFor();
-    await paired.waitForTimeout(350);
-    assert.equal(overlapRequests.filter(({ keyword }) => keyword === "原站可重试").length, 1);
-    await pairedList.getByRole("button", { name: /重试/ }).click();
-    await pairedList.getByRole("option", { name: /原站重试命中/ }).click();
+    await pairedList.getByRole("option", { name: /原站可重试命中/ }).click();
     await paired.waitForFunction(
-      () => document.querySelector("#native-content").value === "@原站重试命中 "
+      () => document.querySelector("#native-content").value === "@原站可重试命中 "
     );
     assert.deepEqual(
       overlapRequests.filter(({ keyword }) => keyword === "原站可重试"),
@@ -841,6 +871,22 @@ async function run() {
         source: "forum-editor"
       })),
       "a native first-page retry did not switch transport or launch extra queries"
+    );
+    await pairedWrite(pairedUpper, "@原站暂断");
+    await pairedList.getByRole("option", { name: /原站暂断命中/ }).waitFor();
+    assert.deepEqual(
+      overlapRequests.filter(({ keyword }) => keyword === "原站暂断").map(({ source }) => source),
+      ["forum-editor", "forum-editor"],
+      "confirmed network failure retries the same official query only once"
+    );
+    await pairedWrite(pairedUpper, "@原站取消");
+    await pairedList.getByText("正在重试…").waitFor();
+    await paired.keyboard.press("Escape");
+    await paired.waitForTimeout(350);
+    assert.deepEqual(
+      overlapRequests.filter(({ keyword }) => keyword === "原站取消").map(({ source }) => source),
+      ["forum-editor"],
+      "closing the picker cancels the scheduled retry"
     );
     await pairedWrite(pairedLower, "@旧人");
     await paired.waitForRequest((req) => new URL(req.url()).searchParams.get("keyword") === "旧人");
@@ -1040,17 +1086,8 @@ async function run() {
       const deniedPageResponse = waitOffset("分页受限", 10, "response");
       await scrollPagingBottom();
       assert.equal((await deniedPageResponse).status(), 403);
-      await pagingList.getByText("后续结果未获授权").waitFor();
       assert.equal(await pagingOptions.count(), 10, "403 does not remove prior-page candidates");
       await scrollPagingBottom(true);
-      await paging.waitForTimeout(450);
-      assert.deepEqual(offsets("分页受限"), [0, 10], "scrolling never retries an HTTP 403");
-      const retryButton = pagingList.getByRole("button", { name: /重试/ });
-      if (kind === "stock" && process.env.CC98_MENTION_RETRY_PREVIEW)
-        await pagingList.screenshot({ path: process.env.CC98_MENTION_RETRY_PREVIEW });
-      const retryResponse = waitOffset("分页受限", 10, "response");
-      await retryButton.click();
-      assert.equal((await retryResponse).status(), 200);
       await pagingOption("分页受限重试命中").waitFor();
       assert.equal(await pagingOptions.count(), 11, "retry appends without replacing prior rows");
       assert.equal(await pagingOption("分页受限匹配0").count(), 1);
@@ -1063,15 +1100,25 @@ async function run() {
         () => document.querySelector("#native-content").value === "@分页受限重试命中 "
       );
 
+      await typePaged(pagingLower, "持续受限");
+      await pagingOption("持续受限匹配9").waitFor();
+      await scrollPagingBottom();
+      await pagingList.getByText("后续结果未获授权").waitFor();
+      await scrollPagingBottom(true);
+      await paging.waitForTimeout(350);
+      assert.deepEqual(offsets("持续受限"), [0, 10, 10], "the page retry stops after one denial");
+      if (kind === "stock" && process.env.CC98_MENTION_RETRY_PREVIEW)
+        await pagingList.screenshot({ path: process.env.CC98_MENTION_RETRY_PREVIEW });
+      await pagingList.getByRole("button", { name: /重试/ }).click();
+      await pagingOption("持续受限重试命中").waitFor();
+      assert.deepEqual(offsets("持续受限"), [0, 10, 10, 10], "manual retry remains available");
+
       await typePaged(pagingLower, "迟到分页");
       await pagingOption("迟到分页匹配9").waitFor();
       const inFlightPage = waitOffset("迟到分页", 10, "response");
       await scrollPagingBottom();
       assert.equal((await inFlightPage).status(), 403);
-      await pagingList.getByText("后续结果未获授权").waitFor();
-      const staleRetry = waitOffset("迟到分页", 10);
-      await pagingList.getByRole("button", { name: /重试/ }).click();
-      await staleRetry;
+      await waitOffset("迟到分页", 10);
       await typePaged(pagingLower, "新查询");
       await pagingOption("新查询唯一候选").waitFor();
       await paging.waitForTimeout(700);

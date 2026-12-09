@@ -116,7 +116,6 @@
     .cc98-favorite-share-dialog,
     .cc98-user-note-dialog,
     .cc98-rebuild-signature,
-    .cc98-rebuild-signature-notice-tag,
     .cc98-rebuild-awards,
     .cc98-rebuild-awards-table
   ) {
@@ -794,6 +793,7 @@
 :root.cc98-comfort[data-cc98-comfort-style="ascii"]
   .cc98-rebuild-post
   > :is(
+    .cc98-rebuild-post-notices,
     .cc98-rebuild-post-body,
     .cc98-rebuild-awards,
     .cc98-rebuild-signature,
@@ -1488,6 +1488,74 @@
   > .cc98-rebuild-mini-action:focus-visible {
   outline: 1px dashed currentColor;
   outline-offset: 2px;
+}
+
+/* Use the same rank and text inset as the surrounding Top Ten cards. */
+:root.cc98-comfort #cc98-comfort-app .cc98-rebuild-hot-blocked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+:root.cc98-comfort:not([data-cc98-comfort-style="ascii"])
+  #cc98-comfort-app
+  .cc98-rebuild-hot-blocked {
+  min-height: 5.5rem;
+  padding: 0.9rem 1.1rem;
+}
+
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] #cc98-comfort-app .cc98-rebuild-hot-blocked {
+  align-items: center;
+}
+
+:root.cc98-comfort .cc98-rebuild-hot-blocked-main {
+  display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+:root.cc98-comfort #cc98-comfort-app .cc98-rebuild-hot-blocked-main > .cc98-rebuild-rank {
+  position: static;
+  justify-self: center;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:root.cc98-comfort:not([data-cc98-comfort-style="ascii"])
+  #cc98-comfort-app
+  .cc98-rebuild-hot-blocked-main
+  > .cc98-rebuild-rank {
+  color: var(--cc98-comfort-muted) !important;
+  font-size: clamp(1.35rem, 1.1rem + 0.45vw, 1.5rem) !important;
+  font-weight: 700;
+}
+
+:root.cc98-comfort:not([data-cc98-comfort-style="ascii"])
+  #cc98-comfort-app
+  .cc98-rebuild-hot-blocked:nth-child(-n + 3)
+  .cc98-rebuild-rank {
+  color: var(--cc98-comfort-accent) !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-hot-blocked-copy .cc98-rebuild-card-title {
+  color: var(--cc98-comfort-text) !important;
+  line-height: 1.45 !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-hot-blocked-reason {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+:root.cc98-comfort .cc98-rebuild-hot-blocked > .cc98-rebuild-blocked-actions {
+  margin: 0;
 }
 
 /* ASCII keeps the online count on the version/status line rather than a card. */

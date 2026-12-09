@@ -553,37 +553,56 @@
     const search = owner.atSearch;
     return search && typeof search === "object" && search.keyword === query ? search : null;
   }
-  function currentMention(record) {
+  function liveMentionSession(record) {
     return (
       mentionByTextarea.get(record.textarea) === record &&
+      mentionByOwner.get(record.owner) === record &&
       record.epoch === mentionSessionEpoch &&
       (record.result || Date.now() - record.at <= MENTION_AGE) &&
       (!record.nativeSearch ||
         activeNativeMentionSearch(record.owner, record.query) === record.nativeSearch) &&
       record.href === location.href &&
+      mentionWorkspace(record.textarea) === record.workspace
+    );
+  }
+  function currentMention(record) {
+    return (
+      liveMentionSession(record) &&
       record.surface === document.activeElement &&
-      mentionWorkspace(record.textarea) === record.workspace &&
       mentionWorkspaceActive(record.workspace)
     );
   }
-  function sendMentionReply(record, id, payload) {
-    if (!currentMention(record)) return;
-    record.textarea.dispatchEvent(
+  function replyToMentionProbe(textarea, id, query, payload) {
+    textarea.dispatchEvent(
       new CustomEvent(MENTION_REPLY_EVENT, {
-        detail: JSON.stringify({ id, query: record.query, ...payload })
+        detail: JSON.stringify({ id, query, ...payload })
       })
     );
   }
+  function sendMentionReply(record, id, payload) {
+    if (currentMention(record)) replyToMentionProbe(record.textarea, id, record.query, payload);
+  }
   function finishMention(record, payload) {
-    if (!record || record.result || !currentMention(record)) return;
+    if (!record || record.result || !liveMentionSession(record)) return;
     const page = mentionPageMetadata(record, payload, 0);
     record.count = page.count;
     record.nextFrom = page.nextFrom;
     record.result = { kind: "result", ...payload, ...page };
+    record.completedAt = Date.now();
     if (record.id !== undefined) sendMentionReply(record, record.id, record.result);
   }
   function isSuccessfulMentionStatus(status) {
     return Number.isInteger(status) && status >= 200 && status < 300;
+  }
+  function isRetryableMentionResult(result) {
+    const { status, invalid, networkFailure } = result;
+    return (
+      !invalid &&
+      (networkFailure === true ||
+        status === 401 ||
+        status === 403 ||
+        (Number.isInteger(status) && status >= 500 && status < 600))
+    );
   }
   function mentionResultCount(count) {
     return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
@@ -631,7 +650,7 @@
       const record = mentionByOwner.get(owner);
       const claim =
         record?.query === query &&
-        currentMention(record) &&
+        liveMentionSession(record) &&
         owner.state?.atActive === true &&
         owner.state.atQuery === query
           ? record
@@ -647,7 +666,7 @@
       if (mentionInvocations.size < 32) mentionInvocations.add(invocation);
       const complete = async () => {
         mentionInvocations.delete(invocation);
-        if (!claim || !currentMention(claim)) return;
+        if (!claim || !liveMentionSession(claim)) return;
         if (invocation.overflow) {
           finishMention(claim, { invalid: true });
           return;
@@ -716,6 +735,10 @@
     }
     return candidates;
   }
+  function rejectedMentionFetch(error) {
+    // An abort or rejected JSON/response contract is not a transport failure.
+    return error?.name === "TypeError" ? { networkFailure: true } : { invalid: true };
+  }
   async function inspectMentionResponse(response, query) {
     const status = response.status;
     if (response.url && mentionRequestKeyword(response.url) !== query) return { invalid: true };
@@ -747,6 +770,7 @@
     } catch {
       return { invalid: true };
     }
+    if (source?.from === from && source.networkFailure === true) return { networkFailure: true };
     if (
       source?.from !== from ||
       !Number.isInteger(source.status) ||
@@ -775,7 +799,7 @@
         previous?.owner === owner &&
         previous.query === query &&
         previous.nativeSearch === nativeSearch &&
-        currentMention(previous)
+        liveMentionSession(previous)
       )
         return;
       mentionByTextarea.delete(textarea);
@@ -813,8 +837,10 @@
       const record = mentionBySurface.get(event.target);
       if (!record) return;
       mentionBySurface.delete(event.target);
-      if (mentionByTextarea.get(record.textarea) === record)
-        mentionByTextarea.delete(record.textarea);
+      // Detach the old picker immediately. The same editor can re-enter its
+      // still-active, same-keyword native lookup without sending a new GET.
+      record.surface = null;
+      record.id = undefined;
     },
     true
   );
@@ -839,9 +865,34 @@
     const id = probe?.id;
     if (!(Number.isSafeInteger(id) || (typeof id === "string" && id.length && id.length < 120)))
       return;
-    const record = mentionByTextarea.get(event.target);
-    if (!record || record.query !== probe.query || !currentMention(record)) return;
-    if (record.id !== undefined && record.id !== id) return;
+    const { query } = probe;
+    const textarea = event.target;
+    const workspace = mentionWorkspace(textarea);
+    if (!validMentionQuery(query) || !mentionWorkspaceActive(workspace)) return;
+    const owner = getMentionOwner(textarea);
+    if (!owner) return; // A legacy or nonnative editor can use normal directory search.
+    const record = mentionByTextarea.get(textarea);
+    const unsupported = () => replyToMentionProbe(textarea, id, query, { kind: "unsupported" });
+    if (
+      !record ||
+      record.owner !== owner ||
+      record.query !== query ||
+      mentionAtCaret(textarea) !== query ||
+      !liveMentionSession(record) ||
+      (record.id !== undefined && record.id !== id)
+    )
+      return unsupported();
+    if (!record.surface) {
+      if (
+        Date.now() - (record.completedAt ?? record.at) > MENTION_AGE ||
+        owner.state?.atActive !== true ||
+        owner.state.atQuery !== query
+      )
+        return unsupported();
+      record.surface = document.activeElement;
+      mentionBySurface.set(record.surface, record);
+    }
+    if (!currentMention(record)) return unsupported();
     record.id = id;
     sendMentionReply(record, id, record.result || { kind: "pending" });
   });
@@ -870,9 +921,13 @@
     const matched = mentionAction(event);
     if (!matched) return;
     const { record } = matched;
-    if (record.result.status !== 403 || mentionAtCaret(record.textarea) !== record.query) return;
-    // Consume the finished denial before sending pending. Only a new 403
-    // can make a later explicit retry valid again.
+    if (
+      !isRetryableMentionResult(record.result) ||
+      mentionAtCaret(record.textarea) !== record.query
+    )
+      return;
+    // Only one retry can use this settled result. A later retry requires a
+    // newly observed, retryable failure from the same native editor.
     record.at = Date.now();
     record.result = undefined;
     sendMentionReply(record, record.id, { kind: "pending" });
@@ -899,21 +954,21 @@
       !Number.isSafeInteger(from) ||
       typeof record.owner.loadMoreAtSuggestions !== "function" ||
       (retry
-        ? from !== record.deniedFrom || mentionAtCaret(record.textarea) !== record.query
+        ? from !== record.retryFrom || mentionAtCaret(record.textarea) !== record.query
         : from !== record.nextFrom)
     )
       return;
     // Consume the offset first: concurrent clicks and failures cannot issue
-    // duplicate requests. A denied offset opens only for an explicit retry.
+    // duplicate requests. A failed offset opens only for a retry.
     record.nextFrom = undefined;
-    record.deniedFrom = undefined;
+    record.retryFrom = undefined;
     sendMentionReply(record, record.id, { from, kind: "pending" });
     const result = await readNativeMentionPage(record, from, retry);
     if (!currentMention(record) || getMentionOwner(record.textarea) !== record.owner) return;
     const page = mentionPageMetadata(record, result, from);
     if (isSuccessfulMentionStatus(result.status) && !result.invalid) record.count = page.count;
     record.nextFrom = page.nextFrom;
-    if (result.status === 403) record.deniedFrom = from;
+    if (isRetryableMentionResult(result)) record.retryFrom = from;
     sendMentionReply(record, record.id, { from, kind: "result", ...result, ...page });
   });
 
@@ -945,9 +1000,9 @@
                 snapshot.complete = true;
                 return inspectMentionResponse(result, mentions[0].query);
               },
-              () => {
+              (error) => {
                 snapshot.complete = true;
-                return { invalid: true };
+                return rejectedMentionFetch(error);
               }
             )
             .catch(() => ({ invalid: true }));

@@ -2334,12 +2334,25 @@
 }
 
 :root.cc98-comfort[data-cc98-comfort-style="modern"]
-  .cc98-rebuild-native-user-entry.cc98-rebuild-guest-user-entry
-  .topBarText
-  a {
+  .cc98-rebuild-topbar
+  :is(
+    .topBarUserName,
+    .cc98-rebuild-native-user-name-link,
+    .cc98-rebuild-native-user-entry.cc98-rebuild-guest-user-entry .topBarText a
+  ) {
   font: 680 0.95rem/1 var(--cc98-comfort-font-body) !important;
   letter-spacing: 0 !important;
   -webkit-font-smoothing: antialiased;
+}
+
+:root.cc98-comfort[data-cc98-comfort-style="modern"]
+  :is(
+    .cc98-rebuild-topbar .cc98-rebuild-user-fallback,
+    .cc98-rebuild-side-topbar-profile-name,
+    .cc98-rebuild-side-rail-profile-name
+  ) {
+  font-family: var(--cc98-comfort-font-body) !important;
+  letter-spacing: 0 !important;
 }
 
 :root.cc98-comfort
@@ -4169,6 +4182,30 @@
   font-weight: 760;
 }
 
+:root.cc98-comfort .cc98-rebuild-post-notices {
+  box-sizing: border-box;
+  display: grid;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  gap: 4px;
+  margin-block: 0 10px;
+  margin-inline: auto;
+  padding: 7px 10px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: var(--cc98-comfort-radius, 10px);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+:root.cc98-comfort .cc98-rebuild-post-notice {
+  margin: 0;
+  color: var(--cc98-comfort-muted);
+  font-size: 0.94rem;
+  font-weight: 650;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
 :root.cc98-comfort .cc98-rebuild-post-body {
   color: var(--cc98-comfort-text) !important;
   font-family: var(--cc98-comfort-font-reading);
@@ -5504,9 +5541,12 @@
   box-shadow: 0 20px 70px rgba(0, 0, 0, 0.36);
 }
 
+#cc98-comfort-image-viewer:is(.is-dragging, .is-zooming) .cc98-image-viewer-stage img {
+  transition: none;
+}
+
 #cc98-comfort-image-viewer.is-dragging .cc98-image-viewer-stage img {
   cursor: grabbing;
-  transition: none;
 }
 
 .cc98-image-viewer-toolbar {
@@ -6138,30 +6178,6 @@
 :root.cc98-comfort .cc98-rebuild-signature-content {
   display: block;
   white-space: pre-wrap;
-}
-
-:root.cc98-comfort .cc98-rebuild-signature .cc98-rebuild-signature-notice {
-  display: block !important;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 0 8px !important;
-  align-self: auto !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-signature .cc98-rebuild-signature-notice-tag {
-  display: inline-flex !important;
-  align-items: center;
-  max-width: 100%;
-  margin: 0 !important;
-  border: 1px solid color-mix(in srgb, var(--cc98-comfort-accent) 28%, var(--cc98-comfort-border)) !important;
-  border-radius: 999px !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-accent) 12%,
-    var(--cc98-comfort-surface)
-  ) !important;
-  color: var(--cc98-comfort-muted) !important;
-  white-space: normal !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-signature :is(article, div, span, p) {
@@ -7439,6 +7455,37 @@
 
 :root.cc98-comfort .cc98-rebuild-new-topic-controls.is-syncing {
   border-color: color-mix(in srgb, var(--cc98-comfort-accent) 46%, var(--cc98-comfort-border));
+}
+
+:root.cc98-comfort .cc98-rebuild-focus-controls {
+  margin-block-end: 10px;
+}
+
+:root.cc98-comfort .cc98-rebuild-focus-controls a {
+  text-decoration: none;
+}
+
+:root.cc98-comfort .cc98-rebuild-focus-controls a[hidden] {
+  display: none;
+}
+
+:root.cc98-comfort .cc98-rebuild-focus-board-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 12rem;
+  overflow-y: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--cc98-comfort-border);
+}
+
+:root.cc98-comfort .cc98-rebuild-focus-controls .cc98-rebuild-new-topic-mode {
+  height: auto;
+  max-width: 100%;
+  padding-block: 5px !important;
+  line-height: 1.3 !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 :root.cc98-comfort .cc98-rebuild-topics-side-column > .cc98-rebuild-read-later-sidebar {
@@ -11936,31 +11983,35 @@
   color: var(--cc98-comfort-accent) !important;
 }
 
-:root.cc98-comfort .cc98-rebuild-native-user-nav .user-center-navigation-active {
+:root.cc98-comfort
+  .cc98-rebuild-native-user-nav:not([data-cc98-user-subpanel-open])
+  .user-center-navigation-active {
   background: transparent !important;
   color: var(--cc98-comfort-accent) !important;
 }
 
-:root.cc98-comfort .cc98-rebuild-native-user-nav a:hover .center-nav-item,
-:root.cc98-comfort .cc98-rebuild-native-user-nav button:hover .top-button-text,
-:root.cc98-comfort .cc98-rebuild-native-user-nav .user-center-navigation-active .center-nav-item,
 :root.cc98-comfort
-  .cc98-rebuild-native-user-nav
-  .cc98-rebuild-blacklist-nav-entry.is-active
+  .cc98-rebuild-native-user-nav:not([data-cc98-user-subpanel-open])
+  a:hover
+  .center-nav-item,
+:root.cc98-comfort .cc98-rebuild-native-user-nav button:hover .top-button-text,
+:root.cc98-comfort
+  .cc98-rebuild-native-user-nav:not([data-cc98-user-subpanel-open])
+  .user-center-navigation-active
   .center-nav-item,
 :root.cc98-comfort
-  .cc98-rebuild-native-user-nav
-  .cc98-rebuild-settings-nav-entry.is-active
+  :is(.cc98-rebuild-native-user-nav, .cc98-rebuild-user-nav)
+  :is(.cc98-rebuild-blacklist-nav-entry, .cc98-rebuild-settings-nav-entry)[aria-current="page"]
   .center-nav-item {
   background: var(--cc98-comfort-accent-2) !important;
   color: var(--cc98-comfort-accent) !important;
 }
 
 :root.cc98-comfort
-  .cc98-rebuild-native-user-nav[data-cc98-settings-open="true"]
+  .cc98-rebuild-native-user-nav[data-cc98-user-subpanel-open]
   .user-center-navigation-active,
 :root.cc98-comfort
-  .cc98-rebuild-native-user-nav[data-cc98-settings-open="true"]
+  .cc98-rebuild-native-user-nav[data-cc98-user-subpanel-open]
   .user-center-navigation-active
   .center-nav-item {
   background: transparent !important;
@@ -16577,7 +16628,11 @@
 }
 
 :root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-editor-button:hover,
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-editor-send:hover {
+:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-editor-send:hover,
+:root.cc98-comfort
+  .cc98-rebuild-native-message
+  .cc98-rebuild-message-editor-toolbar
+  > .cc98-rebuild-message-editor-button[aria-pressed="true"] {
   border-color: var(--cc98-comfort-accent) !important;
   background: var(--cc98-comfort-accent-2) !important;
   color: var(--cc98-comfort-accent) !important;

@@ -480,14 +480,9 @@
       records.push(record);
     }
     let maxPage = page;
-    doc
-      .querySelectorAll(
-        ".pagination .page-nav a[href], .cc98-rebuild-pager a[href], .ant-pagination a[href]"
-      )
-      .forEach((link) => {
-        const number = runtime.getTopicPageNumberFromHref(link.getAttribute("href"), topicId);
-        if (number) maxPage = Math.max(maxPage, number);
-      });
+    for (const number of runtime.getNativeTopicPageLinks(doc, topicId, "", href).keys()) {
+      maxPage = Math.max(maxPage, number);
+    }
     return options.archive
       ? {
           records,

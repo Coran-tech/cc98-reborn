@@ -4,6 +4,7 @@
   const channel = "CC98_REBORN_TOPIC_DRAWER";
   const marker = /^cc98-reborn-topic-drawer:v1:[a-z0-9-]{20,80}$/i;
   const forumRoute = (url) => globalThis.CC98RebornForumRoute?.parse(url.href);
+  const readerContext = () => globalThis.CC98RebornTopicDrawerContext;
   const topicId = (url) => forumRoute(url)?.pathname.match(/^\/topic\/(\d+)(?:\/|$)/i)?.[1] || "";
   // Native SPA links may still be site-relative or point to the direct site.
   // Keep reader documents on the forum's own transport, never a sibling proxy.
@@ -102,11 +103,8 @@
           return;
         const link = event.target.closest?.("a[href]");
         if (!link || download(link)) return;
-        if (
-          typeof getLinkedImageAction === "function" &&
-          getLinkedImageAction(getImageViewerEventImage(event))
-        )
-          return;
+        const reader = readerContext();
+        if (reader?.isLinkedImageClick?.(event)) return;
         const raw = link.getAttribute("href")?.trim();
         if (!raw || raw === "#") return;
         let url;
@@ -116,20 +114,16 @@
           return;
         }
         if (!/^https?:$/.test(url.protocol)) return;
-        if (link.closest(".cc98-image-link-menu") && typeof closeImageLinkMenu === "function")
-          closeImageLinkMenu();
+        if (link.closest(".cc98-image-link-menu")) reader?.closeImageLinkMenu?.();
         const currentTopic = topicId(new URL(location.href)) || originTopic;
         // Quote links sometimes contain a legacy page-local hash. Reuse the
         // reader's canonical floor URL rather than losing that correction here.
-        const quote =
-          typeof getOriginalPostQuoteTargetFromLink === "function"
-            ? getOriginalPostQuoteTargetFromLink(link)
-            : null;
+        const quote = reader?.getOriginalPostQuoteTargetFromLink?.(link);
         if (quote) url = new URL(quote.href, location.href);
-        const reader = readerUrl(url);
-        const route = forumRoute(reader);
+        const destination = readerUrl(url);
+        const route = forumRoute(destination);
         const sameForum = route && route.base === forumRoute(location)?.base;
-        const sameTopic = sameForum && currentTopic && topicId(reader) === currentTopic;
+        const sameTopic = sameForum && currentTopic && topicId(destination) === currentTopic;
         const editAction =
           sameForum &&
           /^\/editor\/edit\/\d+(?:\/|$)/i.test(route.pathname) &&
@@ -151,19 +145,10 @@
             return;
           event.preventDefault();
           event.stopImmediatePropagation();
-          const floor =
-            quote?.floor ||
-            (typeof getSameTopicFloorFromLink === "function"
-              ? getSameTopicFloorFromLink(link)
-              : null);
-          if (
-            sameTopic &&
-            floor &&
-            typeof scrollToRebuiltFloor === "function" &&
-            scrollToRebuiltFloor(floor, { updateHash: true })
-          )
+          const floor = quote?.floor || reader?.getSameTopicFloorFromLink?.(link);
+          if (sameTopic && floor && reader?.scrollToRebuiltFloor?.(floor, { updateHash: true }))
             return;
-          location.assign(reader.href);
+          location.assign(destination.href);
           return;
         }
         // Non-thread navigation belongs to the browser, not this restricted
@@ -234,10 +219,7 @@
     preferredWidth = 0;
   // Only keep coordinates, never the iframe or its document. A reload starts a new session.
   const positions = new Map();
-  const positionKey = (url) =>
-    (typeof getCurrentReadLaterUserId === "function" ? getCurrentReadLaterUserId() : "guest") +
-    ":" +
-    topicId(url);
+  const positionKey = (url) => `${readerContext()?.ownerId?.() || "guest"}:${topicId(url)}`;
   function rememberPosition(pane) {
     try {
       const win = pane.frame.contentWindow,
@@ -278,17 +260,31 @@
     if (text !== undefined) value.textContent = text;
     return value;
   }
+  function createHeaderIconButton(action, label, icon, fallbackPath, asciiGlyph) {
+    const button = node("button", `cc98-topic-drawer-${action}`);
+    button.type = "button";
+    const icons = globalThis.CC98RebornIcons;
+    if (icons?.set) {
+      icons.set(button, icon, { size: 18, label });
+    } else {
+      // Preserve the document-start script's independent icon fallback.
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.dataset.icon = icon;
+      button.dataset.cc98AsciiGlyph = asciiGlyph;
+      button.innerHTML = `<svg class="cc98-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${fallbackPath}"/></svg>`;
+    }
+    return button;
+  }
   function plain(event) {
     return !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
   }
   function changeParentLayout(change) {
     const virtual = globalThis.CC98RebornNewTopicsVirtual?.prepareResize?.();
-    const state =
-      !virtual && typeof captureSeamlessRebuildScrollState === "function"
-        ? captureSeamlessRebuildScrollState()
-        : null;
+    const reader = readerContext();
+    const state = !virtual ? reader?.captureSeamlessRebuildScrollState?.() : null;
     change();
-    if (state) restoreSeamlessRebuildScrollState(state, undefined, true);
+    if (state) reader?.restoreSeamlessRebuildScrollState?.(state, undefined, true);
   }
   function syncTools(split) {
     document
@@ -342,7 +338,7 @@
     // network readers. No hidden iframe or detached page is retained.
     old.frame.remove();
     old.layer.remove();
-    if (typeof requestSecurityWatermarkRedraw === "function") requestSecurityWatermarkRedraw();
+    readerContext()?.requestSecurityWatermarkRedraw?.();
     if (!keepLayout)
       changeParentLayout(() => {
         const root = document.documentElement;
@@ -395,18 +391,20 @@
     newTab.href = url.href;
     newTab.target = "_blank";
     newTab.rel = "noopener";
-    const refresh = node("button", "cc98-topic-drawer-refresh");
-    refresh.type = "button";
-    refresh.title = "刷新侧窗";
-    refresh.setAttribute("aria-label", refresh.title);
-    const refreshIcon = globalThis.CC98RebornIcons?.create?.("refresh-cw", { size: 16 });
-    if (refreshIcon) refresh.append(refreshIcon);
-    else
-      refresh.innerHTML =
-        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 8a7 7 0 0 1 11.5-1L20 12M4 12l2.5 5A7 7 0 0 0 18 16"/></svg>';
-    const dismiss = node("button", "cc98-topic-drawer-close", "×");
-    dismiss.type = "button";
-    dismiss.setAttribute("aria-label", "关闭帖子侧窗");
+    const refresh = createHeaderIconButton(
+      "refresh",
+      "刷新侧窗",
+      "refresh-cw",
+      "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8m0-5v5h-5m5 4a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16m5 0H3v5",
+      "[R]"
+    );
+    const dismiss = createHeaderIconButton(
+      "close",
+      "关闭帖子侧窗",
+      "x",
+      "m18 6-12 12M6 6l12 12",
+      "[X]"
+    );
     header.append(heading, newTab, refresh, dismiss);
     const content = node("div", "cc98-topic-drawer-content");
     const frame = node("iframe", "cc98-topic-drawer-frame");
@@ -497,7 +495,7 @@
     };
     setWidth(previousWidth || preferredWidth || Math.max(720, innerWidth * 0.72));
     document.body.append(layer);
-    if (typeof requestSecurityWatermarkRedraw === "function") requestSecurityWatermarkRedraw();
+    readerContext()?.requestSecurityWatermarkRedraw?.();
     dismiss.focus({ preventScroll: true });
     dismiss.addEventListener("click", () => close(), options);
     collapse.addEventListener("click", () => close(), options);
@@ -704,7 +702,7 @@
         finishRefresh(view);
         heading.textContent = data.title || openerTitle;
         newTab.href = target.href;
-        if (typeof requestSecurityWatermarkRedraw === "function") requestSecurityWatermarkRedraw();
+        readerContext()?.requestSecurityWatermarkRedraw?.();
         layer.classList.remove("cc98-topic-drawer-error");
         layer.classList.add("cc98-topic-drawer-ready");
         if (

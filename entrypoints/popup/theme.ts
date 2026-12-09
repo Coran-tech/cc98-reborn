@@ -68,7 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blockedTitleKeywords: "",
   blockedUserIds: "",
   blockedContentRules: "[]",
-  placeholderText: "已根据你的屏蔽规则折叠一条内容"
+  placeholderText: "内容已折叠"
 };
 
 export const PALETTES = ThemeCore.PALETTES as Array<{

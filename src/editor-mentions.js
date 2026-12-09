@@ -14,6 +14,7 @@
   const uidGroup = "UID 精确匹配";
   const priorityGroup = "优先匹配";
   const searchIdleMs = 100;
+  const retryDelayMs = 250;
   let open = null,
     composing = null,
     insertingRecipient = null;
@@ -140,6 +141,15 @@
       )
         return;
       if (message.kind === "pending") claimed = true;
+      if (message.kind === "unsupported") {
+        claimed = true;
+        clean();
+        rejectResult(
+          Object.assign(Error("暂时无法接管原站候选"), {
+            code: "MENTION_NATIVE_UNAVAILABLE"
+          })
+        );
+      }
       if (message.kind === "result") {
         claimed = true;
         clean();
@@ -240,6 +250,34 @@
       }
     };
   }
+  function retryable(error) {
+    return (
+      error?.code === "MENTION_NETWORK_FAILURE" ||
+      error?.status === 401 ||
+      error?.status === 403 ||
+      (error?.status >= 500 && error?.status <= 599)
+    );
+  }
+  async function retryOnce(s, signal, run, retry = run, onRetry) {
+    try {
+      return await run();
+    } catch (error) {
+      const canRetry = () => !s.recipient && !signal.aborted && retryable(error) && liveToken(s);
+      if (!canRetry()) throw error;
+      onRetry?.();
+      await new Promise((resolve) => {
+        const timer = setTimeout(done, retryDelayMs);
+        function done() {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", done);
+          resolve();
+        }
+        signal.addEventListener("abort", done, { once: true });
+      });
+      if (!canRetry()) throw error;
+      return retry();
+    }
+  }
   function queryError(error) {
     switch (error?.code) {
       case "MENTION_SIGN_IN":
@@ -248,6 +286,8 @@
         return "正在确认论坛登录状态…";
       case "MENTION_CONTACT_SESSION":
         return "暂时无法读取当前登录会话";
+      case "MENTION_NATIVE_UNAVAILABLE":
+        return "原站候选暂不可用，可继续手动输入";
       default:
         if (error?.status === 401) return "登录状态已失效，请重新登录 CC98";
         if (error?.status === 403) return "当前查询未获授权";
@@ -413,7 +453,7 @@
     statusContent(s, s.footer, message, retry);
   }
   function showPage(s, page, first) {
-    s.next = s.native || s.recipient ? (page?.next ?? null) : null;
+    s.next = page?.next ?? null;
     s.pageTransport = page?.transport;
     s.pageCount = page?.count;
     const tally = page?.count != null ? `已加载 ${page.end} / ${page.count} 条匹配` : "";
@@ -427,26 +467,36 @@
   }
   async function more(s, advance = false, retryFrom = null) {
     const from = retryFrom ?? s.next;
-    if ((!s.native && !s.recipient) || from == null || s.loading || !liveToken(s)) return;
+    if (from == null || s.loading || !liveToken(s)) return;
     const selected = s.rows[s.index];
     const previousLength = s.candidates.length;
     const request = requestScope(s);
     s.loading = true;
     pageStatus(s, retryFrom == null ? "正在加载更多…" : "正在重试…");
     try {
-      let page;
-      if (s.pageTransport === "extension") {
-        page = await s.directory.findNext(s.query, from, request.signal, s.pageCount);
-      } else {
+      const load = async (retry) => {
+        if (s.pageTransport === "extension")
+          return s.directory.findNext(s.query, from, request.signal, s.pageCount);
+        if (!s.native) throw Error("原站分页入口已不可用");
         const reply = await nativeRequest(
           s.native.field,
           "cc98-reborn:mention-more",
-          { id: s.native.id, query: s.query, from, ...(retryFrom == null ? {} : { retry: true }) },
+          { id: s.native.id, query: s.query, from, ...(retry ? { retry: true } : {}) },
           request.signal
         );
         if (!reply) throw Error("原站分页入口已不可用");
-        page = s.directory.readNativePage(reply, from);
-      }
+        return s.directory.readNativePage(reply, from);
+      };
+      const page =
+        retryFrom == null
+          ? await retryOnce(
+              s,
+              request.signal,
+              () => load(false),
+              () => load(true),
+              () => pageStatus(s, "正在重试…")
+            )
+          : await load(true);
       if (!liveToken(s)) return;
       addCandidates(s, "用户名匹配", page.users);
       const next = s.candidates[previousLength];
@@ -527,18 +577,27 @@
     if (retry) status(s, "正在重试…");
     const request = requestScope(s);
     try {
-      const nativeSearch = (query, signal) => {
-        if (!retry) return nativeNameSearch(s, query, signal);
-        if (!s.native) return null;
+      const retryNativeSearch = (query, signal) => {
         const { field, id } = s.native;
         return (
           nativeRequest(field, "cc98-reborn:mention-retry", { id, query }, signal) ??
           Promise.reject(Error("原站查询入口已不可用"))
         );
       };
+      const nativeSearch = (query, signal) => {
+        if (!retry) return nativeNameSearch(s, query, signal);
+        return s.native ? retryNativeSearch(query, signal) : null;
+      };
       const groups = s.recipient
         ? await s.directory.find(s.query, request.signal, null, { paginate: true })
-        : await s.directory.find(s.query, request.signal, nativeSearch);
+        : await s.directory.find(s.query, request.signal, nativeSearch, {
+            paginate: true,
+            retryNativeSearch,
+            withRetry: retry
+              ? undefined
+              : (run, rerun) =>
+                  retryOnce(s, request.signal, run, rerun, () => status(s, "正在重试…"))
+          });
       const token = liveToken(s);
       if (!token) return;
       paint(s, groups);

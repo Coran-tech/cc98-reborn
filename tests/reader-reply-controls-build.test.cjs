@@ -6,6 +6,9 @@ const { executable } = require("./new-topics-virtual.test.cjs");
 const { native } = require("./topic-archive.test.cjs");
 const extension = path.resolve(process.argv[2] || path.join(__dirname, "../dist/chrome-mv3"));
 const topic = "https://www.cc98.org/topic/100";
+const introduction = "https://www.cc98.org/topic/6726862";
+const previousIntroduction = "https://www.cc98.org/topic/6521472";
+const reply = "这是本地回归测试的回复。";
 function fixture(md) {
   const id = md ? "post-topic-button-md" : "post-topic-button";
   const content = native(1).replace(
@@ -77,6 +80,20 @@ async function run() {
       await picture.click();
       await stage.waitFor();
       const start = await page.evaluate(() => scrollY);
+      if (!back) {
+        const bounds = await stage.boundingBox();
+        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+        await page.mouse.wheel(0, -15);
+        await page.waitForFunction(() => {
+          const img = document.querySelector(".cc98-image-viewer-stage img");
+          return img && new DOMMatrix(getComputedStyle(img).transform).a > 1.005;
+        });
+        await page.waitForTimeout(180);
+        const scale = await stage
+          .locator("img")
+          .evaluate((img) => new DOMMatrix(getComputedStyle(img).transform).a);
+        assert(Math.abs(scale - Math.pow(1.12, 0.15)) < 0.002, "fine wheel zoom in the package");
+      }
       if (back) await page.evaluate(() => history.back());
       else await stage.click({ position: { x: 32, y: 90 } });
       await stage.waitFor({ state: "detached" });
@@ -93,6 +110,7 @@ async function run() {
         "viewer must not undo the first wheel after closing"
       );
     }
+    let brandedTail = "";
     for (const md of [false, true]) {
       if (md) await page.goto(topic + "?md=1");
       const id = md ? "post-topic-button-md" : "post-topic-button";
@@ -127,7 +145,23 @@ async function run() {
       assert(await row.getByText(/2000财富值/).isVisible());
       if (process.env.CC98_REPLY_PREVIEW && !md)
         await row.screenshot({ path: process.env.CC98_REPLY_PREVIEW });
+      const source = page.locator(".cc98-rebuild-native-editor textarea").first();
+      await source.evaluate(
+        (input, value) => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(
+            input,
+            value
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+        md ? reply + brandedTail.replace(introduction, previousIntroduction) : reply
+      );
       await primary.click();
+      const submitted = await source.inputValue();
+      assert(submitted.startsWith(reply));
+      assert.equal(submitted.split(introduction).length - 1, 1);
+      assert.equal(submitted.includes(previousIntroduction), false);
+      if (!md) brandedTail = submitted.slice(reply.length);
       // A second click during the same submission must still be ignored.
       await anon.click();
       assert.deepEqual(await page.evaluate(() => window.clicked), [id]);
@@ -139,9 +173,14 @@ async function run() {
       );
       await anon.click();
       assert.deepEqual(await page.evaluate(() => window.clicked), [id, id + "-anonymous"]);
+      assert.equal(
+        await source.inputValue(),
+        reply,
+        "anonymous submission removes the branded tail"
+      );
     }
     console.log(
-      "Viewer backdrop/Back preserve offset and first wheel; UBB and Markdown reply pairs match and retain native actions."
+      "Viewer backdrop/Back, reply controls, updated introduction link, and anonymous footer exclusion passed."
     );
   } finally {
     await ctx.close();

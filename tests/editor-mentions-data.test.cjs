@@ -43,8 +43,10 @@ function fixture(handler, auth = "str-Bearer test-fixture") {
     directory: () => context.CC98RebornMentionDirectory(),
     findNext: (q, from, count) =>
       context.CC98RebornMentionDirectory().findNext(q, from, new AbortController().signal, count),
-    find: (q, nativeSearch) =>
-      context.CC98RebornMentionDirectory().find(q, new AbortController().signal, nativeSearch)
+    find: (q, nativeSearch, options) =>
+      context
+        .CC98RebornMentionDirectory()
+        .find(q, new AbortController().signal, nativeSearch, options)
   };
 }
 
@@ -365,6 +367,54 @@ async function run() {
       );
     }
     same(readRows(await f.find("没有", () => Promise.resolve({ status: 200, rows: [] }))), []);
+    assert.equal(f.requests.length, 0);
+  }
+  {
+    const f = fixture((u) => {
+      assert.equal(u.pathname + u.search, "/user/basic?id=1109");
+      return json([profile(1109, "精确 UID")]);
+    });
+    let nativeAttempts = 0;
+    const groups = await f.find(
+      "1109",
+      async () => {
+        nativeAttempts++;
+        return { networkFailure: true };
+      },
+      {
+        paginate: true,
+        retryNativeSearch: async (query, signal) => {
+          assert.equal(query, "1109");
+          assert.equal(signal.aborted, false);
+          nativeAttempts++;
+          return { status: 200, rows: [profile(42, "0110939")], count: 2 };
+        },
+        withRetry: async (run, retry) => {
+          await assert.rejects(run, (e) => e.code === "MENTION_NETWORK_FAILURE");
+          return retry();
+        }
+      }
+    );
+    same(readRows(groups), [
+      ["UID 精确匹配", "1109", "精确 UID"],
+      ["用户名匹配", "42", "0110939"]
+    ]);
+    assert.equal(groups.namePage.next, 1);
+    assert.equal(nativeAttempts, 2);
+    assert.equal(f.requests.length, 1, "retrying native fuzzy does not repeat UID or add a search");
+  }
+  {
+    const f = fixture(
+      () => assert.fail("native first page works without an extension session"),
+      ""
+    );
+    const groups = await f.find(
+      "有效查询",
+      async () => ({ status: 200, rows: [profile(42, "有效查询结果")], count: 10 }),
+      { paginate: true }
+    );
+    assert.equal(groups.namePage.next, null, "no extension session means no extension pagination");
+    await assert.rejects(f.find("收款人", null, { paginate: true }));
     assert.equal(f.requests.length, 0);
   }
   {

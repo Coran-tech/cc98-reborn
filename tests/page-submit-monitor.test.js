@@ -537,6 +537,14 @@ async function main() {
         target: textarea
       });
     }
+    function leave() {
+      const target = document.activeElement;
+      document.activeElement = null;
+      document.dispatchEvent({ type: "focusout", target });
+    }
+    function focus(target = visual) {
+      document.activeElement = target;
+    }
     function retry(query, id) {
       document.dispatchEvent({
         type: "cc98-reborn:mention-retry",
@@ -551,7 +559,19 @@ async function main() {
         target: textarea
       });
     }
-    return { textarea, visual, anotherPane, messages, owner, start, probe, retry, more };
+    return {
+      textarea,
+      visual,
+      anotherPane,
+      messages,
+      owner,
+      start,
+      probe,
+      leave,
+      focus,
+      retry,
+      more
+    };
   };
   const editor = makeEditor();
   const another = makeEditor();
@@ -597,19 +617,52 @@ async function main() {
   editor.probe(q, 1);
   assert.deepEqual(editor.messages.at(-1), successful);
   editor.probe(q, 17);
-  assert.equal(editor.messages.length, 3, "a second occurrence cannot claim the same reply");
-  another.probe(q, 13);
   assert.deepEqual(
-    another.messages,
-    [],
+    editor.messages.at(-1),
+    { id: 17, query: q, kind: "unsupported" },
+    "a concurrent occurrence cannot claim the reply or start a redundant lookup"
+  );
+  const beforeElsewhereProbe = another.messages.length;
+  another.probe(q, 13);
+  assert.equal(
+    another.messages.length,
+    beforeElsewhereProbe,
     "another textarea does not receive the same keyword's response"
   );
+  editor.leave();
+  editor.focus(editor.anotherPane);
+  editor.probe(q, 18);
+  assert.deepEqual(editor.messages.at(-1), { ...successful, id: 18 });
+  assert.equal(fetchCount, beforeProbe + 1, "refocusing the active native query reuses its result");
+
+  const resume = makeEditor();
+  resume.start("@Resuming");
+  resume.probe("Resuming", "closed-pick");
+  resume.leave();
+  const pausedLookup = deferred();
+  mentionResponses.set(queryUrl("Resuming"), () => pausedLookup.promise);
+  const scheduledWebsiteResponse = resume.owner.fetchAtSuggestions("Resuming");
+  const beforeResumeProbe = fetchCount;
+  resume.focus(resume.anotherPane);
+  resume.probe("Resuming", "reopened-pick");
+  assert.deepEqual(resume.messages.at(-1), {
+    id: "reopened-pick",
+    query: "Resuming",
+    kind: "pending"
+  });
+  pausedLookup.resolve(Response.json({ data: [{ id: 91, name: "ResumingUser" }] }));
+  await scheduledWebsiteResponse;
+  await tick();
+  assert.equal(resume.messages.at(-1).id, "reopened-pick");
+  assert.deepEqual(resume.messages.at(-1).rows, [{ id: "91", name: "ResumingUser" }]);
+  assert.equal(fetchCount, beforeResumeProbe, "refocus joins rather than duplicating a native GET");
 
   for (const [query, response, expected] of [
     ["空列表", () => Response.json({ data: [], errorCode: 0 }), { status: 200, rows: [] }],
     ["无内容", () => new Response(null, { status: 204 }), { status: 204, rows: [] }],
     ["过期", () => new Response(null, { status: 401 }), { status: 401 }],
     ["拒绝", () => new Response(null, { status: 403 }), { status: 403 }],
+    ["维护", () => new Response(null, { status: 503 }), { status: 503 }],
     [
       "限流",
       () => new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
@@ -622,7 +675,8 @@ async function main() {
       () => new Response("<html>", { status: 403, headers: { "Content-Type": "text/html" } }),
       { invalid: true }
     ],
-    ["断线", () => Promise.reject(Error("offline")), { invalid: true }]
+    ["断线", () => Promise.reject(new TypeError("Failed to fetch")), { networkFailure: true }],
+    ["取消", () => Promise.reject(new DOMException("Aborted", "AbortError")), { invalid: true }]
   ]) {
     mentionResponses.set(queryUrl(query), response);
     editor.start("@" + query);
@@ -636,12 +690,14 @@ async function main() {
       canPage: false,
       ...expected
     });
-    if (expected.status !== 403) {
-      const requestCount = fetchCount;
-      editor.retry(query, "late-" + query);
-      await tick();
-      assert.equal(fetchCount, requestCount, "non-403 results cannot use the denial retry");
-    }
+    const retryable = expected.networkFailure === true || [401, 403, 503].includes(expected.status);
+    const requestCount = fetchCount;
+    mentionResponses.set(queryUrl(query), () => Response.json({ data: [] }));
+    editor.retry(query, "late-" + query);
+    editor.retry(query, "late-" + query);
+    await tick();
+    assert.equal(fetchCount - requestCount, +retryable, "only a retryable result permits one GET");
+    if (retryable) assert.equal(editor.messages.at(-1).status, 200);
   }
   const retryEditor = makeEditor();
   const denyFirst = async (id) => {
@@ -777,7 +833,7 @@ async function main() {
   await editor.owner.fetchAtSuggestions(q);
   await tick();
   const beforeBlur = editor.messages.length;
-  document.dispatchEvent({ type: "focusout", target: editor.visual });
+  editor.leave();
   editor.probe(q, 33);
   assert.equal(
     editor.messages.length,
@@ -791,10 +847,11 @@ async function main() {
   const beforeStorageSwitch = editor.messages.length;
   document.dispatchEvent({ type: "storage", key: "userInfo" });
   editor.probe(q, 34);
-  assert.equal(
-    editor.messages.length,
-    beforeStorageSwitch,
-    "account storage change invalidates this editor's old reply without reading auth data"
+  assert.equal(editor.messages.length, beforeStorageSwitch + 1);
+  assert.deepEqual(
+    editor.messages.at(-1),
+    { id: 34, query: q, kind: "unsupported" },
+    "account storage change invalidates first-page data but does not allow a duplicate GET"
   );
 
   const pages = makeEditor();
@@ -1015,7 +1072,12 @@ async function main() {
   pages.start("新账号 @" + q);
   pages.probe(q, "different-account");
   pages.more(q, "same-live-search", 30);
-  assert.equal(pages.messages.length, beforeRetainedAccountChange);
+  assert.equal(pages.messages.length, beforeRetainedAccountChange + 1);
+  assert.deepEqual(pages.messages.at(-1), {
+    id: "different-account",
+    query: q,
+    kind: "unsupported"
+  });
   assert.equal(retainedFrom, 30, "old same-keyword owner state never pages across accounts");
   pages.start("@");
   await startPaging("reopened-after-native-cancel", 10, 32);

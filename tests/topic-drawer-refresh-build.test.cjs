@@ -1,4 +1,4 @@
-// Actual MV3 drawer in offline browser. Fixtures are static, synthetic and require no account.
+// Actual MV3 drawer in offline browser. The fixture's identities and posts are synthetic.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,6 +17,8 @@ const topic = "/topic/7000000/";
 const frameSelector = ".cc98-topic-drawer-frame";
 const readySelector = ".cc98-topic-drawer-ready";
 const refreshName = "刷新侧窗";
+const primaryAccount = { id: 795406, name: "LocalTester" };
+const secondaryAccount = { id: 795407, name: "SecondLocalTester" };
 
 function executable() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)
@@ -38,14 +40,31 @@ function executable() {
 
 function renderTopic(base, page, revision) {
   const floor = page === 2 ? 12 : 1;
+  const paragraphs = (number) =>
+    Array.from(
+      { length: 36 },
+      (_, index) => `<p>离线测试内容 · ${number} 楼 · 第 ${index + 1} 段。</p>`
+    ).join("");
+  const floorMarkup = (number, links = "") =>
+    `<div class="reply" id="reply700000${number}" data-floor="${number}"><a href="${base}/user/id/10000">SyntheticUser</a><span class="reply-floor">${number}</span><div class="reply-content"><div class="substance"><article>${links}${paragraphs(number)}</article></div></div><div class="comment1">发表于 2026-10-17 08:20:11</div></div>`;
+  const quote =
+    page === 1 ? `<div>以下是引用 6 楼 <a href="${base}${topic}1#2">查看原帖</a></div>` : "";
+  const moreFloors =
+    page === 1
+      ? floorMarkup(4) +
+        floorMarkup(6, `<p><a href="${base}${topic}1#8">查看第 8 楼</a></p>`) +
+        floorMarkup(8) +
+        floorMarkup(10)
+      : "";
   return postFixture()
     .replaceAll('href="/', `href="${base}/`)
     .replace('id="reply70000001" data-floor="1"', `id="reply7000000${page}" data-floor="${floor}"`)
     .replace('<span class="reply-floor">1</span>', `<span class="reply-floor">${floor}</span>`)
     .replace(
-      "这是用于侧窗回归的合成内容。",
-      `侧窗第 ${page} 页 · 读取 ${revision} <a href="${base}${topic}2">查看第 2 页</a>`
+      "<p>这是用于侧窗回归的合成内容。</p>",
+      `<p>侧窗第 ${page} 页 · 读取 ${revision} <a href="${base}${topic}2">查看第 2 页</a></p>${quote}`
     )
+    .replace('<div class="pagination">', `${moreFloors}<div class="pagination">`)
     .replace(
       '<a href="?page=1">1</a>',
       `<a href="${base}${topic}1">1</a></li><li><a href="${base}${topic}2">2</a>`
@@ -75,6 +94,19 @@ async function run() {
     await context.setOffline(true);
     const docs = [];
     let next = null;
+    let directAccount = primaryAccount;
+    const identityMarkup = (html, base) =>
+      base === direct
+        ? html
+            .replace(
+              'href="/user/id/795406">LocalTester</a>',
+              `href="/user/id/${directAccount.id}">${directAccount.name}</a>`
+            )
+            .replace(
+              `href="${direct}/user/id/795406">LocalTester</a>`,
+              `href="${direct}/user/id/${directAccount.id}">${directAccount.name}</a>`
+            )
+        : html;
     await context.route(/^https?:\/\//, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -94,7 +126,10 @@ async function run() {
       const inFrame = Boolean(request.frame().parentFrame());
       docs.push({ href: request.url(), inFrame });
       if (requestPath === "/newTopics")
-        return route.fulfill({ contentType: "text/html; charset=utf-8", body: listFixture(34) });
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: identityMarkup(listFixture(34), base)
+        });
       if (requestPath === topic + "1" || requestPath === topic + "2") {
         if (next && requestPath === topic + "2") {
           const pending = next;
@@ -104,7 +139,7 @@ async function run() {
         }
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
-          body: renderTopic(base, Number(requestPath.at(-1)), docs.length)
+          body: identityMarkup(renderTopic(base, Number(requestPath.at(-1)), docs.length), base)
         });
       }
       return route.abort();
@@ -116,7 +151,8 @@ async function run() {
           "accessToken_expirationTime",
           String(Math.floor(Date.now() / 1000) + 900)
         );
-        localStorage.setItem("userInfo", 'obj-{"id":795406,"name":"LocalTester"}');
+        if (!localStorage.getItem("userInfo"))
+          localStorage.setItem("userInfo", 'obj-{"id":795406,"name":"LocalTester"}');
       }
     });
     const worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
@@ -143,27 +179,31 @@ async function run() {
     const variants = [
       ["direct-dark", direct, "modern", 1440, 920],
       ["webvpn-ascii", vpn, "ascii", 1320, 850],
-      ["narrow-dark", direct, "modern", 390, 844]
+      ["narrow-dark", direct, "modern", 390, 844],
+      ["narrow-light", direct, "modern", 390, 844, "light"]
     ];
     const evidence = [];
-    for (const [name, base, themeStyle, width, height] of variants) {
+    for (const [name, base, themeStyle, width, height, themeMode = "dark"] of variants) {
       if (process.env.CC98_DRAWER_QA_ONLY && process.env.CC98_DRAWER_QA_ONLY !== name) continue;
-      await worker.evaluate(async (themeStyle) => {
-        await chrome.storage.local.set({
-          cc98ComfortSettings: {
-            enabled: true,
-            rebuildUi: true,
-            topicDrawerEnabled: true,
-            themeStyle,
-            themeMode: "dark",
-            prewarmPostImages: false,
-            previsitFirstPageForTopicImages: false,
-            openLinksInNewTab: false
-          },
-          "cc98RebornOpenIdBinding:v1": { bound: true, userId: 795406, userName: "LocalTester" },
-          "cc98RebornUpdateStatus:v1": { ok: true, checkedAt: Date.now() }
-        });
-      }, themeStyle);
+      await worker.evaluate(
+        async ({ themeStyle, themeMode }) => {
+          await chrome.storage.local.set({
+            cc98ComfortSettings: {
+              enabled: true,
+              rebuildUi: true,
+              topicDrawerEnabled: true,
+              themeStyle,
+              themeMode,
+              prewarmPostImages: false,
+              previsitFirstPageForTopicImages: false,
+              openLinksInNewTab: false
+            },
+            "cc98RebornOpenIdBinding:v1": { bound: true, userId: 795406, userName: "LocalTester" },
+            "cc98RebornUpdateStatus:v1": { ok: true, checkedAt: Date.now() }
+          });
+        },
+        { themeStyle, themeMode }
+      );
       const page = await context.newPage();
       page.setDefaultTimeout(10000);
       await page.setViewportSize({ width, height });
@@ -207,20 +247,125 @@ async function run() {
       const frame = await panel.locator(frameSelector).elementHandle();
       const child = await frame.contentFrame();
       await child.locator(".cc98-rebuild-post").first().waitFor();
-      assert.equal(await refresh.getAttribute("title"), refreshName);
-      assert.equal(await refresh.locator("svg").count(), 1);
+      for (const [action, label, name, asciiGlyph] of [
+        [refresh, refreshName, "refresh-cw", "[R]"],
+        [dismiss, "关闭帖子侧窗", "x", "[X]"]
+      ]) {
+        assert.equal(await action.getAttribute("title"), label);
+        assert.equal(await action.getAttribute("data-icon"), name);
+        const symbol = action.locator("svg.cc98-icon");
+        assert.equal(await symbol.count(), 1);
+        assert.equal(await symbol.getAttribute("aria-hidden"), "true");
+        assert.equal(await symbol.getAttribute("focusable"), "false");
+        assert.equal(await symbol.getAttribute("stroke-width"), "1.8");
+        assert.equal(await symbol.getAttribute("stroke"), "currentColor");
+        assert.equal(await symbol.getAttribute("width"), "18");
+        assert.equal(await symbol.getAttribute("height"), "18");
+        assert.equal(await symbol.isVisible(), themeStyle === "modern");
+        const style = await action.evaluate((el) => {
+          const css = getComputedStyle(el);
+          return {
+            border: [
+              css.borderTopWidth,
+              css.borderRightWidth,
+              css.borderBottomWidth,
+              css.borderLeftWidth
+            ],
+            background: css.backgroundColor,
+            glyph: getComputedStyle(el, "::before").content
+          };
+        });
+        assert.deepEqual(style.border, ["0px", "0px", "0px", "0px"], label);
+        assert.equal(style.background, "rgba(0, 0, 0, 0)", label);
+        if (themeStyle === "ascii") assert.equal(JSON.parse(style.glyph), asciiGlyph);
+      }
+      if (out) {
+        await panel.locator(".cc98-topic-drawer-header").screenshot({
+          path: path.join(out, "drawer-header-" + name + ".png")
+        });
+      }
+      await panel.getByRole("link", { name: "新标签页打开", exact: true }).focus();
+      for (const action of [refresh, dismiss]) {
+        await page.keyboard.press("Tab");
+        assert(
+          await action.evaluate(
+            (el) => el === document.activeElement && el.matches(":focus-visible")
+          )
+        );
+        assert.equal(
+          await action.evaluate((el) => getComputedStyle(el).outlineStyle),
+          themeStyle === "ascii" ? "dashed" : "solid"
+        );
+      }
+      await dismiss.blur();
       const control = await refresh.boundingBox(),
         close = await dismiss.boundingBox(),
         drawer = await panel.boundingBox();
-      assert(
-        control.width >= 24 && control.width <= 48 && control.height >= 24 && control.height <= 48,
-        `${name}: compact accessible control`
-      );
+      for (const box of [control, close]) {
+        assert(
+          box.width >= 24 && box.width <= 48 && box.height >= 24 && box.height <= 48,
+          `${name}: compact accessible control`
+        );
+      }
+      if (themeStyle === "modern") {
+        assert.deepEqual([control.width, control.height], [36, 36]);
+        assert.deepEqual([close.width, close.height], [36, 36]);
+      }
       assert(
         control.x < close.x && close.x - control.x <= 65,
         `${name}: refresh adjacent to close`
       );
       assert.deepEqual(await child.locator(".cc98-topic-drawer-refresh").count(), 0);
+
+      const posts = (floor) =>
+        child.locator(`#cc98-comfort-app .cc98-rebuild-post[data-post-floor="${floor}"]`);
+      const assertSameDocumentFloorJump = async (link, floor) => {
+        const before = docs.length;
+        await link.scrollIntoViewIfNeeded();
+        const target = posts(floor);
+        assert(
+          await target.evaluate((element) => element.getBoundingClientRect().top >= innerHeight),
+          `${name}: the destination floor starts below the viewport`
+        );
+        await page.evaluate(() => {
+          window.drawerQaAnchorDoc = document.querySelector(
+            ".cc98-topic-drawer-frame"
+          ).contentDocument;
+        });
+        await link.click(); // Browser input, not a scripted DOM dispatch.
+        await child.waitForURL(`${base}${topic}1#${floor}`, { waitUntil: "commit", timeout: 4000 });
+        await child
+          .locator(`#cc98-comfort-app .is-anchor-target[data-post-floor="${floor}"]`)
+          .waitFor({
+            timeout: 2500
+          });
+        await child.waitForFunction((number) => {
+          const card = document.querySelector(`#cc98-comfort-app [data-post-floor="${number}"]`);
+          const top = card?.getBoundingClientRect().top;
+          return scrollY > 0 && top != null && top >= -8 && top < Math.min(180, innerHeight / 3);
+        }, floor);
+        assert(
+          await page.evaluate(
+            () =>
+              window.drawerQaAnchorDoc ===
+              document.querySelector(".cc98-topic-drawer-frame").contentDocument
+          ),
+          `${name}: a same-page floor link never replaces the drawer Document`
+        );
+        assert.equal(
+          docs.length,
+          before,
+          `${name}: a same-page floor link makes no document request`
+        );
+      };
+      const quote = posts(1).getByRole("link", { name: "查看原帖", exact: true });
+      assert.match(
+        await quote.getAttribute("href"),
+        /#6$/,
+        "the legacy quote href points to the quoted floor"
+      );
+      await assertSameDocumentFloorJump(quote, 6);
+      await assertSameDocumentFloorJump(posts(6).getByRole("link", { name: "查看第 8 楼" }), 8);
 
       const currentUrl = base + topic + "2?display=offline#12";
       await child.getByRole("link", { name: "查看第 2 页", exact: true }).first().click();
@@ -339,13 +484,81 @@ async function run() {
       await panel.waitFor({ state: "detached" });
       assert(child.isDetached());
       assert.equal(page.url(), listUrl);
+
+      if (name === "direct-dark") {
+        const reopen = async () => {
+          await feedTitle.click();
+          await page.locator(readySelector).waitFor();
+          const doc = await (await panel.locator(frameSelector).elementHandle()).contentFrame();
+          await doc.locator(".cc98-rebuild-post").first().waitFor();
+          return doc;
+        };
+        const close = async () => {
+          await dismiss.click();
+          await panel.waitFor({ state: "detached" });
+        };
+        const assertRestoredFloor = (doc) =>
+          doc.waitForFunction(() => {
+            const top = document
+              .querySelector('#cc98-comfort-app [data-post-floor="8"]')
+              ?.getBoundingClientRect().top;
+            return location.hash === "#8" && scrollY > 0 && top != null && top >= -8 && top < 180;
+          });
+        const changeAccount = async (account) => {
+          directAccount = account;
+          // Retire the old synthetic binding before the forum switches identity.
+          await worker.evaluate(() => chrome.storage.local.remove("cc98RebornOpenIdBinding:v1"));
+          await page.evaluate(({ id, name }) => {
+            localStorage.setItem("userInfo", `obj-${JSON.stringify({ id, name })}`);
+            for (const element of document.querySelectorAll(".topBarUserName")) {
+              element.textContent = name;
+              if (element.matches("a[href]")) element.href = `/user/id/${id}`;
+            }
+          }, account);
+          const overlay = page.locator(
+            `.cc98-rebuild-openid-bind-overlay[data-account-id="${account.id}"]`
+          );
+          await overlay.waitFor({ state: "visible" });
+          await worker.evaluate(
+            ({ id, name }) =>
+              chrome.storage.local.set({
+                "cc98RebornOpenIdBinding:v1": { bound: true, userId: id, userName: name }
+              }),
+            account
+          );
+          await overlay.waitFor({ state: "hidden" });
+        };
+        const original = await reopen();
+        await original
+          .locator('#cc98-comfort-app [data-post-floor="8"]')
+          .evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+        await original.waitForFunction(() => scrollY > 200);
+        await close();
+
+        await assertRestoredFloor(await reopen());
+        await close();
+
+        await changeAccount(secondaryAccount);
+        const other = await reopen();
+        assert.equal(
+          other.url(),
+          base + topic + "1",
+          "another user must not inherit the saved floor"
+        );
+        assert.equal(await other.evaluate(() => scrollY), 0, "the new account opens at the top");
+        await close();
+
+        await changeAccount(primaryAccount);
+        await assertRestoredFloor(await reopen());
+        await close();
+      }
       evidence.push({ name, control, drawer, refreshedDrawer: rect, requested, retained });
       await page.close();
     }
     if (out)
       fs.writeFileSync(path.join(out, "metrics.json"), JSON.stringify(evidence, null, 2) + "\n");
     console.log(
-      "Actual MV3 drawer refresh: exact current URL, child-only reload, preserved outer state, warm loading, no duplicate click, error/retry and close passed."
+      "Actual MV3 drawer: in-place quote/floor navigation, account-scoped reopen, exact current URL and child-only refresh, error/retry and close passed."
     );
   } finally {
     for (const release of pendingReleases) release("error");

@@ -287,7 +287,7 @@ async function check(name, operation) {
     const f = fixture();
     f.sync({ blockedTitleKeywords: "/title/", blockedContentRules: JSON.stringify(["/never/"]) });
     assert.equal(f.api.titleReason("title"), "");
-    assert.equal(f.api.reason({ type: "post", text: "title" }), "正在检查内容规则");
+    assert.equal(f.api.reason({ type: "post", text: "title" }), "");
     await flush();
     assert.equal(f.jobs.length, 2);
     f.runWorker(0);
@@ -427,16 +427,34 @@ async function check(name, operation) {
     assert.equal(f.counts.conversation, 1);
     assert.equal(f.counts.search, 1);
   });
-  await check("body pending completion still updates the visible placeholder", async () => {
+  await check("only confirmed body matches refresh the rendered content", async () => {
     const f = fixture();
     f.sync({ blockedContentRules: JSON.stringify(["/^blocked$/"]) });
-    assert.equal(f.api.reason({ type: "post", text: "ordinary body" }), "正在检查内容规则");
+    const normal = { type: "post", text: "ordinary body" };
+    const matching = { type: "post", text: "blocked" };
+    const failed = { type: "post", text: "regex timeout" };
+    assert.equal(f.api.reason(normal), "");
+    assert.equal(f.api.reason(matching), "");
+    assert.equal(f.api.reason(failed), "");
     await flush();
+    assert.equal(f.api.status().pending, 3);
     f.runWorker(0);
+    f.reply(2, { index: -1, error: "正则运行超时" });
     await f.advance(40);
-    assert.equal(f.api.reason({ type: "post", text: "ordinary body" }), "");
+    assert.equal(f.api.reason(normal), "");
+    assert.equal(f.api.reason(failed), "");
+    assert.equal(f.api.reason(matching), "", "an unfinished match remains visible");
+    assert.match(f.statusNode.textContent, /超时/);
+    assert.equal(f.counts.rebuild, 0);
+    assert.equal(f.counts.filtering, 0);
+    assert.deepEqual(f.events, []);
+    f.runWorker(1);
+    await f.advance(40);
+    assert.equal(f.api.reason(matching), "内容规则：/^blocked$/");
     assert.equal(f.counts.rebuild, 1);
     assert.equal(f.counts.filtering, 1);
+    assert.equal(f.counts.conversation, 1);
+    assert.equal(f.counts.search, 1);
   });
   await check(
     "title errors update status without disturbing unchanged visible content",
@@ -561,7 +579,7 @@ async function check(name, operation) {
       );
       const jobsBefore = f.jobs.length;
       f.navigate("/topic/7000001");
-      assert.equal(f.api.reason(body), "正在检查内容规则");
+      assert.equal(f.api.reason(body), "");
       await flush();
       assert.equal(f.jobs.length, jobsBefore + 1);
       assert.equal(f.api.status().titleEntries, 0);

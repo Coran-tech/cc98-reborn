@@ -4,6 +4,8 @@ param(
   [switch]$TestBuild,
   [switch]$EdgeStore,
   [switch]$ChromeStore,
+  [ValidatePattern('^v[0-9]+(?:\.[0-9]+){1,3}$')]
+  [string]$EdgeSemanticSourceRef,
   [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')]
   [string]$Build
 )
@@ -15,6 +17,7 @@ if (($EdgeStore -and $TestBuild) -or ($ChromeStore -and ($EdgeStore -or $TestBui
   throw 'Choose only one of -PreRelease, -ChromeStore and -EdgeStore'
 }
 if ($Build -and -not $TestBuild) { throw '-Build requires -TestBuild' }
+if ($EdgeSemanticSourceRef -and -not $EdgeStore) { throw '-EdgeSemanticSourceRef requires -EdgeStore' }
 if ($TestBuild -and -not $Build) { $Build = Get-Date -Format 'yyyyMMdd.HHmmss' }
 $dist = Join-Path $root $OutputDirectory
 $buildDir = if ($ChromeStore) { "chrome-mv3-chrome-store" } else { "chrome-mv3" }
@@ -89,7 +92,7 @@ Get-ChildItem -LiteralPath $built -Force | Where-Object { $_.Name -ne "manifest.
 
 if ($EdgeStore) {
   # The optional service runs separately. Edge gets a normal user-opened
-  # link to its matching tagged source, not a nested installer archive.
+  # link to its matching deployment sources, not a nested installer archive.
   $lab = Join-Path $stage 'assets/semantic-lab.zip'
   if (Test-Path -LiteralPath $lab) { Remove-Item -LiteralPath $lab -Force }
   $settings = Join-Path $stage 'popup/semantic-settings.html'
@@ -98,7 +101,8 @@ if ($EdgeStore) {
   if ($html.IndexOf($marker) -lt 0 -or $html.IndexOf($marker) -ne $html.LastIndexOf($marker)) {
     throw 'Expected a single deployment control in semantic settings'
   }
-  $sourceUrl = "https://github.com/Coran-tech/cc98-reborn/tree/v$version/experiments/semantic-lab"
+  $sourceRef = if ($EdgeSemanticSourceRef) { $EdgeSemanticSourceRef } else { "v$version" }
+  $sourceUrl = "https://github.com/Coran-tech/cc98-reborn/tree/$sourceRef/experiments/semantic-lab"
   $html = $html.Replace($marker, ('{0} data-source-url="{1}"' -f $marker, $sourceUrl))
   [IO.File]::WriteAllText($settings, $html, [Text.UTF8Encoding]::new($false))
   if (Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Extension -in '.zip','.7z','.rar','.gz','.tgz','.tar','.crx' }) {
