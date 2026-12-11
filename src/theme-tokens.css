@@ -19,6 +19,11 @@
   --cc98-award-positive: #16a34a;
   --cc98-award-negative: #dc2626;
   --cc98-comfort-shadow: 0 8px 24px rgba(20, 24, 32, 0.07);
+  /* The Popup slider and the editor's native range use the same rail and handle geometry. */
+  --cc98-slider-rail-height: 1.25rem;
+  --cc98-slider-rail-radius: 0.75rem;
+  --cc98-slider-thumb-width: 1.75rem;
+  --cc98-slider-thumb-inset: 0.125rem;
   color-scheme: light;
 }
 
@@ -88,42 +93,60 @@
 }
 
 /* Dark variants keep the same color pairing with a readable luminance. */
-:root:is(.cc98-comfort, .cc98-reborn-popup)[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="teal"] {
+:root:is(
+    .cc98-comfort,
+    .cc98-reborn-popup
+  )[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="teal"] {
   --cc98-comfort-accent: #88c9bb;
   --cc98-comfort-accent-2: #293e39;
   --cc98-comfort-secondary: #96bfe8;
   --cc98-comfort-secondary-soft: #2b3746;
 }
 
-:root:is(.cc98-comfort, .cc98-reborn-popup)[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="green"] {
+:root:is(
+    .cc98-comfort,
+    .cc98-reborn-popup
+  )[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="green"] {
   --cc98-comfort-accent: #a3cfa7;
   --cc98-comfort-accent-2: #2e3e32;
   --cc98-comfort-secondary: #dac38a;
   --cc98-comfort-secondary-soft: #3e392d;
 }
 
-:root:is(.cc98-comfort, .cc98-reborn-popup)[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="blue"] {
+:root:is(
+    .cc98-comfort,
+    .cc98-reborn-popup
+  )[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="blue"] {
   --cc98-comfort-accent: #92bee9;
   --cc98-comfort-accent-2: #29394b;
   --cc98-comfort-secondary: #bca7e3;
   --cc98-comfort-secondary-soft: #383149;
 }
 
-:root:is(.cc98-comfort, .cc98-reborn-popup)[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="violet"] {
+:root:is(
+    .cc98-comfort,
+    .cc98-reborn-popup
+  )[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="violet"] {
   --cc98-comfort-accent: #c1a8e6;
   --cc98-comfort-accent-2: #3a3049;
   --cc98-comfort-secondary: #86c8d0;
   --cc98-comfort-secondary-soft: #283c40;
 }
 
-:root:is(.cc98-comfort, .cc98-reborn-popup)[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="rose"] {
+:root:is(
+    .cc98-comfort,
+    .cc98-reborn-popup
+  )[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="rose"] {
   --cc98-comfort-accent: #e2a0bc;
   --cc98-comfort-accent-2: #46313b;
   --cc98-comfort-secondary: #b7cd93;
   --cc98-comfort-secondary-soft: #343e2d;
 }
 
-:root:is(.cc98-comfort, .cc98-reborn-popup)[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="amber"] {
+:root:is(
+    .cc98-comfort,
+    .cc98-reborn-popup
+  )[data-cc98-comfort-tone="dark"][data-cc98-comfort-palette="amber"] {
   --cc98-comfort-accent: #e3be7c;
   --cc98-comfort-accent-2: #443a2b;
   --cc98-comfort-secondary: #a1c1e0;

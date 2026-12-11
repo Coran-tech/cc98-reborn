@@ -35,6 +35,10 @@ const tests = [
   "tests/bulk-gift-engine.test.cjs",
   "tests/editor-mentions-data.test.cjs",
   "tests/editor-mentions-session.test.cjs",
+  "tests/editor-gradient-color.test.cjs",
+  "tests/editor-gradient-wheel.test.cjs",
+  "tests/editor-gradient-wheel-gamut.test.cjs",
+  "tests/editor-gradient-curves.test.cjs",
   "tests/forum-route.test.cjs",
   "tests/home-rank-identity.test.cjs",
   "tests/quality-tooling.test.mjs"

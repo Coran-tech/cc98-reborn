@@ -581,6 +581,44 @@
   opacity: 0;
 }
 
+#cc98-reborn-post-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: grid;
+  place-items: center;
+  background: var(--cc98-comfort-bg, var(--cc98-post-transition-bg, #f6f7f8));
+  color: var(--cc98-comfort-text, var(--cc98-post-transition-text, #25282e));
+  font-family: var(--cc98-comfort-font-body, system-ui, sans-serif);
+  pointer-events: auto;
+}
+
+.cc98-reborn-post-transition-label {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 0.65em;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.cc98-reborn-post-transition-label::before {
+  content: "";
+  width: 1em;
+  height: 1em;
+  box-sizing: border-box;
+  border: 2px solid var(--cc98-comfort-border, var(--cc98-post-transition-border, #dce0e5));
+  border-top-color: var(--cc98-comfort-accent, var(--cc98-post-transition-accent, #1f7166));
+  border-radius: 50%;
+  animation: cc98-comfort-spin 900ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc98-reborn-post-transition-label::before {
+    animation: none;
+  }
+}
+
 #cc98-comfort-loading {
   position: fixed !important;
   inset: 0 !important;
@@ -5744,7 +5782,7 @@
 
 :root.cc98-comfort
   :is(#root, #cc98-comfort-app, .cc98-rebuild-conversation-dialog)
-  img.cc98-rebuild-inline-emoji {
+  img.cc98-rebuild-inline-emoji:where(:not(.cc98-rebuild-message-emoji-panel *)) {
   display: inline-block !important;
   width: auto !important;
   height: var(--cc98-emoji-size, 1.75em) !important;
@@ -6924,14 +6962,19 @@
   padding: 0 8px !important;
 }
 
-:root.cc98-comfort .cc98-rebuild-mini-action[data-action-kind="like"]::before {
+:root.cc98-comfort
+  :is(.cc98-rebuild-mini-action, .cc98-rebuild-reply-vote-count)[data-action-kind="like"]::before {
   content: "\25B2";
   margin-right: 5px;
   font-size: 0.72em;
   line-height: 1;
 }
 
-:root.cc98-comfort .cc98-rebuild-mini-action[data-action-kind="dislike"]::before {
+:root.cc98-comfort
+  :is(
+    .cc98-rebuild-mini-action,
+    .cc98-rebuild-reply-vote-count
+  )[data-action-kind="dislike"]::before {
   content: "\25BC";
   margin-right: 5px;
   font-size: 0.72em;
@@ -9698,46 +9741,6 @@
   grid-column: 1 !important;
 }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-editor:not(.cc98-rebuild-emoji-panel-open)
-  .ubb-editor
-  > .ubb-emoji {
-  display: none !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-editor.cc98-rebuild-emoji-panel-open
-  .ubb-editor
-  > .ubb-emoji:not(:empty) {
-  display: block !important;
-  visibility: visible !important;
-  pointer-events: auto !important;
-  grid-row: 2 / 4 !important;
-  grid-column: 1 !important;
-  align-self: start !important;
-  justify-self: stretch !important;
-  position: relative !important;
-  z-index: 60 !important;
-  max-height: min(360px, 52vh) !important;
-  overflow: auto !important;
-  padding: 0 0 12px !important;
-  margin: 0 !important;
-  border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: var(--cc98-comfort-surface) !important;
-  box-shadow: 0 18px 36px color-mix(in srgb, var(--cc98-comfort-shadow) 72%, transparent) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-editor.cc98-rebuild-emoji-panel-open
-  .ubb-editor
-  > .ubb-emoji:not(:empty)
-  * {
-  position: relative;
-  z-index: 61;
-}
-
 :root.cc98-comfort .cc98-rebuild-native-editor .ubb-editor > :is(.ubb-emoji, .ubb-extend):empty,
 :root.cc98-comfort
   .cc98-rebuild-native-editor
@@ -10814,7 +10817,9 @@
   z-index: 2147483647 !important;
   width: 390px !important;
   min-width: min(390px, calc(100vw - 24px)) !important;
-  min-height: 284px !important;
+  min-height: min(284px, calc(100vh - 24px)) !important;
+  max-height: calc(100vh - 24px) !important;
+  overflow-y: auto;
   display: grid !important;
   gap: 14px !important;
   padding: 14px !important;
@@ -10824,6 +10829,49 @@
   box-shadow: var(--cc98-comfort-shadow) !important;
   color: var(--cc98-comfort-text) !important;
   box-sizing: border-box !important;
+  scroll-padding-block: 62px 54px;
+}
+
+.cc98-rebuild-color-text-preview {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: 8px;
+  background: var(--cc98-comfort-surface-2);
+  box-sizing: border-box;
+}
+
+.cc98-rebuild-color-text-label {
+  color: var(--cc98-comfort-muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.cc98-rebuild-color-text-sample,
+.cc98-rebuild-color-text-note {
+  grid-area: 1 / 2;
+}
+
+.cc98-rebuild-color-text-sample {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.cc98-rebuild-color-text-note {
+  color: var(--cc98-comfort-muted);
+  font-size: 0.85rem;
 }
 
 :root .cc98-rebuild-color-mode,
@@ -10935,6 +10983,195 @@
   display: none !important;
 }
 
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cc98-comfort-muted);
+  font-size: 0.8rem;
+  font-weight: 720;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-views {
+  display: flex;
+  gap: 4px;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0 8px 8px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: 9px;
+  background: var(--cc98-comfort-surface-2);
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-plot {
+  position: relative;
+  width: min(204px, 100%);
+  aspect-ratio: 1;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-disk {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 18%),
+    0 2px 8px rgb(0 0 0 / 12%);
+  pointer-events: none;
+}
+
+.cc98-rebuild-color-popover
+  :is(.cc98-rebuild-gradient-wheel-overlay, .cc98-rebuild-gradient-wheel-markers) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-overlay path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-outline {
+  stroke: rgb(0 0 0 / 70%);
+  stroke-width: 5;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-route {
+  stroke-width: 2.75;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-guides {
+  stroke: #fff;
+  stroke-width: 1.25;
+  stroke-dasharray: 3 3;
+  filter: drop-shadow(0 0 1px #111);
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-control {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0 !important;
+  background: transparent !important;
+  outline-offset: 1px;
+  transform: translate(-50%, -50%);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-control::before {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 2px solid #24272a;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #fff;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-control:active {
+  cursor: grabbing;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-tools {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-segment {
+  min-height: 30px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: 7px;
+  padding: 0 6px;
+  background: var(--cc98-comfort-surface);
+  color: var(--cc98-comfort-text);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-marker {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 50% !important;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 65%),
+    0 1px 3px rgb(0 0 0 / 38%);
+  transform: translate(-50%, -50%);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-marker-face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--cc98-gradient-marker-color, #808080);
+  color: var(--cc98-gradient-marker-label, #fff);
+  font: 750 10px/1 var(--cc98-comfort-font-body);
+  pointer-events: none;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-marker:active {
+  cursor: grabbing;
+}
+
+.cc98-rebuild-color-popover
+  .cc98-rebuild-gradient-wheel-marker:is([aria-pressed="true"], :focus-visible) {
+  z-index: 1;
+  outline: 2px solid var(--cc98-comfort-accent);
+  outline-offset: 2px;
+}
+
+.cc98-rebuild-color-popover .cc98-rebuild-gradient-wheel-hint {
+  margin: 0;
+  color: var(--cc98-comfort-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.cc98-rebuild-color-popover[data-cc98-gradient-view="wheel"] .cc98-rebuild-gradient-hint {
+  display: none !important;
+}
+
+.cc98-rebuild-color-popover[data-cc98-gradient-view="wheel"] .cc98-rebuild-color-popover-actions {
+  position: sticky;
+  bottom: -14px;
+  z-index: 2;
+  margin: -4px -14px -14px;
+  padding: 8px 14px 14px;
+  background: var(--cc98-comfort-surface);
+}
+
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .cc98-rebuild-gradient-wheel {
+  border-radius: 0;
+}
+
 :root .cc98-rebuild-gradient-preview,
 :root.cc98-comfort .cc98-rebuild-gradient-preview {
   position: relative !important;
@@ -11013,7 +11250,51 @@
 :root .cc98-rebuild-gradient-tools,
 :root.cc98-comfort .cc98-rebuild-gradient-tools {
   display: flex !important;
+  flex-wrap: wrap;
   gap: 8px !important;
+}
+
+:root .cc98-rebuild-gradient-routes,
+:root.cc98-comfort .cc98-rebuild-gradient-routes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: 9px;
+  background: var(--cc98-comfort-surface-2);
+}
+
+:root .cc98-rebuild-gradient-routes .cc98-rebuild-gradient-tool,
+:root.cc98-comfort .cc98-rebuild-gradient-routes .cc98-rebuild-gradient-tool {
+  padding-inline: 4px !important;
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+:root .cc98-rebuild-gradient-tool[aria-pressed="true"],
+:root.cc98-comfort .cc98-rebuild-gradient-tool[aria-pressed="true"] {
+  border-color: var(--cc98-comfort-accent) !important;
+  background: var(--cc98-comfort-accent-2) !important;
+  color: var(--cc98-comfort-accent) !important;
+}
+
+:root .cc98-rebuild-gradient-gray,
+:root.cc98-comfort .cc98-rebuild-gradient-gray {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 10px;
+  color: var(--cc98-comfort-muted);
+  font-size: 0.8rem;
+}
+
+:root .cc98-rebuild-gradient-gray-track,
+:root.cc98-comfort .cc98-rebuild-gradient-gray-track {
+  flex: 1;
+  height: 10px;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: 3px;
 }
 
 :root .cc98-rebuild-gradient-tool,
@@ -11038,34 +11319,73 @@
 :root .cc98-rebuild-gradient-density,
 :root.cc98-comfort .cc98-rebuild-gradient-density {
   display: grid !important;
-  grid-template-columns: auto minmax(0, 1fr) !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
   align-items: center !important;
-  gap: 8px !important;
+  gap: 0.25rem !important;
   margin: 0 !important;
-  color: var(--cc98-comfort-muted) !important;
-  font-size: 0.8rem !important;
-  font-weight: 760 !important;
+  color: var(--cc98-comfort-text) !important;
+  font-size: 0.875rem !important;
+  line-height: 1.5 !important;
+  font-weight: 400 !important;
+}
+
+.cc98-rebuild-gradient-density-value {
+  color: var(--cc98-comfort-muted);
+  font-size: 0.78125rem;
+  font-variant-numeric: tabular-nums;
 }
 
 :root .cc98-rebuild-gradient-density-input,
 :root.cc98-comfort .cc98-rebuild-gradient-density-input {
+  grid-column: 1 / -1;
+  appearance: none !important;
+  width: 100% !important;
   min-width: 0 !important;
-  height: 32px !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 8px !important;
-  background: var(--cc98-comfort-surface-2) !important;
-  color: var(--cc98-comfort-text) !important;
-  padding: 0 9px !important;
-  font: inherit !important;
-  font-size: 0.84rem !important;
-  font-weight: 720 !important;
+  height: var(--cc98-slider-rail-height) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: var(--cc98-slider-rail-radius) !important;
+  background: transparent !important;
+  outline: none !important;
+  cursor: pointer;
+}
+
+.cc98-rebuild-gradient-density-input::-webkit-slider-runnable-track {
+  height: var(--cc98-slider-rail-height);
+  border-radius: var(--cc98-slider-rail-radius);
+  background: linear-gradient(
+    to right,
+    var(--cc98-comfort-accent) var(--cc98-gradient-density-fill, 0%),
+    var(--cc98-comfort-surface-3) var(--cc98-gradient-density-fill, 0%)
+  );
+}
+
+.cc98-rebuild-gradient-density-input::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--cc98-slider-thumb-width);
+  height: var(--cc98-slider-rail-height);
+  border: var(--cc98-slider-thumb-inset) solid var(--cc98-comfort-accent);
+  border-radius: var(--cc98-slider-rail-radius);
+  background: var(--cc98-comfort-on-accent);
+  cursor: grab;
+}
+
+.cc98-rebuild-gradient-density-input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+
+.cc98-rebuild-gradient-density-input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--cc98-comfort-accent);
+  outline-offset: 2px;
 }
 
 :root .cc98-rebuild-gradient-presets,
 :root.cc98-comfort .cc98-rebuild-gradient-presets {
   display: grid !important;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  gap: 7px !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  gap: 5px !important;
 }
 
 :root .cc98-rebuild-gradient-preset,
@@ -13797,10 +14117,7 @@
   display: none !important;
 }
 
-:root.cc98-comfort
-  .cc98-rebuild-native-editor
-  .cc98-rebuild-dual-ubb-visual
-  :is(img, video, audio) {
+:root.cc98-comfort .cc98-rebuild-native-editor .cc98-rebuild-dual-ubb-visual :is(img, video) {
   max-width: 100% !important;
   height: auto !important;
 }
@@ -13862,141 +14179,6 @@
   max-width: var(--cc98-editor-emoji-size, 2.2em) !important;
   max-height: var(--cc98-editor-emoji-size, 2.2em) !important;
   vertical-align: -0.35em !important;
-  object-fit: contain !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-panel {
-  display: grid !important;
-  grid-template-rows: auto minmax(0, 1fr);
-  max-height: min(340px, 48vh) !important;
-  overflow: auto !important;
-  padding: 0 0 10px !important;
-  border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: var(--cc98-comfort-surface) !important;
-  box-shadow: 0 16px 34px color-mix(in srgb, var(--cc98-comfort-shadow) 72%, transparent) !important;
-  z-index: 20 !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-panel[hidden] {
-  display: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-message-emoji-panel.cc98-rebuild-message-emoji-panel-floating:not([hidden]) {
-  position: fixed !important;
-  right: auto !important;
-  z-index: 2147483646 !important;
-  display: grid !important;
-  grid-template-rows: auto minmax(0, 1fr) !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 12px !important;
-  background: var(--cc98-comfort-surface) !important;
-  box-shadow: 0 18px 44px color-mix(in srgb, var(--cc98-comfort-shadow) 86%, transparent) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-message-emoji-panel.cc98-rebuild-message-emoji-panel-floating[hidden] {
-  display: none !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-tabs {
-  position: sticky !important;
-  top: 0 !important;
-  z-index: 2 !important;
-  display: flex !important;
-  flex-wrap: wrap !important;
-  padding: 0 8px !important;
-  border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-surface-2) 82%,
-    var(--cc98-comfort-surface)
-  ) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-tab {
-  min-width: 76px !important;
-  min-height: 34px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border: 0 !important;
-  border-bottom: 2px solid transparent !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: var(--cc98-comfort-text) !important;
-  padding: 0 12px !important;
-  font-weight: 760 !important;
-  cursor: pointer !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-tab:hover,
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-tab.is-active {
-  border-bottom-color: var(--cc98-comfort-accent) !important;
-  color: var(--cc98-comfort-accent) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-content {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)) !important;
-  gap: 6px !important;
-  padding: 10px !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-option {
-  width: 38px !important;
-  height: 38px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border: 1px solid transparent !important;
-  border-radius: 9px !important;
-  background: transparent !important;
-  padding: 3px !important;
-  cursor: pointer !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-option:hover {
-  border-color: var(--cc98-comfort-accent) !important;
-  background: var(--cc98-comfort-accent-2) !important;
-}
-
-:root.cc98-comfort
-  .cc98-rebuild-native-user-router
-  .cc98-rebuild-profile-signature-editor
-  .cc98-rebuild-message-emoji-option
-  img {
-  width: var(--cc98-editor-emoji-size, 2.2em) !important;
-  height: var(--cc98-editor-emoji-size, 2.2em) !important;
-  max-width: var(--cc98-editor-emoji-size, 2.2em) !important;
-  max-height: var(--cc98-editor-emoji-size, 2.2em) !important;
   object-fit: contain !important;
 }
 
@@ -14243,6 +14425,50 @@
   margin: 0 !important;
   color: var(--cc98-comfort-muted) !important;
   font-size: 0.82rem !important;
+}
+
+/* The reply history shows the vote totals, not voting buttons. */
+.cc98-rebuild-reply-votes {
+  display: none !important;
+}
+
+:root.cc98-comfort .cc98-rebuild-native-user-router .cc98-rebuild-reply-votes {
+  display: inline-grid !important;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: 24px;
+  background: transparent;
+  color: var(--cc98-comfort-text);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:root.cc98-comfort .cc98-rebuild-reply-vote-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 40px;
+  padding-inline: 7px;
+}
+
+:root.cc98-comfort .cc98-rebuild-reply-vote-count + .cc98-rebuild-reply-vote-count {
+  border-inline-start: 1px solid var(--cc98-comfort-border);
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-native-user-router
+  .user-post-info:has(> .cc98-rebuild-reply-votes)
+  > a.user-post-like-count:not([href]) {
+  display: none !important;
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-native-user-router
+  .user-post-info:has(> .cc98-rebuild-reply-votes)
+  > :is(.user-post-date, .user-post-board) {
+  top: auto !important;
+  margin: 0 !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-native-user-router .user-post-content p {
@@ -16736,92 +16962,6 @@
   color: var(--cc98-comfort-accent) !important;
 }
 
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-panel {
-  display: grid !important;
-  grid-template-rows: auto minmax(0, 1fr);
-  max-height: min(340px, 48vh) !important;
-  overflow: auto !important;
-  padding: 0 0 10px !important;
-  border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: var(--cc98-comfort-surface) !important;
-  box-shadow: 0 16px 34px color-mix(in srgb, var(--cc98-comfort-shadow) 72%, transparent) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-panel[hidden] {
-  display: none !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex !important;
-  flex-wrap: wrap;
-  gap: 0;
-  padding: 0 8px !important;
-  border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-surface-2) 82%,
-    var(--cc98-comfort-surface)
-  ) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-tab {
-  min-width: 76px !important;
-  min-height: 34px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border: 0 !important;
-  border-bottom: 2px solid transparent !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: var(--cc98-comfort-text) !important;
-  padding: 0 12px !important;
-  font-weight: 760 !important;
-  cursor: pointer !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-tab:hover,
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-tab.is-active {
-  border-bottom-color: var(--cc98-comfort-accent) !important;
-  color: var(--cc98-comfort-accent) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-content {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-  gap: 6px;
-  padding: 34px 10px 10px !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-option {
-  width: 38px !important;
-  height: 38px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border: 1px solid transparent !important;
-  border-radius: 9px !important;
-  background: transparent !important;
-  padding: 3px !important;
-  cursor: pointer !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-option:hover {
-  border-color: var(--cc98-comfort-accent) !important;
-  background: var(--cc98-comfort-accent-2) !important;
-}
-
-:root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-emoji-option img {
-  width: var(--cc98-editor-emoji-size, 2.2em) !important;
-  height: var(--cc98-editor-emoji-size, 2.2em) !important;
-  max-width: var(--cc98-editor-emoji-size, 2.2em) !important;
-  max-height: var(--cc98-editor-emoji-size, 2.2em) !important;
-  object-fit: contain !important;
-}
-
 :root.cc98-comfort .cc98-rebuild-native-message .cc98-rebuild-message-editor-textarea {
   width: 100% !important;
   min-height: 92px !important;
@@ -17754,36 +17894,8 @@
 :root.cc98-comfort
   #cc98-comfort-app[data-page-kind="message"]
   .cc98-rebuild-native-message
-  .cc98-rebuild-message-emoji-panel[hidden] {
-  display: none !important;
-}
-
-:root.cc98-comfort
-  #cc98-comfort-app[data-page-kind="message"]
-  .cc98-rebuild-native-message
-  .cc98-rebuild-message-editor.cc98-rebuild-message-emoji-open,
-:root.cc98-comfort
-  #cc98-comfort-app[data-page-kind="message"]
-  .cc98-rebuild-native-message
-  .cc98-rebuild-message-editor:has(.cc98-rebuild-message-emoji-panel:not([hidden])) {
+  .cc98-rebuild-message-editor.cc98-rebuild-message-emoji-open {
   z-index: 2147483645 !important;
-}
-
-:root.cc98-comfort
-  #cc98-comfort-app[data-page-kind="message"]
-  .cc98-rebuild-native-message
-  .cc98-rebuild-message-emoji-panel:not([hidden]) {
-  position: absolute !important;
-  top: 42px !important;
-  left: 0 !important;
-  right: 0 !important;
-  z-index: 2147483646 !important;
-  display: grid !important;
-  max-height: min(360px, 52vh) !important;
-  border: 1px solid var(--cc98-comfort-border) !important;
-  border-radius: 12px !important;
-  background: var(--cc98-comfort-surface) !important;
-  box-shadow: 0 18px 44px color-mix(in srgb, var(--cc98-comfort-shadow) 86%, transparent) !important;
 }
 
 /* In a conversation, keep typing and sending visible; rich formatting is opt-in. */
@@ -19822,16 +19934,8 @@
 :root.cc98-comfort
   .cc98-rebuild-native-editor
   .ubb-editor
-  > .ubb-emoji:not(.cc98-rebuild-message-emoji-panel),
-:root.cc98-comfort
-  .cc98-rebuild-native-editor.cc98-rebuild-emoji-panel-open
-  .ubb-editor
-  > .ubb-emoji:not(.cc98-rebuild-message-emoji-panel):not(:empty) {
+  > .ubb-emoji:not(.cc98-rebuild-message-emoji-panel) {
   display: none !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
-  max-height: 0 !important;
-  overflow: hidden !important;
 }
 
 :root.cc98-comfort .cc98-rebuild-native-editor.cc98-rebuild-emoji-panel-open,
@@ -19843,64 +19947,42 @@
   position: relative !important;
 }
 
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  ) {
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji {
   position: fixed !important;
-  top: var(--cc98-editor-emoji-panel-top, 72px) !important;
-  left: var(--cc98-editor-emoji-panel-left, 28px) !important;
-  right: auto !important;
-  width: var(--cc98-editor-emoji-panel-width, min(720px, calc(100vw - 24px))) !important;
-  z-index: 2147483200 !important;
+  inset: var(--cc98-emoji-top) auto var(--cc98-emoji-bottom) var(--cc98-emoji-left) !important;
+  box-sizing: border-box !important;
+  width: var(--cc98-emoji-width) !important;
+  max-height: var(--cc98-emoji-max-height) !important;
+  transition: none !important;
+  z-index: 2147483646 !important;
   display: grid !important;
   grid-template-rows: auto minmax(0, 1fr);
-  max-height: var(--cc98-editor-emoji-panel-height, min(380px, 55vh)) !important;
-  overflow: auto !important;
-  padding: 0 0 10px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  margin: 0 !important;
   border: 1px solid var(--cc98-comfort-border) !important;
   border-radius: 12px !important;
   background: var(--cc98-comfort-surface) !important;
-  box-shadow: 0 20px 44px color-mix(in srgb, var(--cc98-comfort-shadow) 76%, transparent) !important;
+  box-shadow: 0 18px 44px color-mix(in srgb, var(--cc98-comfort-shadow) 82%, transparent) !important;
 }
 
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )[hidden] {
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji[hidden],
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji button[hidden] {
   display: none !important;
 }
 
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
-  .cc98-rebuild-message-emoji-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex !important;
-  flex-wrap: wrap;
-  gap: 0;
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji .cc98-rebuild-message-emoji-tabs {
+  position: static !important;
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 70px), 1fr));
   padding: 0 8px !important;
   border-bottom: 1px solid var(--cc98-comfort-border) !important;
-  background: color-mix(
-    in srgb,
-    var(--cc98-comfort-surface-2) 82%,
-    var(--cc98-comfort-surface)
-  ) !important;
+  background: var(--cc98-comfort-surface-2) !important;
 }
 
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
-  .cc98-rebuild-message-emoji-tab {
-  min-width: 76px !important;
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji .cc98-rebuild-message-emoji-tab {
+  width: 100% !important;
+  min-width: 0 !important;
   min-height: 34px !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -19910,47 +19992,40 @@
   border-radius: 0 !important;
   background: transparent !important;
   color: var(--cc98-comfort-text) !important;
-  padding: 0 12px !important;
+  padding: 0 3px !important;
   font-weight: 760 !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
   cursor: pointer !important;
 }
 
 :root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
-  .cc98-rebuild-message-emoji-tab:hover,
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
-  .cc98-rebuild-message-emoji-tab.is-active {
+  .cc98-rebuild-message-emoji-panel.ubb-emoji
+  .cc98-rebuild-message-emoji-tab:is(:hover, .is-active) {
   border-bottom-color: var(--cc98-comfort-accent) !important;
   color: var(--cc98-comfort-accent) !important;
 }
 
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
-  .cc98-rebuild-message-emoji-content {
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji .cc98-rebuild-message-emoji-content {
+  --cc98-emoji-picker-image-size: var(--cc98-editor-emoji-size, 2.2em);
+  --cc98-emoji-picker-cell-size: max(34px, calc(var(--cc98-emoji-picker-image-size) + 8px));
+  position: static !important;
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--cc98-emoji-picker-cell-size)), 1fr)
+  );
+  align-content: start;
+  justify-items: center;
   gap: 6px;
-  padding: 34px 10px 10px !important;
+  padding: 10px !important;
+  min-height: 0;
+  overflow: auto !important;
+  overscroll-behavior: contain;
 }
 
-:root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
-  .cc98-rebuild-message-emoji-option {
-  width: 38px !important;
-  height: 38px !important;
+:root.cc98-comfort .cc98-rebuild-message-emoji-panel.ubb-emoji .cc98-rebuild-message-emoji-option {
+  box-sizing: border-box !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -19962,26 +20037,29 @@
 }
 
 :root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
+  .cc98-rebuild-message-emoji-panel.ubb-emoji
+  .cc98-rebuild-message-emoji-option:where(:not(.cc98-rebuild-image-favorite-option)) {
+  width: min(100%, var(--cc98-emoji-picker-cell-size)) !important;
+  height: var(--cc98-emoji-picker-cell-size) !important;
+  font-size: inherit !important;
+}
+
+:root.cc98-comfort
+  .cc98-rebuild-message-emoji-panel.ubb-emoji
   .cc98-rebuild-message-emoji-option:hover {
   border-color: var(--cc98-comfort-accent) !important;
   background: var(--cc98-comfort-accent-2) !important;
 }
 
 :root.cc98-comfort
-  :is(
-    .cc98-rebuild-native-editor > .cc98-rebuild-editor-emoji-panel,
-    .cc98-content-rule-emotion > .cc98-rebuild-message-emoji-panel
-  )
+  .cc98-rebuild-message-emoji-panel.ubb-emoji
   .cc98-rebuild-message-emoji-option
   img {
-  width: var(--cc98-editor-emoji-size, 2.2em) !important;
-  height: var(--cc98-editor-emoji-size, 2.2em) !important;
-  max-width: var(--cc98-editor-emoji-size, 2.2em) !important;
-  max-height: var(--cc98-editor-emoji-size, 2.2em) !important;
+  width: var(--cc98-emoji-picker-image-size) !important;
+  height: var(--cc98-emoji-picker-image-size) !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  margin: 0 !important;
   object-fit: contain !important;
 }
 
@@ -20077,16 +20155,6 @@
 }
 :root.cc98-comfort .cc98-content-rule-emotion > button {
   white-space: nowrap;
-}
-:root.cc98-comfort
-  #cc98-comfort-app
-  .cc98-content-rule-emotion
-  .cc98-rebuild-message-emoji-option
-  img {
-  width: 100% !important;
-  height: 100% !important;
-  max-width: 100% !important;
-  max-height: 100% !important;
 }
 :root.cc98-comfort .cc98-content-rule-quick select,
 :root.cc98-comfort .cc98-content-rule-advanced textarea {

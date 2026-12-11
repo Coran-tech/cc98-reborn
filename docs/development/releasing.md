@@ -6,12 +6,12 @@ Run all commands below from the repository root.
 
 Maintain the Chrome Web Store and GitHub manual-install builds in parallel.
 Both take their numeric version from `manifest.json`; the current target is
-`1.0.2`. Only publish the package intended for each channel:
+`1.0.4`. Only publish the package intended for each channel:
 
-| Channel          | ZIP for 1.0.2                       | Updates                                                                                                                              |
+| Channel          | ZIP for 1.0.4                       | Updates                                                                                                                              |
 | ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Chrome Web Store | `dist/cc98-reborn-1.0.2-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
-| GitHub Releases  | `dist/cc98-reborn-1.0.2.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
+| Chrome Web Store | `dist/cc98-reborn-1.0.4-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
+| GitHub Releases  | `dist/cc98-reborn-1.0.4.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
 
 Build each package from the same source revision:
 
@@ -37,9 +37,9 @@ For changes to content-script wiring, run the offline MV3 checks against the
 **unpacked release candidate**, not the source checkout:
 
 ```powershell
-node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.2 dist/cc98-reborn-1.0.2-chrome
-node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.2-chrome
-node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.2-chrome
+node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.4 dist/cc98-reborn-1.0.4-chrome
+node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.4-chrome
+node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.4-chrome
 ```
 
 These cover persisted notes and account switching, async regex/semantic results,
@@ -335,6 +335,11 @@ real pagination and a persisted native reply, unchanged parent DOM/scroll/draft,
 pointer/keyboard resizing, Modern/ASCII/narrow layouts, and teardown on close or
 disable. Unmarked hidden probes must receive neither a full runtime nor the
 MAIN-world reply/media bridge. Reload the extension after adding `scripting`.
+
+For left-pane continuation, run `node tests/drawer-main-infinite-load.test.cjs`
+against the built MV3 extension. It checks a real wheel scroll while the drawer is
+open, a final scroll during the load cooldown, and that a native modal still
+defers list changes.
 
 The release includes the active CC98 OpenID authorization code + PKCE flow for direct CC98 and WebVPN sessions. Binding must match the current CC98 web-account UID. Only the local identity summary and watermark prefix captured at binding time are retained; access and refresh tokens are not persisted. Periodic profile refresh code remains disabled.
 

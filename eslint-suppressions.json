@@ -39,9 +39,6 @@
     "no-empty": {
       "count": 1
     },
-    "no-self-assign": {
-      "count": 1
-    },
     "no-unreachable": {
       "count": 3
     },

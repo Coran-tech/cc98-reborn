@@ -6,6 +6,13 @@
   const EXTENDED_UBB_TOUR_AUTO_ENABLED = false;
   const emotionPattern = /^\[(cc98\d{2}|ac(?:\d{2}|\d{4})|[acf]:\d{3}|tb\d{2}|ms\d{2}|em\d{2})\]/i;
   const openingTagPattern = /^\[(\/?)([a-z][a-z0-9-]*)(?:=([^\]]*))?\]/i;
+  const audioOpeningTagPattern = /^\[(audio|mp3)\s*([=,])([^\]]*)\]/i;
+
+  function matchUbbOpeningTag(source) {
+    const audio = source.match(audioOpeningTagPattern);
+    return audio ? [audio[0], "", audio[1]] : source.match(openingTagPattern);
+  }
+
   const extendedTagPattern =
     /\[(?:\/?(?:left|center|right|quote|md|line|code|font|table|tr|th|td|upload|replyview|needreply|posteronly|allowviewer|noubb|english|cursor|topic|board|pm|user|math|m)(?:=|\])|img=)/i;
   const pairedTags = new Set([
@@ -296,7 +303,11 @@
     } else if (tag === "pm") {
       node.href = `/message/message?name=${encodeURIComponent(String(value || "").trim())}`;
     } else if (tag === "user") {
-      node.href = `/user/name/${encodeURIComponent((node.textContent || "").trim())}`;
+      const path = window.CC98RebornExtendedUbbCore?.resolveUbbUserPath(value, node.textContent);
+      if (path) {
+        const forum = globalThis.CC98RebornForumRoute?.parse(location.href);
+        node.href = (forum?.base || "") + path;
+      }
     }
     const resolved = safeUrl(node.getAttribute("href") || "");
     if (resolved && new URL(resolved).origin !== location.origin) {
@@ -630,6 +641,48 @@
     return block;
   }
 
+  function getAudioMetadata(source) {
+    const metadata = { title: "", author: "" };
+    const opening = String(source || "").match(audioOpeningTagPattern);
+    if (!opening) return metadata;
+
+    const [, , separator, parameters] = opening;
+    // CC98 uses comma-separated parameters and permits single- or double-quoted values.
+    const pattern = /(?:^|,)\s*(?:([\w-]+)\s*=\s*)?(?:"([^"]*)"|'([^']*)'|([^,]*))/g;
+    for (const parameter of parameters.matchAll(pattern)) {
+      const [, name, doubleQuoted, singleQuoted, plain] = parameter;
+      const value = doubleQuoted ?? singleQuoted ?? String(plain || "").trim();
+      if (separator === "=" && parameter.index === 0) {
+        // Older Reborn previews used the unlabelled `audio=value` as the display title.
+        metadata.title = name ? parameter[0].trim() : value;
+      } else if (name === "title" || name === "author") {
+        metadata[name] = value;
+      }
+    }
+    return metadata;
+  }
+
+  function renderMath(content, rawSource, displayMode, dollarDelimited = false) {
+    // The editor inserts line breaks around DIV siblings when serializing its DOM.
+    // Dollar formulas must round-trip without adding new source line breaks.
+    const math = createElement(
+      displayMode && !dollarDelimited ? "div" : "span",
+      "cc98-local-experimental-math"
+    );
+    if (dollarDelimited) math.classList.add("cc98-local-experimental-math-dollar");
+    if (displayMode && dollarDelimited) math.classList.add("cc98-local-experimental-math-block");
+    try {
+      if (window.katex?.render) {
+        window.katex.render(content, math, { displayMode, throwOnError: false, strict: "ignore" });
+      } else {
+        math.textContent = content;
+      }
+    } catch {
+      math.textContent = content;
+    }
+    return setRawSource(math, rawSource);
+  }
+
   function renderRawTag(tag, value, content, rawSource) {
     if (tag === "code") {
       return createEditableCodeBlock(content);
@@ -643,21 +696,7 @@
       return setRawSource(code, rawSource);
     }
     if (tag === "math" || tag === "m") {
-      const math = createElement(tag === "m" ? "span" : "div", "cc98-local-experimental-math");
-      try {
-        if (window.katex?.render) {
-          window.katex.render(content, math, {
-            displayMode: tag === "math",
-            throwOnError: false,
-            strict: "ignore"
-          });
-        } else {
-          math.textContent = content;
-        }
-      } catch {
-        math.textContent = content;
-      }
-      return setRawSource(math, rawSource);
+      return renderMath(content, rawSource, tag === "math");
     }
     if (tag === "img") {
       const hidden = Number.parseInt(String(value || "").split(",")[0], 10) === 1;
@@ -691,7 +730,13 @@
       audio.controls = true;
       audio.preload = "metadata";
       audio.src = safeUrl(content.trim()) || content.trim();
-      return setRawSource(audio, rawSource);
+      const { title, author } = getAudioMetadata(rawSource);
+      const label = [title, author].filter(Boolean).join(" · ");
+      if (!label) return setRawSource(audio, rawSource);
+      const media = createElement("span");
+      audio.setAttribute("aria-label", label);
+      media.append(createElement("span", "cc98-rebuild-audio-title", label), audio);
+      return setRawSource(media, rawSource);
     }
     if (tag === "video") {
       const video = createElement("video", "cc98-local-experimental-video");
@@ -701,11 +746,13 @@
       video.src = safeUrl(content.trim()) || content.trim();
       return setRawSource(video, rawSource);
     }
-    const link = createElement("a", "cc98-local-experimental-link");
-    link.href = safeUrl(content.trim()) || "#";
+    const reference = content.trim();
+    const href = window.CC98RebornExtendedUbbCore?.resolveBilibiliVideoHref(reference, value);
+    if (!href) return setRawSource(createElement("span", "", reference), rawSource);
+    const link = createElement("a", "cc98-local-experimental-link", `Bilibili 视频：${reference}`);
+    link.href = href;
     link.target = "_blank";
     link.rel = "noreferrer";
-    link.textContent = `Bilibili 视频：${content.trim()}`;
     return setRawSource(link, rawSource);
   }
 
@@ -732,15 +779,121 @@
     return match.exec(source);
   }
 
-  function parseInto(parent, source, state, closingTag = "") {
+  // Skip complete bare URLs as well as bracketed UBB tokens; URL paths and
+  // query values can contain literal dollar signs.
+  const dollarMathMarkerPattern = /(?:https?:\/\/|www\.)[^\s<>[\]"'{}]+|\$+|\[|\r\n?|\n/gi;
+
+  function nextDollarMathMarker(source, fromIndex) {
+    dollarMathMarkerPattern.lastIndex = fromIndex;
+    return dollarMathMarkerPattern.exec(source);
+  }
+
+  function isEscapedDollar(source, index) {
+    let start = index;
+    while (start > 0 && source[start - 1] === "\\") start--;
+    return (index - start) % 2 === 1;
+  }
+
+  function looksLikePriceText(content) {
+    const amount = content.match(/^(?:\d+(?:[,.]\d+)*|\.\d+)/)?.[0];
+    return (
+      amount &&
+      /^\s*(?:[,.;:!?，。；：、！？…]|\p{Script=Han})/u.test(content.slice(amount.length)) &&
+      !/[\\^_=+*/<>{}-]/.test(content)
+    );
+  }
+
+  function readDollarMath(source, index, delimiter) {
+    if (delimiter.length > 2 || isEscapedDollar(source, index)) return null;
+    const displayMode = delimiter.length === 2;
+    const start = index + delimiter.length;
+    if (!displayMode && /\s/.test(source[start] || "")) return null;
+    for (let from = start, marker; (marker = nextDollarMathMarker(source, from));) {
+      const entry = marker[0];
+      from = marker.index + entry.length;
+      if (entry[0] === "$") {
+        if (isEscapedDollar(source, marker.index)) continue;
+        const content = source.slice(start, marker.index);
+        if (
+          entry !== delimiter ||
+          !content.trim() ||
+          // A closing inline delimiter cannot follow whitespace or precede a
+          // digit: e.g. both dollars in “$5 and $10” start prices, not TeX.
+          (!displayMode &&
+            (/\s$/.test(content) || /\d/.test(source[from] || "") || looksLikePriceText(content)))
+        ) {
+          return null;
+        }
+        return { content, end: from, displayMode };
+      }
+      if (!displayMode && /[\r\n]/.test(entry)) return null;
+      if (entry === "[") {
+        const rest = source.slice(marker.index);
+        const tag = matchUbbOpeningTag(rest)?.[2].toLowerCase();
+        // Do not swallow a UBB block or cross its boundary to find another
+        // dollar. Ordinary TeX brackets (e.g. \sqrt[3]{x}) are still allowed.
+        if (
+          rawTags.has(tag) ||
+          pairedTags.has(tag) ||
+          emptyTags.has(tag) ||
+          emotionPattern.test(rest)
+        ) {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  function nextExtendedUbbMarker(source, fromIndex, allowDollarMath) {
+    if (!allowDollarMath) {
+      const index = source.indexOf("[", fromIndex);
+      return index < 0 ? null : { index };
+    }
+    for (let from = fromIndex, marker; (marker = nextDollarMathMarker(source, from));) {
+      const entry = marker[0];
+      from = marker.index + entry.length;
+      if (entry === "[") return { index: marker.index };
+      if (entry[0] !== "$") continue;
+      const math = readDollarMath(source, marker.index, entry);
+      if (math) return { index: marker.index, math };
+    }
+    return null;
+  }
+
+  function hasDollarMath(source) {
+    source = String(source ?? "");
+    if (!source.includes("$")) return false;
+    for (let from = 0, marker; (marker = nextExtendedUbbMarker(source, from, true));) {
+      if (marker.math) return true;
+      const tag = matchUbbOpeningTag(source.slice(marker.index));
+      from = marker.index + (tag?.[0].length || 1);
+      if (!tag || tag[1] || !rawTags.has(tag[2].toLowerCase())) continue;
+      const closing = findRawClosing(source, tag[2].toLowerCase(), from);
+      if (!closing) return false;
+      from = closing.index + closing[0].length;
+    }
+    return false;
+  }
+
+  function parseInto(parent, source, state, closingTag = "", allowDollarMath = state.hasDollar) {
     while (state.index < source.length) {
-      const openIndex = source.indexOf("[", state.index);
-      if (openIndex < 0) {
+      const marker = nextExtendedUbbMarker(source, state.index, allowDollarMath);
+      if (!marker) {
         appendText(parent, source.slice(state.index), state.onText, state.index);
         state.index = source.length;
         return false;
       }
+      const { index: openIndex, math } = marker;
       appendText(parent, source.slice(state.index, openIndex), state.onText, state.index);
+
+      if (math) {
+        parent.append(
+          renderMath(math.content, source.slice(openIndex, math.end), math.displayMode, true)
+        );
+        state.index = math.end;
+        continue;
+      }
 
       const rest = source.slice(openIndex);
       const emotion = rest.match(emotionPattern);
@@ -750,7 +903,7 @@
         continue;
       }
 
-      const token = rest.match(openingTagPattern);
+      const token = matchUbbOpeningTag(rest);
       if (!token) {
         appendText(parent, "[");
         state.index = openIndex + 1;
@@ -781,6 +934,7 @@
       if (rawTags.has(tag)) {
         const closingMatch = findRawClosing(source, tag, tokenEnd);
         if (!closingMatch) {
+          allowDollarMath = false;
           appendText(parent, rawToken);
           state.index = tokenEnd;
           continue;
@@ -807,7 +961,7 @@
       const node = createContainer(tag, value);
       parent.append(node);
       state.index = tokenEnd;
-      parseInto(node, source, state, tag);
+      parseInto(node, source, state, tag, allowDollarMath);
       finalizeContainer(node, tag, value);
     }
     return false;
@@ -819,8 +973,12 @@
       "cc98-rebuild-ubb-preview-rendered cc98-local-experimental-syntax"
     );
     source = String(source || "");
-    parseInto(article, source, { index: 0, onText });
-    if (onText && source.endsWith("]")) {
+    parseInto(article, source, { index: 0, onText, hasDollar: source.includes("$") });
+    if (
+      onText &&
+      (source.endsWith("]") ||
+        article.lastChild?.classList?.contains("cc98-local-experimental-math-dollar"))
+    ) {
       onText(article, article.lastChild, null, source.length, source.length);
     }
     return article;
@@ -1772,6 +1930,7 @@
     panel.hidden = false;
     tools.classList.add("is-open");
     trigger.setAttribute("aria-expanded", "true");
+    tools.__cc98RefreshTableControls?.();
     positionLocalSyntaxPopover(tools);
   }
 
@@ -2013,6 +2172,211 @@
     return button;
   }
 
+  function getLocalTableGrid(table) {
+    const rows = [...table.rows].filter((row) => row.closest("table") === table);
+    const grid = rows.map(() => []);
+    const positions = new Map();
+    rows.forEach((row, r) => {
+      let column = 0;
+      for (const cell of row.cells) {
+        while (grid[r][column]) column += 1;
+        const height = cell.rowSpan;
+        const width = cell.colSpan;
+        if (height < 1 || width < 1 || r + height > rows.length) {
+          throw new Error("表格跨格结构不完整，请先在下区修正。");
+        }
+        for (let y = r; y < r + height; y += 1) {
+          for (let x = column; x < column + width; x += 1) {
+            if (grid[y][x]) throw new Error("表格已有重叠跨格，请先在下区修正。");
+            grid[y][x] = cell;
+          }
+        }
+        positions.set(cell, { row: r, column, height, width });
+        column += width;
+      }
+    });
+    return { rows, grid, positions };
+  }
+
+  function setLocalTableCellSpan(cell, height, width) {
+    cell.dataset.cc98LocalUbbTag = cell.tagName.toLowerCase();
+    if (height === 1 && width === 1) delete cell.dataset.cc98LocalUbbValue;
+    else cell.dataset.cc98LocalUbbValue = `${height},${width}`;
+    if (height === 1) cell.removeAttribute("rowspan");
+    else cell.rowSpan = height;
+    if (width === 1) cell.removeAttribute("colspan");
+    else cell.colSpan = width;
+  }
+
+  function mergeLocalTableCells(table, first, last) {
+    const { grid, positions } = getLocalTableGrid(table);
+    const a = positions.get(first);
+    const b = positions.get(last);
+    if (!a || !b) throw new Error("表格已变化，请重新选择单元格。");
+    const top = Math.min(a.row, b.row);
+    const left = Math.min(a.column, b.column);
+    const bottom = Math.max(a.row + a.height, b.row + b.height);
+    const right = Math.max(a.column + a.width, b.column + b.width);
+    if (bottom - top > 100 || right - left > 100) {
+      throw new Error("合并范围不能超过 100 行或 100 列。");
+    }
+    const selected = new Set();
+    for (let r = top; r < bottom; r += 1) {
+      for (let c = left; c < right; c += 1) {
+        const cell = grid[r]?.[c];
+        if (!cell) throw new Error("请选择完整的矩形区域。");
+        const pos = positions.get(cell);
+        if (
+          pos.row < top ||
+          pos.column < left ||
+          pos.row + pos.height > bottom ||
+          pos.column + pos.width > right
+        ) {
+          throw new Error("选区穿过已有合并格，请扩大选区或先拆分。");
+        }
+        selected.add(cell);
+      }
+    }
+    if (selected.size < 2) throw new Error("请至少选择两个单元格。");
+    const target = grid[top][left];
+    // Validate the entire rectangle before moving any content. Move nodes, not innerText,
+    // so formatting, nested UBB, emoji, and raw-media source markers remain intact.
+    for (const cell of selected) {
+      if (cell === target) continue;
+      if (target.childNodes.length && cell.childNodes.length)
+        target.append(document.createElement("br"));
+      while (cell.firstChild) target.append(cell.firstChild);
+      cell.remove();
+    }
+    setLocalTableCellSpan(target, bottom - top, right - left);
+    return target;
+  }
+
+  function splitLocalTableCell(table, cell) {
+    const { rows, positions } = getLocalTableGrid(table);
+    const pos = positions.get(cell);
+    if (!pos) throw new Error("表格已变化，请重新选择单元格。");
+    if (pos.height === 1 && pos.width === 1) throw new Error("起始格没有合并。");
+    setLocalTableCellSpan(cell, 1, 1);
+    for (let r = pos.row; r < pos.row + pos.height; r += 1) {
+      for (let c = pos.column; c < pos.column + pos.width; c += 1) {
+        if (r === pos.row && c === pos.column) continue;
+        const next = [...rows[r].cells].find((existing) => {
+          const slot = positions.get(existing);
+          return slot && slot.column > c;
+        });
+        const added = document.createElement(cell.tagName.toLowerCase());
+        setLocalTableCellSpan(added, 1, 1);
+        rows[r].insertBefore(added, next || null);
+      }
+    }
+    return cell;
+  }
+
+  function getLocalTableSelection(tools) {
+    const editor = rememberLocalToolbarSelection(tools);
+    const state = editor?.__cc98DualUbbState;
+    if (state?.activeSurface !== "visual") return null;
+    const visual = state.visual;
+    const selection = window.getSelection();
+    const live = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const range =
+      live && visual.contains(live.commonAncestorContainer) ? live : editor.__cc98WysiwygRange;
+    if (!range || !visual.contains(range.commonAncestorContainer)) return null;
+    const cellAt = (node) =>
+      (node instanceof Element ? node : node.parentElement)?.closest("td, th");
+    const first = cellAt(range.startContainer);
+    const last = cellAt(range.endContainer);
+    const table = first?.closest("table[data-cc98-local-ubb-tag='table']");
+    if (!table || !visual.contains(table) || last?.closest("table") !== table) return null;
+    return { visual, table, first, last };
+  }
+
+  function createLocalTableEditControls(tools) {
+    const box = createElement("div", "cc98-local-table-edit");
+    box.append(createElement("strong", "cc98-local-syntax-section-title", "编辑当前表格"));
+    const fields = createElement("div", "cc98-local-table-range");
+    const makeSelect = (text) => {
+      const label = createElement("label", "cc98-local-table-range-label", text);
+      const select = createElement("select", "cc98-local-syntax-select");
+      select.setAttribute("aria-label", text);
+      label.append(select);
+      fields.append(label);
+      return select;
+    };
+    const start = makeSelect("起始格");
+    const end = makeSelect("结束格");
+    const actions = createElement("div", "cc98-local-table-actions");
+    const merge = createElement("button", "cc98-local-syntax-apply", "合并单元格");
+    const split = createElement("button", "cc98-local-syntax-apply", "拆分起始格");
+    merge.type = split.type = "button";
+    actions.append(merge, split);
+    const hint = createElement("p", "cc98-local-table-hint");
+    hint.setAttribute("role", "status");
+    hint.setAttribute("aria-live", "polite");
+    box.append(fields, actions, hint);
+    let context = null;
+    let cells = [];
+    const updateDisabled = () => {
+      merge.disabled = !context || start.value === end.value;
+      const cell = cells[Number(start.value)];
+      split.disabled = !context || !cell || (cell.rowSpan === 1 && cell.colSpan === 1);
+    };
+    const refresh = (next = getLocalTableSelection(tools)) => {
+      context = next;
+      cells = [];
+      start.replaceChildren();
+      end.replaceChildren();
+      hint.textContent = "先在上区点选表格。";
+      if (context) {
+        try {
+          const { positions } = getLocalTableGrid(context.table);
+          cells = [...positions.keys()];
+          cells.forEach((cell, i) => {
+            const pos = positions.get(cell);
+            const text = cell.textContent.trim().replace(/\s+/g, " ").slice(0, 14);
+            const label = `${pos.row + 1} 行 ${pos.column + 1} 列${text ? " · " + text : ""}`;
+            for (const select of [start, end]) {
+              const option = createElement("option", "", label);
+              option.value = String(i);
+              select.append(option);
+            }
+          });
+          start.value = String(cells.indexOf(context.first));
+          end.value = String(cells.indexOf(context.last));
+          hint.textContent = "内容保留在左上格。";
+        } catch (error) {
+          hint.textContent = error.message;
+          context = null;
+        }
+      }
+      start.disabled = end.disabled = !context;
+      updateDisabled();
+    };
+    tools.__cc98RefreshTableControls = refresh;
+    start.addEventListener("change", updateDisabled);
+    end.addEventListener("change", updateDisabled);
+    const apply = (operation) => {
+      if (!context?.table.isConnected || !context.visual.contains(context.table)) {
+        refresh(null);
+        return;
+      }
+      try {
+        const cell = operation(context.table, cells[Number(start.value)], cells[Number(end.value)]);
+        context.visual.focus({ preventScroll: true });
+        setVisualCaret(cell, 0);
+        dispatchVisualLineBreakInput(context.visual, "insertReplacementText");
+        closeLocalSyntaxTools(tools);
+      } catch (error) {
+        hint.textContent = error.message;
+      }
+    };
+    merge.addEventListener("click", () => apply(mergeLocalTableCells));
+    split.addEventListener("click", () => apply(splitLocalTableCell));
+    refresh(null);
+    return box;
+  }
+
   function createLocalTablePicker(tools) {
     const section = createElement("section", "cc98-local-syntax-section cc98-local-table-section");
     const heading = createElement("div", "cc98-local-syntax-section-heading");
@@ -2065,7 +2429,7 @@
     }
     grid.addEventListener("pointerleave", () => updateHighlight(1, 1));
     updateHighlight(1, 1);
-    section.append(heading, grid);
+    section.append(heading, grid, createLocalTableEditControls(tools));
     return section;
   }
 
@@ -2247,10 +2611,12 @@
   window.CC98RebornExtendedUbb = Object.freeze({
     version: "1",
     shouldHandle(source) {
-      return extendedTagPattern.test(String(source || ""));
+      return extendedTagPattern.test(String(source || "")) || hasDollarMath(source);
     },
+    hasDollarMath,
     render,
     renderMarkdown: sanitizeMarkdown,
+    getAudioMetadata,
     normalizeEditableCodeBlocks: normalizeEscapedEditableCodeBlocks,
     serializeEditableMarkdown
   });

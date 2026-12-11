@@ -351,6 +351,8 @@
     emitMonitorMessage("editor-submit-result", payload);
   }
 
+  let submitRequestSequence = 0;
+
   function reportSubmitStart(payload) {
     emitMonitorMessage("editor-submit-start", payload);
   }
@@ -982,12 +984,13 @@
       const topicContentRequest = classifyTopicContentRequest(requestUrl, requestMethod);
       const mentions = findMentionInvocations(requestUrl, requestMethod);
       const trace = traceRequestFor(requestUrl, requestMethod);
+      const requestId = requestKind ? ++submitRequestSequence : 0;
       if (requestKind) {
         reportSubmitStart({
+          requestId,
           kind: requestKind,
           method: String(requestMethod).toUpperCase(),
-          url: String(requestUrl || ""),
-          startedAt: Date.now()
+          url: String(requestUrl || "")
         });
       }
       try {
@@ -1040,6 +1043,7 @@
         }
         if (requestKind) {
           const result = {
+            requestId,
             kind: requestKind,
             method: String(requestMethod).toUpperCase(),
             url: response.url || String(requestUrl || ""),
@@ -1072,6 +1076,7 @@
         if (trace) reportTraceOutcome(trace, 0);
         if (requestKind) {
           reportResult({
+            requestId,
             kind: requestKind,
             method: String(requestMethod).toUpperCase(),
             url: String(requestUrl || ""),
@@ -1141,10 +1146,8 @@
       );
     }
     if (request?.kind) {
-      reportSubmitStart({
-        ...request,
-        startedAt: Date.now()
-      });
+      const requestId = ++submitRequestSequence;
+      reportSubmitStart({ ...request, requestId });
       this.addEventListener(
         "loadend",
         () => {
@@ -1156,6 +1159,7 @@
           }
           reportResult({
             ...request,
+            requestId,
             url: this.responseURL || request.url,
             responseUrl: this.responseURL || "",
             location: this.getResponseHeader("location") || "",

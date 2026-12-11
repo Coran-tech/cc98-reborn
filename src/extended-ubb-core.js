@@ -276,6 +276,45 @@
     return `[table]\n${[header, ...body].join("\n")}\n[/table]`;
   }
 
+  function resolveBilibiliVideoHref(value, part) {
+    const source = String(value ?? "").trim();
+    const av = source.match(/^(?:av)?(\d+)$/i);
+    const bv = source.match(/^bv([a-z0-9]+)$/i);
+    if (av || bv) {
+      const id = av ? "av" + av[1] : "BV" + bv[1];
+      const url = new URL("https://www.bilibili.com/video/" + id);
+      const page = String(part ?? "").trim();
+      if (/^[1-9]\d*$/.test(page) && page !== "1") url.searchParams.set("p", page);
+      return url.href;
+    }
+
+    // A full URL keeps its existing query and time anchor. Do not resolve
+    // unrecognized video identifiers relative to the CC98 thread.
+    const candidate = source.startsWith("//")
+      ? "https:" + source
+      : /^www\./i.test(source)
+        ? "https://" + source
+        : source;
+    try {
+      const url = new URL(candidate);
+      return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function resolveUbbUserPath(parameter, content) {
+    const name = [parameter, content]
+      .map((value) =>
+        String(value ?? "")
+          .trim()
+          .replace(/^\/+/, "")
+          .trim()
+      )
+      .find(Boolean);
+    return name ? "/user/name/" + encodeURIComponent(name) : "";
+  }
+
   return Object.freeze({
     applyFontToSource,
     applyTypographyToSource,
@@ -283,6 +322,8 @@
     buildTableUbb,
     hasSelection,
     normalizeRange,
-    preferSavedSelection
+    preferSavedSelection,
+    resolveBilibiliVideoHref,
+    resolveUbbUserPath
   });
 });

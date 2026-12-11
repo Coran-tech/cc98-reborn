@@ -45,7 +45,10 @@ class FakeMutationObserver {
   disconnect() {}
 }
 class FakeXMLHttpRequest {
-  addEventListener() {}
+  loadEnd = [];
+  addEventListener(type, listener) {
+    if (type === "loadend") this.loadEnd.push(listener);
+  }
   getResponseHeader() {
     return "";
   }
@@ -239,6 +242,39 @@ async function main() {
     ).payload.body,
     "6581234"
   );
+
+  const starts = submitMessages.filter((message) => message.type === "editor-submit-start");
+  const results = submitMessages.filter((message) => message.type === "editor-submit-result");
+  const requestIds = starts.map((message) => message.payload.requestId);
+  assert.ok(requestIds.every(Number.isSafeInteger));
+  assert.equal(new Set(requestIds).size, 6);
+  assert.deepEqual(
+    results.map((message) => message.payload.requestId),
+    requestIds
+  );
+
+  const replyUrl = "https://api.cc98.org/topic/6581234/post";
+  const recentSubmits = () =>
+    postMessages
+      .filter((message) => /^editor-submit-(?:start|result)$/.test(message.type))
+      .slice(-2);
+  mentionResponses.set(replyUrl, () => Promise.reject(new TypeError("Failed to fetch")));
+  await assert.rejects(context.window.fetch(replyUrl, { method: "POST" }), /Failed to fetch/);
+  mentionResponses.delete(replyUrl);
+  const [failedFetchStart, failedFetchResult] = recentSubmits();
+  assert.equal(failedFetchResult.payload.requestId, failedFetchStart.payload.requestId);
+  assert.equal(failedFetchResult.payload.status, 0);
+
+  const xhr = new context.XMLHttpRequest();
+  xhr.open("POST", replyUrl);
+  xhr.send();
+  Object.assign(xhr, { status: 403, responseURL: replyUrl, responseText: "6581234" });
+  xhr.loadEnd.forEach((callback) => callback());
+  const [deniedXhrStart, deniedXhrResult] = recentSubmits();
+  assert.equal(deniedXhrResult.payload.requestId, deniedXhrStart.payload.requestId);
+  assert.notEqual(deniedXhrResult.payload.requestId, failedFetchResult.payload.requestId);
+  assert.equal(deniedXhrResult.payload.status, 403);
+  assert.equal(deniedXhrResult.payload.ok, false);
 
   const snapshots = () =>
     postMessages.filter((message) => message.type === "topic-content-snapshot");

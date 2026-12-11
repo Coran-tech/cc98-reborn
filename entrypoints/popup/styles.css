@@ -309,6 +309,24 @@ a {
   padding-block: 5px 9px;
 }
 
+.settings-slider .slider__track,
+.settings-slider .slider__thumb {
+  border-radius: var(--cc98-slider-rail-radius);
+}
+
+.settings-slider .slider__track {
+  height: var(--cc98-slider-rail-height);
+}
+
+.settings-slider .slider__thumb {
+  width: var(--cc98-slider-thumb-width);
+}
+
+.settings-slider .slider__thumb::after {
+  width: calc(var(--cc98-slider-thumb-width) - 2 * var(--cc98-slider-thumb-inset));
+  height: calc(var(--cc98-slider-rail-height) - 2 * var(--cc98-slider-thumb-inset));
+}
+
 @media (min-width: 600px) {
   :root.cc98-reborn-embedded .settings-sheet {
     padding: 20px 24px;

@@ -32,6 +32,7 @@ const SEARCH_EMPTY_INITIAL_GRACE_MS = 2600;
 const SEARCH_EMPTY_LOADING_GRACE_MS = 7000;
 const NEW_TOPICS_INITIAL_GRACE_MS = 3600;
 const NEW_TOPICS_LOADING_GRACE_MS = 8000;
+const NATIVE_AUTO_LOAD_INTERVAL = 1200;
 const SEAMLESS_SCROLL_SYNC_DELAY = 160;
 const SEAMLESS_SCROLL_SYNC_FOLLOWUP_DELAY = 820;
 const SEAMLESS_SCROLL_SYNC_MIN_INTERVAL = 520;
@@ -71,13 +72,10 @@ const REBUILT_HASH_SCROLL_GUARD_CHECK_MS = 90;
 const TOPIC_CONTENT_CAPTURE_GRACE_MS = 3600;
 const REBUILD_TRANSITION_VEIL_FAILSAFE_MS = 2800;
 const REBUILD_TRANSITION_VEIL_FADE_MS = 140;
-const EDITOR_SUBMIT_INTENT_KEY = "cc98RebornEditorSubmitIntentAt";
-const EDITOR_SUBMIT_CONTEXT_KEY = "cc98RebornEditorSubmitContext";
-const EDITOR_LAST_TOPIC_HREF_KEY = "cc98RebornLastTopicHref";
-const EDITOR_TOPIC_RELOAD_KEY_PREFIX = "cc98RebornEditorTopicReload:";
-const EDITOR_TOPIC_RELOAD_TTL = 15000;
-const EDITOR_TOPIC_SUBMIT_RELOAD_KEY_PREFIX = "cc98RebornEditorTopicSubmitReload:";
-const EDITOR_TOPIC_SUBMIT_RELOAD_TTL = 30000;
+const EDITOR_SUBMIT_TRANSITION_KEY = "cc98RebornAcceptedPostTransition";
+const EDITOR_SUBMIT_REQUEST_TIMEOUT_MS = 20000;
+const EDITOR_SUBMIT_LANDING_TIMEOUT_MS = 12000;
+const EDITOR_SUBMIT_NATIVE_GRACE_MS = 900;
 const EDITOR_SUBMIT_MONITOR_EVENT = "cc98-reborn-submit-monitor-event";
 const EDITOR_DRAFT_STORAGE_PREFIX = "cc98RebornDraft:v1:";
 const BLACKLIST_PAGE_REVEAL_PREFIX = "cc98RebornBlacklistPageReveal:";
@@ -212,7 +210,9 @@ let historyPatched = false;
 let autoLoadArmed = false;
 let autoLoadScrollFrame = 0;
 let isPokingNativeScroll = false;
-let lastAutoLoadAt = 0;
+let lastAutoLoadAt = -Infinity;
+let nativeAutoLoadRouteKey = "";
+let nativeAutoLoadRetryTimer = null;
 let lastSyncScheduledAt = 0;
 let seamlessScrollSyncTimer = null;
 let seamlessScrollSyncFollowupTimer = null;
@@ -265,7 +265,7 @@ let loadingOverlayStartedAt = 0;
 let loadingOverlaySoft = false;
 let rebuildTransitionVeilFailsafeTimer = null;
 let rebuildTransitionVeilReleaseTimer = null;
-let rebuildTransitionVeilNavigationBound = false;
+let rebuiltLinkNavigationBound = false;
 let nativeLazyScrollOverlayDepth = 0;
 let userCenterPendingRebuildTimer = null;
 let messageTitleObserver = null;
@@ -287,10 +287,9 @@ let imageViewerIndex = -1;
 let imageViewerScrollPositions = null;
 let imageViewerPreviousScrollRestoration = "";
 let imageLinkMenuCleanup = null;
-let nativePostSubmitRefreshTimers = [];
-let editorSubmitOverlayReleaseTimer = null;
 let editorSubmitResultMonitorBound = false;
-let editorSubmitOverlayAwaitingRebuild = false;
+let editorSubmitTransition = null;
+let editorEditReturnTopic = null;
 let editorColorPopoverSequence = 0;
 let editorGradientStopSequence = 0;
 let editorColorGlobalInterceptorBound = false;
@@ -317,7 +316,6 @@ let readLaterStorageHydratingKey = "";
 let blacklistFilterType = "all";
 let embeddedBlacklistOpenPath = "";
 let userSettingsFrameMessageCleanup = null;
-let editorSubmitIntermediateTimer = null;
 let editorDraftAutosaveTimers = new WeakMap();
 let normalPageBooted = false;
 let normalPageDomBooted = false;
@@ -327,8 +325,9 @@ let topbarStabilizeTimers = [];
 let webVpnNakedRouteGuardBound = false;
 let openLinksInNewTabGuardBound = false;
 let rebornReplyTailSubmitGuardBound = false;
-let privateMessageEmojiDismissBound = false;
-let floatingEmojiPanelRepositionBound = false;
+let emojiPopoverEventsBound = false;
+let activeEmojiPopover = null;
+let emojiPopoverPositionFrame = 0;
 const originalPosterIdentityPrefetches = new Map();
 const capturedTopicPostsById = new Map();
 const capturedTopicPostsByFloor = new Map();
@@ -2861,6 +2860,14 @@ function renderPostFooterAction(action) {
   return control;
 }
 
+function createVoteCapsule(extraClass = "") {
+  const capsule = createElement("div", "cc98-rebuild-vote-capsule");
+  if (extraClass) capsule.classList.add(extraClass);
+  capsule.setAttribute("role", "group");
+  capsule.setAttribute("aria-label", "赞和踩");
+  return capsule;
+}
+
 function setProxyControlDisplayText(proxy, text, kind = "", scoreDelta = NaN) {
   if (!(proxy instanceof HTMLElement)) {
     return;
@@ -3910,7 +3917,6 @@ function redirectCurrentWebVpnExternalPage() {
     return false;
   }
   document.documentElement.dataset.cc98RebornExternalRedirect = "true";
-  editorSubmitOverlayAwaitingRebuild = false;
   hideLoadingOverlay({ force: true, releaseNativeLazyScroll: true });
   stopSecurityWatermark();
   try {
@@ -4173,33 +4179,6 @@ function stripUrlHash(href) {
   }
 }
 
-function addEditorSubmitRecoveryCacheBust(href) {
-  const target = makeAbsoluteCc98Url(href || "");
-  if (!target) {
-    return "";
-  }
-  try {
-    const url = new URL(target, location.href);
-    url.searchParams.set("_cc98_reborn_submit", String(Date.now()));
-    return url.href;
-  } catch {
-    return target;
-  }
-}
-
-function removeEditorSubmitRecoveryCacheBust() {
-  try {
-    const url = new URL(location.href);
-    if (!url.searchParams.has("_cc98_reborn_submit")) {
-      return;
-    }
-    url.searchParams.delete("_cc98_reborn_submit");
-    history.replaceState(history.state, "", url.href);
-  } catch {
-    // URL cleanup is best-effort.
-  }
-}
-
 function navigateToRebuiltHref(href) {
   const target = repairWebVpnNakedCc98Href(makeAbsoluteCc98Url(href));
   if (!target) {
@@ -4251,11 +4230,7 @@ function bindWebVpnNakedRouteGuard() {
       if (redirectCurrentWebVpnExternalPage()) {
         return;
       }
-      if (
-        loadingOverlayActive &&
-        /WebVPN/i.test(loadingOverlayMessage) &&
-        !editorSubmitOverlayAwaitingRebuild
-      ) {
+      if (loadingOverlayActive && /WebVPN/i.test(loadingOverlayMessage)) {
         hideLoadingOverlay({ force: true });
         scheduleSync();
       }
@@ -4761,7 +4736,6 @@ function markCurrentTopicReadLaterRead() {
   if (!routeInfo) {
     return;
   }
-  rememberCurrentTopicHref(routeInfo);
   // The drawer's parent marks the opened topic using its active reading list.
   if (!document.documentElement.classList.contains("cc98-topic-drawer-child")) {
     markReadLaterItemRead(`topic:${routeInfo.topicId}`, true);
@@ -4783,173 +4757,11 @@ function prepareTopicDrawerReadMark(topicId) {
   };
 }
 
-function rememberCurrentTopicHref(routeInfo = getTopicRouteInfo()) {
-  if (!routeInfo?.href) {
-    return;
-  }
-  try {
-    sessionStorage.setItem(EDITOR_LAST_TOPIC_HREF_KEY, routeInfo.href);
-  } catch {
-    // Last-topic routing is best-effort.
-  }
-}
-
-function getStoredLastTopicHref() {
-  try {
-    const href = sessionStorage.getItem(EDITOR_LAST_TOPIC_HREF_KEY) || "";
-    return getTopicRouteInfo(href) ? href : "";
-  } catch {
-    return "";
-  }
-}
-
-function getEditorStaleTopicReloadKey(routeInfo = getTopicRouteInfo()) {
-  return routeInfo
-    ? `${EDITOR_TOPIC_RELOAD_KEY_PREFIX}${routeInfo.topicId}:${routeInfo.current}:${encodeURIComponent(routeInfo.routeKey)}`
-    : "";
-}
-
-function readEditorSubmitContext() {
-  try {
-    const context = JSON.parse(sessionStorage.getItem(EDITOR_SUBMIT_CONTEXT_KEY) || "null");
-    if (!context || typeof context !== "object") {
-      return null;
-    }
-    const submittedAt = Number(context.submittedAt);
-    if (!Number.isFinite(submittedAt) || Date.now() - submittedAt > 90000) {
-      return null;
-    }
-    return context;
-  } catch {
-    return null;
-  }
-}
-
-function writeEditorSubmitContext(context) {
-  if (!context || typeof context !== "object") {
-    return null;
-  }
-  try {
-    sessionStorage.setItem(EDITOR_SUBMIT_CONTEXT_KEY, JSON.stringify(context));
-  } catch {
-    // Ignore session storage failures.
-  }
-  return context;
-}
-
-function updateEditorSubmitContext(patch = {}) {
-  const context = readEditorSubmitContext();
-  if (!context) {
-    return null;
-  }
-  return writeEditorSubmitContext({
-    ...context,
-    ...patch
-  });
-}
-
-function clearEditorSubmitIntent() {
-  try {
-    sessionStorage.removeItem(EDITOR_SUBMIT_INTENT_KEY);
-    sessionStorage.removeItem(EDITOR_SUBMIT_CONTEXT_KEY);
-  } catch {
-    // Ignore session storage failures.
-  }
-  if (editorSubmitIntermediateTimer) {
-    window.clearTimeout(editorSubmitIntermediateTimer);
-    editorSubmitIntermediateTimer = null;
-  }
-  nativePostSubmitRefreshTimers.forEach((timer) => window.clearTimeout(timer));
-  nativePostSubmitRefreshTimers = [];
-  if (editorSubmitOverlayReleaseTimer) {
-    window.clearTimeout(editorSubmitOverlayReleaseTimer);
-    editorSubmitOverlayReleaseTimer = null;
-  }
-  if (document.documentElement.dataset.cc98ComfortOriginalPrewarming !== "true") {
-    editorSubmitOverlayAwaitingRebuild = false;
-    hideLoadingOverlay({ force: true });
-  }
-}
-
-function isSubmitContextAttempted(context, field) {
-  const submittedAt = Number(context?.submittedAt) || 0;
-  const attemptedAt = Number(context?.[field]) || 0;
-  return attemptedAt >= submittedAt && Date.now() - attemptedAt <= 120000;
-}
-
-function clearSettledEditorSubmitIntent() {
-  const context = readEditorSubmitContext();
-  const routeInfo = getTopicRouteInfo();
-  if (!context || !routeInfo || !pageHasNativeTopicContent()) {
-    return false;
-  }
-  const destinationInfo = getTopicRouteInfo(context.destinationHref || context.startedHref || "");
-  if (destinationInfo?.topicId && destinationInfo.topicId !== routeInfo.topicId) {
-    return false;
-  }
-  const submittedAt = Number(context.submittedAt) || 0;
-  const elapsed = Date.now() - submittedAt;
-  const hasNavigationAttempt = [
-    "topicRefreshAttemptedAt",
-    "successNavigationAttemptedAt",
-    "intermediateRecoveryAttemptedAt",
-    "staleTopicReloadAttemptedAt",
-    "forcedRefreshAttemptedAt",
-    "unobservedNativeSubmitReloadAttemptedAt"
-  ].some((field) => isSubmitContextAttempted(context, field));
-  if (!hasNavigationAttempt && elapsed < 10000) {
-    return false;
-  }
-  if (!context.preserveDraftUntilConfirmed) {
-    clearNativeEditorDraftByKey(context.draftKey);
-  }
-  clearEditorSubmitIntent();
-  return true;
-}
-
-function getTopicReferrerHref() {
-  const referrer = document.referrer || "";
-  return getTopicRouteInfo(referrer) ? referrer : "";
-}
-
 function getEditorEditPostId(url = location.href) {
   try {
     return new URL(url, location.href).pathname.match(/\/editor\/edit\/(\d+)/i)?.[1] || "";
   } catch {
     return String(url ?? "").match(/\/editor\/edit\/(\d+)/i)?.[1] || "";
-  }
-}
-
-function getEditorSubmitTargetHref() {
-  const currentTopic = getTopicRouteInfo();
-  if (currentTopic?.href) {
-    return currentTopic.href;
-  }
-  return (
-    getTopicReferrerHref() || getEditorSubmitDestinationHref() || getStoredLastTopicHref() || ""
-  );
-}
-
-function markEditorSubmitIntent(context = {}) {
-  const submittedAt = Date.now();
-  const routeInfo = getTopicRouteInfo();
-  const targetHref = context.destinationHref || getEditorSubmitTargetHref();
-  const payload = {
-    ...(readEditorSubmitContext() || {}),
-    ...context,
-    submittedAt,
-    startedHref: context.startedHref || location.href,
-    startedRouteKey: context.startedRouteKey || getRoutePageKey(),
-    startedOnTopic: Boolean(context.startedOnTopic ?? routeInfo),
-    destinationHref: targetHref,
-    editPostId: context.editPostId || getEditorEditPostId(),
-    isEdit: Boolean(context.isEdit ?? getEditorEditPostId())
-  };
-  try {
-    sessionStorage.setItem(EDITOR_SUBMIT_INTENT_KEY, String(submittedAt));
-    sessionStorage.setItem(EDITOR_SUBMIT_CONTEXT_KEY, JSON.stringify(payload));
-  } catch {
-    // Ignore session storage failures.
   }
 }
 
@@ -5170,60 +4982,183 @@ function handlePageTopicContentSnapshot(event) {
   scheduleRebuild({ automatic: true });
 }
 
-function recoverEditorSubmitContextFromMonitor(result) {
-  const existing = readEditorSubmitContext();
-  if (existing && hasRecentEditorSubmitIntent(90000)) {
-    return existing;
-  }
-  const kind = String(result?.kind || "");
-  const editor =
-    kind === "reply"
-      ? document.querySelector("#sendTopicInfo")
-      : document.querySelector(".createTopic");
-  if (!(editor instanceof HTMLElement)) {
-    return null;
-  }
-  const context = getNativeEditorSubmitContext({
-    editor,
-    submitKind: kind
-  });
-  markEditorSubmitIntent({
-    ...context,
-    monitorRecovered: true
-  });
-  schedulePostSubmitPageRefresh(context);
-  return readEditorSubmitContext();
-}
-
 function getStrictTopicPageHref(value) {
-  if (!value) {
-    return "";
-  }
+  if (!value) return "";
   try {
-    const parsed = new URL(value, location.href);
-    if (!/\/topic\/\d+(?:\/\d+)?\/?$/i.test(parsed.pathname)) {
-      return "";
-    }
-    return getTopicRouteInfo(parsed.href)?.href || "";
+    const url = new URL(value, location.href);
+    const forum = globalThis.CC98RebornForumRoute?.parse(url);
+    // API Location can be a site-root path even inside the WebVPN mount.
+    const path = forum?.pathname || (String(value).startsWith("/topic/") ? url.pathname : "");
+    if (!/^\/topic\/[1-9]\d*(?:\/[1-9]\d*)?\/?$/i.test(path)) return "";
+    return buildCc98RouteHref(path + url.search + url.hash);
   } catch {
     return "";
   }
 }
 
-function clearNativePostSubmitRefreshTimers() {
-  nativePostSubmitRefreshTimers.forEach((timer) => window.clearTimeout(timer));
-  nativePostSubmitRefreshTimers = [];
+function getEditorSubmitTopicMatches(href) {
+  const current = getTopicRouteInfo();
+  return Boolean(current && (!href || getTopicRouteInfo(href)?.topicId === current.topicId));
 }
 
-function scheduleAmbiguousEditorSubmitRecovery(context, result) {
-  if (!context) {
-    return;
+function getEditorSubmitReplyStamp() {
+  return [...document.querySelectorAll(".reply")]
+    .filter((post) => !post.closest("#cc98-comfort-app") && !isHotPostNode(post))
+    .map((post, index) => `${getPostFloorNumber(post, index)}:${post.id}`)
+    .join("|");
+}
+
+function showEditorSubmitTransition(colors) {
+  const overlay = createElement("div");
+  overlay.id = "cc98-reborn-post-transition";
+  overlay.setAttribute("role", "status");
+  for (const name of ["bg", "text", "border", "accent"]) {
+    if (colors?.[name]) overlay.style.setProperty(`--cc98-post-transition-${name}`, colors[name]);
   }
-  updateEditorSubmitContext({
-    ambiguousResponseAt: Date.now(),
-    ambiguousResponseStatus: Number(result?.status) || 0,
-    preserveDraftUntilConfirmed: true
-  });
+  overlay.append(createElement("span", "cc98-reborn-post-transition-label", "加载中…"));
+  document.documentElement.append(overlay);
+}
+
+function finishEditorSubmitTransition() {
+  const transition = editorSubmitTransition;
+  if (!transition) return;
+  editorSubmitTransition = null;
+  window.clearTimeout(transition.timeout);
+  window.clearTimeout(transition.fallback);
+  removeSessionItem(EDITOR_SUBMIT_TRANSITION_KEY);
+  document.getElementById("cc98-reborn-post-transition")?.remove();
+  const restoreEditor = transition.editor?.dataset.cc98NativeSubmitReleased === "true";
+  resetReleasedNativeEditors();
+  if (restoreEditor) scheduleRebuild();
+}
+
+function armEditorSubmitTransitionTimeout(transition, delay) {
+  window.clearTimeout(transition.timeout);
+  transition.timeout = window.setTimeout(finishEditorSubmitTransition, delay);
+}
+
+function finishEditorSubmitOnRenderedTopic(app) {
+  const transition = editorSubmitTransition;
+  if (!transition?.accepted) return false;
+  if (
+    app?.dataset.pageKind !== "post" ||
+    app.dataset.routeKey !== getRoutePageKey() ||
+    app.hasAttribute("aria-busy") ||
+    !app.querySelector("[data-post-floor]") ||
+    !getEditorSubmitTopicMatches(transition.destinationHref)
+  ) {
+    return false;
+  }
+  const changedPage = getRoutePageKey() !== transition.startedRouteKey;
+  const freshReplies =
+    transition.kind === "reply" && getEditorSubmitReplyStamp() !== transition.replyStamp;
+  if (!transition.resumed && !changedPage && !freshReplies) return false;
+  finishEditorSubmitTransition();
+  return true;
+}
+
+function restoreAcceptedEditorSubmitTransition() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(EDITOR_SUBMIT_TRANSITION_KEY) || "null");
+    // Consume on the next document only. A manual reload or error cannot loop.
+    removeSessionItem(EDITOR_SUBMIT_TRANSITION_KEY);
+    if (
+      !saved?.destinationHref ||
+      !Number.isFinite(saved.expiresAt) ||
+      saved.expiresAt <= Date.now() ||
+      !getEditorSubmitTopicMatches(saved.destinationHref)
+    ) {
+      return;
+    }
+    editorSubmitTransition = { ...saved, accepted: true, resumed: true };
+    showEditorSubmitTransition(saved.colors);
+    armEditorSubmitTransitionTimeout(editorSubmitTransition, saved.expiresAt - Date.now());
+  } catch {
+    removeSessionItem(EDITOR_SUBMIT_TRANSITION_KEY);
+  }
+}
+
+function beginObservedEditorSubmit(result) {
+  if (editorSubmitTransition || !lastSettings?.enabled || !lastSettings.rebuildUi) return;
+  const editor = document.querySelector(
+    result.kind === "reply" ? "#sendTopicInfo" : ".createTopic"
+  );
+  if (!(editor instanceof HTMLElement) || getNativeEditorDraftKind(editor) !== result.kind) return;
+  // Flush a pending draft before the native editor can be removed or cleared.
+  const draftTimer = editorDraftAutosaveTimers.get(editor);
+  if (draftTimer) {
+    window.clearTimeout(draftTimer);
+    editorDraftAutosaveTimers.delete(editor);
+    saveNativeEditorDraft(editor);
+  }
+  const transition = {
+    requestId: result.requestId,
+    kind: result.kind,
+    editor,
+    draftKey: getNativeEditorDraftKey(editor),
+    startedHref: location.href,
+    startedRouteKey: getRoutePageKey(),
+    replyStamp: result.kind === "reply" ? getEditorSubmitReplyStamp() : "",
+    colors: getThemeLoadingColors(),
+    destinationHref:
+      result.kind === "reply"
+        ? getStrictTopicPageHref(location.href)
+        : result.kind === "edit"
+          ? (editorEditReturnTopic?.postId === getEditorEditPostId() &&
+              editorEditReturnTopic.href) ||
+            getStrictTopicPageHref(document.referrer)
+          : ""
+  };
+  editorSubmitTransition = transition;
+  showEditorSubmitTransition(transition.colors);
+  // React owns this node; unmount it from its original parent, not our rebuilt UI.
+  releaseReparentedNativeEditorForSubmit(result.kind);
+  armEditorSubmitTransitionTimeout(transition, EDITOR_SUBMIT_REQUEST_TIMEOUT_MS);
+}
+
+function acceptObservedEditorSubmit(transition, result) {
+  const draftTimer = editorDraftAutosaveTimers.get(transition.editor);
+  if (draftTimer) {
+    window.clearTimeout(draftTimer);
+    editorDraftAutosaveTimers.delete(transition.editor);
+  }
+  clearNativeEditorDraftByKey(transition.draftKey);
+  const newTopicId = result.kind === "post" ? getSubmittedTopicIdFromResponseBody(result.body) : "";
+  transition.destinationHref =
+    getStrictTopicPageHref(result.location) ||
+    getStrictTopicPageHref(result.responseUrl) ||
+    (/^[1-9]\d*$/.test(newTopicId) ? buildCc98RouteHref(`/topic/${newTopicId}`) : "") ||
+    transition.destinationHref;
+  transition.accepted = true;
+  const expiresAt = Date.now() + EDITOR_SUBMIT_LANDING_TIMEOUT_MS;
+  if (transition.destinationHref) {
+    try {
+      sessionStorage.setItem(
+        EDITOR_SUBMIT_TRANSITION_KEY,
+        JSON.stringify({
+          destinationHref: transition.destinationHref,
+          colors: transition.colors,
+          expiresAt
+        })
+      );
+    } catch {
+      // The current document still owns the transition if storage is unavailable.
+    }
+  }
+  if (finishEditorSubmitOnRenderedTopic(document.getElementById("cc98-comfort-app"))) return;
+  armEditorSubmitTransitionTimeout(transition, EDITOR_SUBMIT_LANDING_TIMEOUT_MS);
+  // Let the forum win. Only a confirmed write that left us at the original
+  // location can need a single ordinary navigation or same-page refresh.
+  transition.fallback = window.setTimeout(() => {
+    if (finishEditorSubmitOnRenderedTopic(document.getElementById("cc98-comfort-app"))) return;
+    if (isNativeErrorPage()) {
+      finishEditorSubmitTransition();
+      return;
+    }
+    if (location.href !== transition.startedHref || !transition.destinationHref) return;
+    if (transition.destinationHref === location.href) location.reload();
+    else location.replace(transition.destinationHref);
+  }, EDITOR_SUBMIT_NATIVE_GRACE_MS);
 }
 
 function handlePageEditorSubmitResult(event) {
@@ -5258,84 +5193,18 @@ function handlePageEditorSubmitResult(event) {
     }
   }
   const result = message.payload;
-  if (!result?.kind) {
-    return;
-  }
-  const context = recoverEditorSubmitContextFromMonitor(result);
-  if (!context || !hasRecentEditorSubmitIntent(90000)) {
-    return;
-  }
-  if (context.submitKind && context.submitKind !== result.kind) {
-    return;
-  }
-
+  if (!result?.requestId) return;
   if (message.type === "editor-submit-start") {
-    updateEditorSubmitContext({
-      requestObservedAt: Number(result.startedAt) || Date.now(),
-      requestMethod: String(result.method || ""),
-      requestUrl: String(result.url || "")
-    });
-    if (releaseReparentedNativeEditorForSubmit(result.kind)) {
-      editorSubmitOverlayAwaitingRebuild = true;
-      showLoadingOverlay(
-        result.kind === "edit" ? "正在提交修改，请稍候..." : "正在提交内容，请稍候...",
-        { opaque: true }
-      );
-    }
+    beginObservedEditorSubmit(result);
     return;
   }
-
-  const responseEntityId = getSubmittedTopicIdFromResponseBody(result.body);
-  const status = Number(result.status) || 0;
-  const accepted =
-    Boolean(result.ok) ||
-    (status >= 200 && status < 300) ||
-    (/^(?:post|reply)$/.test(result.kind) && /^\d+$/.test(responseEntityId));
-  if (!accepted) {
-    const definitiveFailure = status >= 400 && status < 500;
-    if (definitiveFailure) {
-      clearNativePostSubmitRefreshTimers();
-      clearEditorSubmitIntent();
-      resetReleasedNativeEditors();
-      editorSubmitOverlayAwaitingRebuild = false;
-      hideLoadingOverlay({ force: true });
-      scheduleRebuild();
-      return;
-    }
-    scheduleAmbiguousEditorSubmitRecovery(context, result);
+  const transition = editorSubmitTransition;
+  if (!transition || transition.requestId !== result.requestId || transition.accepted) return;
+  if (!(result.status >= 200 && result.status < 300)) {
+    finishEditorSubmitTransition();
     return;
   }
-
-  clearNativePostSubmitRefreshTimers();
-  clearNativeEditorDraftByKey(context.draftKey);
-  const topicId = result.kind === "post" ? responseEntityId : "";
-  const responseTopicHref = getStrictTopicPageHref(
-    result.location || result.responseUrl || result.url || ""
-  );
-  const destination = topicId
-    ? makeAbsoluteCc98Url(`/topic/${topicId}`)
-    : responseTopicHref || getEditorSubmitHardTarget(context);
-  updateEditorSubmitContext({
-    serverAcceptedAt: Date.now(),
-    responseObservedAt: Date.now(),
-    successNavigationAttemptedAt: Date.now(),
-    destinationHref: destination || context.destinationHref,
-    responseStatus: Number(result.status) || 0
-  });
-  showLoadingOverlay(
-    result.kind === "edit"
-      ? "\u4fee\u6539\u5df2\u6210\u529f\uff0c\u6b63\u5728\u8fd4\u56de\u5e16\u5b50..."
-      : "\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u5237\u65b0\u5e16\u5b50..."
-  );
-  window.setTimeout(
-    () => {
-      navigateToEditorSubmitTarget(destination || location.href, {
-        reloadFallback: true,
-        fallbackDelay: 360
-      });
-    },
-    result.kind === "edit" ? 220 : 360
-  );
+  acceptObservedEditorSubmit(transition, result);
 }
 
 function bindPageEditorSubmitResultMonitor() {
@@ -5348,241 +5217,6 @@ function bindPageEditorSubmitResultMonitor() {
   window.addEventListener("message", handlePageTopicContentSnapshot);
   document.addEventListener(EDITOR_SUBMIT_MONITOR_EVENT, handlePageTopicContentSnapshot);
   requestCurrentTopicContentSnapshot();
-}
-
-function hasRecentEditorSubmitIntent(ttl = 45000) {
-  try {
-    const markedAt = Number.parseInt(sessionStorage.getItem(EDITOR_SUBMIT_INTENT_KEY) || "", 10);
-    return Number.isFinite(markedAt) && Date.now() - markedAt <= ttl;
-  } catch {
-    return false;
-  }
-}
-
-function pageHasNativeTopicContent() {
-  return Boolean(
-    document.querySelector(
-      [
-        ".reply:not(.cc98-rebuild-card)",
-        "#sendTopicInfo",
-        ".topicInfo",
-        ".reply-content",
-        ".substance",
-        ".cc98-rebuild-post-feed"
-      ].join(",")
-    )
-  );
-}
-
-function pageHasStaleEditorOnTopicRoute() {
-  const routeInfo = getTopicRouteInfo();
-  if (!routeInfo) {
-    return false;
-  }
-  if (pageHasNativeTopicContent()) {
-    return false;
-  }
-  const hasEditor = Boolean(
-    document.querySelector(
-      ".createTopic, .cc98-rebuild-native-editor, #cc98-comfort-app[data-page-kind='editor']"
-    )
-  );
-  const hasCrashTemplate =
-    Boolean(document.querySelector("#error-text, #stack-text, #source-text")) ||
-    /CC98\s*\u8bba\u575b\s*-\s*\u9519\u8bef/.test(document.title);
-  return hasEditor || (hasCrashTemplate && hasRecentEditorSubmitIntent());
-}
-
-function repairStaleEditorTopicRoute() {
-  clearSettledEditorSubmitIntent();
-  if (!pageHasStaleEditorOnTopicRoute()) {
-    return false;
-  }
-  const context = readEditorSubmitContext();
-  if (isSubmitContextAttempted(context, "staleTopicReloadAttemptedAt")) {
-    return false;
-  }
-  const key = getEditorStaleTopicReloadKey();
-  if (!key) {
-    return false;
-  }
-  try {
-    const lastReloadAt = Number.parseInt(sessionStorage.getItem(key) || "", 10);
-    if (Number.isFinite(lastReloadAt) && Date.now() - lastReloadAt <= EDITOR_TOPIC_RELOAD_TTL) {
-      return false;
-    }
-    sessionStorage.setItem(key, String(Date.now()));
-  } catch {
-    // Continue with the reload; the guard is best-effort only.
-  }
-  showLoadingOverlay(
-    "\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u91cd\u65b0\u52a0\u8f7d\u5e16\u5b50\u9875\u9762..."
-  );
-  updateEditorSubmitContext({ staleTopicReloadAttemptedAt: Date.now() });
-  navigateToEditorSubmitTarget(location.href, { reloadFallback: true, fallbackDelay: 400 });
-  return true;
-}
-
-function getSubmittedTopicRouteReloadKey(routeInfo = getTopicRouteInfo()) {
-  return routeInfo
-    ? `${EDITOR_TOPIC_SUBMIT_RELOAD_KEY_PREFIX}${routeInfo.topicId}:${routeInfo.current}:${encodeURIComponent(routeInfo.routeKey)}`
-    : "";
-}
-
-function refreshSubmittedTopicRoute() {
-  const routeInfo = getTopicRouteInfo();
-  if (!routeInfo || !hasRecentEditorSubmitIntent(60000)) {
-    return false;
-  }
-  const context = readEditorSubmitContext();
-  if (isSubmitContextAttempted(context, "topicRefreshAttemptedAt")) {
-    return false;
-  }
-  const key = getSubmittedTopicRouteReloadKey(routeInfo);
-  if (!key) {
-    return false;
-  }
-  try {
-    const lastReloadAt = Number.parseInt(sessionStorage.getItem(key) || "", 10);
-    if (
-      Number.isFinite(lastReloadAt) &&
-      Date.now() - lastReloadAt <= EDITOR_TOPIC_SUBMIT_RELOAD_TTL
-    ) {
-      return false;
-    }
-    sessionStorage.setItem(key, String(Date.now()));
-  } catch {
-    // Continue with the reload; the guard is best-effort only.
-  }
-  showLoadingOverlay(
-    "\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u5237\u65b0\u5e16\u5b50\u9875\u9762..."
-  );
-  updateEditorSubmitContext({ topicRefreshAttemptedAt: Date.now() });
-  navigateToEditorSubmitTarget(routeInfo.href, { reloadFallback: true, fallbackDelay: 400 });
-  return true;
-}
-
-function isElementDisplayed(element) {
-  if (!(element instanceof HTMLElement)) {
-    return false;
-  }
-  if (element.hidden || element.classList.contains("displaynone")) {
-    return false;
-  }
-  const style = window.getComputedStyle(element);
-  return (
-    style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity || 1) !== 0
-  );
-}
-
-function hasVisibleEditorSubmitSuccess() {
-  const successPattern =
-    /\u6210\u529f|\u4fee\u6539\u5b8c\u6210|\u7f16\u8f91\u5b8c\u6210|\u5df2\u4fee\u6539|\u5df2\u53d1\u8868|\u5df2\u53d1\u5e03|\u5df2\u63d0\u4ea4|\u5df2\u4fdd\u5b58|\u5df2\u7f16\u8f91/;
-  const notices = [
-    ...document.querySelectorAll(
-      ".send-topic-notice-success, .noticeSuccess, [class*='notice-success'], [class*='NoticeSuccess'], [class*='success'], [class*='Success']"
-    )
-  ].filter((node) => node instanceof HTMLElement);
-  return notices.some(
-    (node) => isElementDisplayed(node) && successPattern.test(cleanupPostText(node.textContent))
-  );
-}
-
-function hasVisibleEditorSubmitFailure() {
-  const failurePattern =
-    /\u5931\u8d25|\u9519\u8bef|\u65e0\u6cd5|\u4e0d\u80fd|\u672a\u767b\u5f55|\u6743\u9650|\u9a8c\u8bc1\u7801|\u5185\u5bb9\u4e3a\u7a7a|\u5185\u5bb9\u592a\u957f|\u53d1\u5e16\u8fc7\u5feb|\u8bf7\u7a0d\u540e|请输入合法的(?:过期天数|最大投票数)/;
-  const notices = [
-    ...document.querySelectorAll(
-      [
-        ".send-topic-notice-error",
-        ".noticeError",
-        ".ant-message-error",
-        ".ant-notification-notice-error",
-        ".ant-alert-error",
-        "[class*='notice-error']",
-        "[class*='NoticeError']"
-      ].join(",")
-    )
-  ].filter((node) => node instanceof HTMLElement);
-  return notices.some(
-    (node) => isElementDisplayed(node) && failurePattern.test(cleanupPostText(node.textContent))
-  );
-}
-
-function getEditorSubmitDestinationHref() {
-  const topicLink = [...document.querySelectorAll('a[href*="/topic/"]')]
-    .map((link) => makeAbsoluteCc98Url(link.getAttribute("href") || link.href || ""))
-    .find((href) => getTopicRouteInfo(href));
-  if (topicLink) {
-    return topicLink;
-  }
-  if (/\/topic\/\d+/i.test(document.referrer || "")) {
-    return document.referrer;
-  }
-  const boardLink = [
-    ...document.querySelectorAll('.createTopic a[href*="/board/"], a[href*="/board/"]')
-  ]
-    .map((link) => makeAbsoluteCc98Url(link.getAttribute("href") || link.href || ""))
-    .find((href) => /\/board\/\d+/i.test(href));
-  return boardLink || "";
-}
-
-function navigateAfterEditorSubmitSuccess(startedOnTopic = false) {
-  if (!hasRecentEditorSubmitIntent(60000) || !hasVisibleEditorSubmitSuccess()) {
-    return false;
-  }
-  const context = readEditorSubmitContext();
-  if (isSubmitContextAttempted(context, "successNavigationAttemptedAt")) {
-    return false;
-  }
-  const routeInfo = getTopicRouteInfo();
-  if (routeInfo) {
-    showLoadingOverlay(
-      "\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u5237\u65b0\u5e16\u5b50\u9875\u9762..."
-    );
-    clearNativeEditorDraftByKey(context?.draftKey);
-    updateEditorSubmitContext({
-      successNavigationAttemptedAt: Date.now(),
-      topicRefreshAttemptedAt: Date.now()
-    });
-    navigateToEditorSubmitTarget(routeInfo.href, { reloadFallback: true, fallbackDelay: 400 });
-    return true;
-  }
-  const destination = getEditorSubmitDestinationHref();
-  if (destination) {
-    showLoadingOverlay(
-      startedOnTopic
-        ? "\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u8fd4\u56de\u5e16\u5b50\u9875\u9762..."
-        : "\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u8df3\u8f6c..."
-    );
-    clearNativeEditorDraftByKey(context?.draftKey);
-    updateEditorSubmitContext({ successNavigationAttemptedAt: Date.now() });
-    navigateToEditorSubmitTarget(destination, { reloadFallback: true, fallbackDelay: 450 });
-    return true;
-  }
-  showLoadingOverlay("\u63d0\u4ea4\u5df2\u6210\u529f\uff0c\u6b63\u5728\u5237\u65b0\u9875\u9762...");
-  clearNativeEditorDraftByKey(context?.draftKey);
-  updateEditorSubmitContext({ successNavigationAttemptedAt: Date.now() });
-  hardReloadCurrentLocation();
-  return true;
-}
-
-function isEditorSubmitIntermediatePage() {
-  if (!hasRecentEditorSubmitIntent(90000)) {
-    return false;
-  }
-  const title = cleanupPostText(document.title);
-  const bodyText = cleanupPostText(document.body?.textContent || "");
-  const hasCrashTemplate =
-    Boolean(document.querySelector("#error-text, #stack-text, #source-text")) ||
-    /CC98\s*\u8bba\u575b\s*-\s*\u9519\u8bef/.test(title);
-  const hasErrorState = Boolean(document.querySelector(".errorState, .errorTitle, .errorText"));
-  return (
-    hasCrashTemplate ||
-    hasErrorState ||
-    (/(\u9519\u8bef|\u51fa\u9519|Error|Exception|Invariant)/i.test(`${title} ${bodyText}`) &&
-      !pageHasNativeTopicContent())
-  );
 }
 
 function isNativeErrorPage() {
@@ -5605,327 +5239,6 @@ function isNativeErrorPage() {
       title
     )
   );
-}
-
-function restoreEditorSubmitOverlayAfterReload() {
-  const context = readEditorSubmitContext();
-  if (!context || !hasRecentEditorSubmitIntent(90000)) {
-    return false;
-  }
-  const submittedAt = Number(context.submittedAt) || 0;
-  const loadedAt = Number(performance?.timeOrigin) || Date.now();
-  const loadedAfterSubmit = loadedAt > submittedAt;
-  const isTopicDestination = Boolean(getTopicRouteInfo());
-  const isKnownRecoveryRoute =
-    isTopicDestination ||
-    /\/editor\/(?:postTopic|postVoteTopic|edit)\//i.test(location.pathname) ||
-    isNativeErrorPage();
-  if (!loadedAfterSubmit || !isKnownRecoveryRoute) {
-    return false;
-  }
-  editorSubmitOverlayAwaitingRebuild = true;
-  showLoadingOverlay(
-    context.isEdit
-      ? "\u4fee\u6539\u5df2\u63d0\u4ea4\uff0c\u6b63\u5728\u5237\u65b0\u5e16\u5b50..."
-      : "\u63d0\u4ea4\u5df2\u5b8c\u6210\uff0c\u6b63\u5728\u5237\u65b0\u5e16\u5b50..."
-  );
-  scheduleEditorSubmitOverlayRelease();
-  return true;
-}
-
-function releaseEditorSubmitOverlayOnTopic(options = {}) {
-  const context = readEditorSubmitContext();
-  if (!context || !hasRecentEditorSubmitIntent(90000) || !getTopicRouteInfo()) {
-    return false;
-  }
-  const canRelease =
-    options.force ||
-    pageHasNativeTopicContent() ||
-    Boolean(document.querySelector("#cc98-comfort-app[data-page-kind='post']"));
-  if (!canRelease) {
-    return false;
-  }
-  clearNativeEditorDraftByKey(context.draftKey);
-  resetReleasedNativeEditors();
-  removeEditorSubmitRecoveryCacheBust();
-  editorSubmitOverlayAwaitingRebuild = false;
-  clearEditorSubmitIntent();
-  hideLoadingOverlay({ force: true });
-  scheduleRebuild();
-  scheduleSync();
-  return true;
-}
-
-function scheduleEditorSubmitOverlayRelease(delay = 1800) {
-  if (editorSubmitOverlayReleaseTimer) {
-    window.clearTimeout(editorSubmitOverlayReleaseTimer);
-  }
-  editorSubmitOverlayReleaseTimer = window.setTimeout(() => {
-    editorSubmitOverlayReleaseTimer = null;
-    releaseEditorSubmitOverlayOnTopic({ force: true });
-  }, delay);
-}
-
-function forceReloadEditorSubmitErrorPage() {
-  const context = readEditorSubmitContext();
-  if (!context || !hasRecentEditorSubmitIntent(90000) || !isNativeErrorPage()) {
-    return false;
-  }
-  if (isSubmitContextAttempted(context, "errorPageHardReloadAttemptedAt")) {
-    return false;
-  }
-  updateEditorSubmitContext({ errorPageHardReloadAttemptedAt: Date.now() });
-  showLoadingOverlay(
-    context.isEdit
-      ? "\u4fee\u6539\u5df2\u63d0\u4ea4\uff0c\u6b63\u5728\u5f3a\u5236\u5237\u65b0\u5e16\u5b50..."
-      : "\u63d0\u4ea4\u5df2\u5b8c\u6210\uff0c\u6b63\u5728\u5f3a\u5236\u5237\u65b0\u5e16\u5b50..."
-  );
-  window.setTimeout(hardReloadCurrentLocation, 0);
-  return true;
-}
-
-function getEditorSubmitRecoveryTarget(context = readEditorSubmitContext()) {
-  const candidates = [
-    context?.destinationHref,
-    getStoredLastTopicHref(),
-    getTopicReferrerHref(),
-    getTopicRouteInfo()?.href
-  ];
-  return (
-    candidates
-      .map((href) => makeAbsoluteCc98Url(href || ""))
-      .find((href) => href && getTopicRouteInfo(href)) || ""
-  );
-}
-
-function getEditorSubmitHardTarget(context = readEditorSubmitContext()) {
-  const currentTopic = getTopicRouteInfo()?.href || "";
-  if (currentTopic && !isNativeErrorPage()) {
-    return currentTopic;
-  }
-  const destination = makeAbsoluteCc98Url(context?.destinationHref || "");
-  if (!context?.startedOnTopic && !context?.isEdit && destination) {
-    return destination;
-  }
-  const recoveryTarget = getEditorSubmitRecoveryTarget(context);
-  if (recoveryTarget) {
-    return recoveryTarget;
-  }
-  if (destination) {
-    return destination;
-  }
-  const startedHref = makeAbsoluteCc98Url(context?.startedHref || "");
-  if (context?.startedOnTopic && startedHref) {
-    return startedHref;
-  }
-  return getStoredLastTopicHref() || getTopicReferrerHref() || startedHref || location.href;
-}
-
-function hardReloadCurrentLocation() {
-  try {
-    location.reload();
-  } catch {
-    location.href = location.href;
-  }
-}
-
-function navigateToEditorSubmitTarget(destination, options = {}) {
-  const target = makeAbsoluteCc98Url(destination || "");
-  const currentWithoutHash = stripUrlHash(location.href);
-  const targetWithoutHash = target ? stripUrlHash(target) : "";
-  if (target && targetWithoutHash !== currentWithoutHash) {
-    location.replace(target);
-    if (options.reloadFallback !== false) {
-      const fallbackDelay = Math.max(
-        5000,
-        Number.isFinite(options.fallbackDelay) ? options.fallbackDelay : 6000
-      );
-      window.setTimeout(() => {
-        if (
-          hasRecentEditorSubmitIntent(90000) &&
-          stripUrlHash(location.href) === currentWithoutHash
-        ) {
-          location.replace(target);
-        }
-      }, fallbackDelay);
-    }
-    return;
-  }
-  hardReloadCurrentLocation();
-}
-
-function getUnobservedNativeSubmitRecoveryTarget(context) {
-  const currentTopic = getTopicRouteInfo()?.href || "";
-  if (currentTopic && !isNativeErrorPage()) {
-    return currentTopic;
-  }
-  if (context?.submitKind === "reply") {
-    return (
-      getEditorSubmitRecoveryTarget(context) ||
-      makeAbsoluteCc98Url(context.destinationHref || context.startedHref || "") ||
-      getStoredLastTopicHref() ||
-      getTopicReferrerHref() ||
-      location.href
-    );
-  }
-  if (context?.submitKind === "post") {
-    return (
-      currentTopic ||
-      getEditorSubmitRecoveryTarget(context) ||
-      makeAbsoluteCc98Url(context.destinationHref || "") ||
-      location.href
-    );
-  }
-  return getEditorSubmitHardTarget(context);
-}
-
-function hasPendingNativeEditorSubmitControl() {
-  return [
-    ...document.querySelectorAll(
-      ".createTopic button, .createTopic input[type='button'], .createTopic input[type='submit'], #sendTopicInfo button, #sendTopicInfo input[type='button'], #sendTopicInfo input[type='submit']"
-    )
-  ].some((control) => {
-    if (!(control instanceof HTMLElement) || isEditorAuxiliarySubmitControl(control)) {
-      return false;
-    }
-    const label = cleanupPostText(
-      control instanceof HTMLInputElement ? control.value : control.textContent
-    )
-      .replace(/\*/g, "")
-      .trim();
-    return label === "..." || control.dataset.cc98SubmitPending === "true";
-  });
-}
-
-function recoverUnobservedNativePostSubmit(startedRouteKey, options = {}) {
-  const context = readEditorSubmitContext();
-  if (
-    !context ||
-    context.startedRouteKey !== startedRouteKey ||
-    !hasRecentEditorSubmitIntent(90000)
-  ) {
-    return false;
-  }
-  if (!/^(?:post|reply)$/i.test(context.submitKind || "")) {
-    return false;
-  }
-  const routeChanged = getRoutePageKey() !== startedRouteKey;
-  const nativeControlPending = hasPendingNativeEditorSubmitControl();
-  const visibleSuccess = hasVisibleEditorSubmitSuccess();
-  if (!routeChanged && !nativeControlPending && !visibleSuccess) {
-    return false;
-  }
-  if (hasVisibleEditorSubmitFailure()) {
-    clearEditorSubmitIntent();
-    resetReleasedNativeEditors();
-    hideLoadingOverlay({ force: true });
-    return false;
-  }
-  if (
-    isSubmitContextAttempted(context, "unobservedNativeSubmitReloadAttemptedAt") &&
-    !options.allowRepeat
-  ) {
-    return false;
-  }
-  const submittedAt = Number(context.submittedAt) || 0;
-  if (Date.now() - submittedAt < 3200) {
-    return false;
-  }
-  const target = getUnobservedNativeSubmitRecoveryTarget(context);
-  showLoadingOverlay("\u6b63\u5728\u5237\u65b0\u9875\u9762\u6838\u9a8c\u63d0\u4ea4\u7ed3\u679c...");
-  updateEditorSubmitContext({
-    unobservedNativeSubmitReloadAttemptedAt: Date.now(),
-    successNavigationAttemptedAt: Date.now(),
-    preserveDraftUntilConfirmed: true,
-    destinationHref: target || context.destinationHref
-  });
-  resetReleasedNativeEditors();
-  navigateToEditorSubmitTarget(target || location.href, {
-    reloadFallback: true,
-    fallbackDelay: Number.isFinite(options.fallbackDelay) ? options.fallbackDelay : 420
-  });
-  return true;
-}
-
-function handleEditorSubmitIntermediatePage() {
-  clearSettledEditorSubmitIntent();
-  if (!isEditorSubmitIntermediatePage()) {
-    return false;
-  }
-  if (forceReloadEditorSubmitErrorPage()) {
-    return true;
-  }
-  const context = readEditorSubmitContext();
-  if (isSubmitContextAttempted(context, "errorPageHardReloadAttemptedAt")) {
-    clearEditorSubmitIntent();
-    resetReleasedNativeEditors();
-    removeEditorSubmitRecoveryCacheBust();
-    hideLoadingOverlay();
-    return false;
-  }
-  if (isSubmitContextAttempted(context, "intermediateRecoveryAttemptedAt")) {
-    clearEditorSubmitIntent();
-    resetReleasedNativeEditors();
-    removeEditorSubmitRecoveryCacheBust();
-    hideLoadingOverlay();
-    return false;
-  }
-  const target =
-    getEditorSubmitHardTarget(context) || context?.destinationHref || context?.startedHref || "";
-  showLoadingOverlay(
-    context?.isEdit
-      ? "\u5df2\u786e\u8ba4\u4fee\u6539\u5b8c\u6210\uff0c\u6b63\u5728\u5237\u65b0\u8fd4\u56de..."
-      : "\u5df2\u786e\u8ba4\u63d0\u4ea4\u5b8c\u6210\uff0c\u6b63\u5728\u5237\u65b0\u8fd4\u56de..."
-  );
-  if (editorSubmitIntermediateTimer) {
-    return true;
-  }
-  const delay = 180;
-  editorSubmitIntermediateTimer = window.setTimeout(() => {
-    editorSubmitIntermediateTimer = null;
-    showLoadingOverlay(
-      context?.isEdit
-        ? "\u4fee\u6539\u5b8c\u6210\uff0c\u6b63\u5728\u5f3a\u5236\u5237\u65b0..."
-        : "\u63d0\u4ea4\u5b8c\u6210\uff0c\u6b63\u5728\u5f3a\u5236\u5237\u65b0..."
-    );
-    updateEditorSubmitContext({ intermediateRecoveryAttemptedAt: Date.now() });
-    const recoveryTarget = addEditorSubmitRecoveryCacheBust(target);
-    if (recoveryTarget) {
-      location.replace(recoveryTarget);
-      return;
-    }
-    clearEditorSubmitIntent();
-    resetReleasedNativeEditors();
-    hideLoadingOverlay();
-  }, delay);
-  return true;
-}
-
-function recoverEditorSubmitAfterNavigation() {
-  const context = readEditorSubmitContext();
-  if (!context || !hasRecentEditorSubmitIntent(90000)) {
-    return false;
-  }
-  if (forceReloadEditorSubmitErrorPage()) {
-    return true;
-  }
-  const submittedAt = Number(context.submittedAt) || 0;
-  const loadedAfterSubmit = Number(performance?.timeOrigin || 0) > submittedAt;
-  if (!loadedAfterSubmit) {
-    return false;
-  }
-  if (handleEditorSubmitIntermediatePage()) {
-    return true;
-  }
-  if (getTopicRouteInfo() && pageHasNativeTopicContent()) {
-    if (!context.preserveDraftUntilConfirmed) {
-      clearNativeEditorDraftByKey(context.draftKey);
-    }
-    clearEditorSubmitIntent();
-    resetReleasedNativeEditors();
-    removeEditorSubmitRecoveryCacheBust();
-  }
-  return false;
 }
 
 function removeSessionItem(key) {
@@ -6762,11 +6075,11 @@ function releaseRebuildTransitionVeilWhenReady() {
   });
 }
 
-function bindRebuildTransitionVeilNavigationGuard() {
-  if (rebuildTransitionVeilNavigationBound) {
+function bindRebuiltLinkNavigationGuard() {
+  if (rebuiltLinkNavigationBound) {
     return;
   }
-  rebuildTransitionVeilNavigationBound = true;
+  rebuiltLinkNavigationBound = true;
   document.addEventListener(
     "click",
     (event) => {
@@ -6789,9 +6102,19 @@ function bindRebuildTransitionVeilNavigationGuard() {
         return;
       }
       const href = getLinkNewTabHref(link);
-      if (!href || shouldForceLinkNewTab(link, href) || !isRebuildTransitionVeilTarget(href)) {
-        return;
-      }
+      if (!href || shouldForceLinkNewTab(link, href)) return;
+      const postId = getEditorEditPostId(href);
+      const topicHref = postId && getStrictTopicPageHref(location.href);
+      if (topicHref) editorEditReturnTopic = { postId, href: topicHref };
+      const usesVeil = isRebuildTransitionVeilTarget(href);
+      const isNativeEditorBoardLink =
+        !usesVeil &&
+        link.closest(
+          "#cc98-comfort-app .cc98-rebuild-native-editor .cc98-rebuild-editor-breadcrumb"
+        ) &&
+        isCc98InternalNavigationHref(href) &&
+        /^\/board\/\d+(?:\/|$)/i.test(getRebuildTransitionRoutePath(href));
+      if (!usesVeil && !isNativeEditorBoardLink) return;
       if (getLinkedImageAction(getImageViewerEventImage(event))) return;
       try {
         if (new URL(href, location.href).href === location.href) {
@@ -6800,7 +6123,9 @@ function bindRebuildTransitionVeilNavigationGuard() {
       } catch {
         // A valid internal route can still be handled by the native page.
       }
-      beginRebuildTransitionVeil(href);
+      if (usesVeil) beginRebuildTransitionVeil(href);
+      // A native React Router link may unmount the editor synchronously.
+      // Restore its original host even for a board route that has no veil.
       releaseReparentedNativeNodesForNavigation();
     },
     true
@@ -7004,7 +6329,7 @@ function cancelUserCenterPendingRebuild() {
 }
 
 function isDismissibleLoadingOverlay() {
-  return loadingOverlaySoft || (isWebVpnHost() && !editorSubmitOverlayAwaitingRebuild);
+  return loadingOverlaySoft || isWebVpnHost();
 }
 
 function clearPublicUserProfileLoadingOverlay() {
@@ -7012,7 +6337,6 @@ function clearPublicUserProfileLoadingOverlay() {
     return false;
   }
   nativeLazyScrollOverlayDepth = 0;
-  editorSubmitOverlayAwaitingRebuild = false;
   delete document.documentElement.dataset.cc98ComfortNativeLazyScrolling;
   delete document.documentElement.dataset.cc98ComfortOriginalPrewarming;
   delete document.documentElement.dataset.cc98ComfortPrewarming;
@@ -7049,7 +6373,7 @@ function endNativeLazyScrollOverlay(options = {}) {
     return;
   }
   delete document.documentElement.dataset.cc98ComfortNativeLazyScrolling;
-  if (!options.keepVisible && !editorSubmitOverlayAwaitingRebuild) {
+  if (!options.keepVisible) {
     hideLoadingOverlay({ force: true, releaseNativeLazyScroll: true });
   }
 }
@@ -7062,11 +6386,6 @@ function clearUserCenterStaleLoadingOverlay(kind = getPageKind()) {
   }
   nativeLazyScrollOverlayDepth = 0;
   delete document.documentElement.dataset.cc98ComfortNativeLazyScrolling;
-  if (editorSubmitOverlayAwaitingRebuild || hasRecentEditorSubmitIntent(90000)) {
-    editorSubmitOverlayAwaitingRebuild = false;
-    clearEditorSubmitIntent();
-    resetReleasedNativeEditors();
-  }
   removeSessionItem(FIRST_PAGE_PREVISIT_PENDING_KEY);
   delete document.documentElement.dataset.cc98ComfortOriginalPrewarming;
   delete document.documentElement.dataset.cc98ComfortPrewarming;
@@ -7195,7 +6514,6 @@ function showLoadingOverlay(
   const nextSoft =
     !options.opaque &&
     isSoftLoadingOverlayMessage(message) &&
-    !editorSubmitOverlayAwaitingRebuild &&
     document.documentElement.dataset.cc98ComfortOriginalPrewarming !== "true" &&
     document.documentElement.dataset.cc98ComfortPrewarming !== "true";
   const shouldRestartOverlayTimer = !loadingOverlayActive || loadingOverlaySoft !== nextSoft;
@@ -7215,7 +6533,7 @@ function showLoadingOverlay(
     const delay = Math.max(900, 3200 - elapsed);
     loadingOverlayAutoHideTimer = window.setTimeout(() => {
       loadingOverlayAutoHideTimer = null;
-      if (!loadingOverlayActive || !loadingOverlaySoft || editorSubmitOverlayAwaitingRebuild) {
+      if (!loadingOverlayActive || !loadingOverlaySoft) {
         return;
       }
       hideLoadingOverlay({ force: true });
@@ -7231,12 +6549,7 @@ function showLoadingOverlay(
       if (!loadingOverlayActive) {
         return;
       }
-      if (
-        isUserCenterRoutePath() &&
-        !isPublicUserProfilePage() &&
-        !editorSubmitOverlayAwaitingRebuild &&
-        isUserCenterNativeShellReady()
-      ) {
+      if (isUserCenterRoutePath() && !isPublicUserProfilePage() && isUserCenterNativeShellReady()) {
         nativeLazyScrollOverlayDepth = 0;
         delete document.documentElement.dataset.cc98ComfortNativeLazyScrolling;
         hideLoadingOverlay({ force: true, releaseNativeLazyScroll: true });
@@ -7252,11 +6565,7 @@ function showLoadingOverlay(
     }, 300);
   }
   if (!loadingOverlayFailsafeTimer) {
-    const failsafeDelay = loadingOverlaySoft
-      ? 3800
-      : isWebVpnHost() && !editorSubmitOverlayAwaitingRebuild
-        ? 9000
-        : 18500;
+    const failsafeDelay = loadingOverlaySoft ? 3800 : isWebVpnHost() ? 9000 : 18500;
     loadingOverlayFailsafeTimer = window.setTimeout(() => {
       loadingOverlayFailsafeTimer = null;
       if (!loadingOverlayActive) {
@@ -7272,7 +6581,6 @@ function showLoadingOverlay(
         document.documentElement.classList.toggle("cc98-comfort", Boolean(lastSettings?.enabled));
       }
       delete document.documentElement.dataset.cc98ComfortPrewarming;
-      editorSubmitOverlayAwaitingRebuild = false;
       hideLoadingOverlay({ force: true });
       scheduleRebuild();
       scheduleSync();
@@ -7283,12 +6591,6 @@ function showLoadingOverlay(
 function hideLoadingOverlay(options = {}) {
   if (nativeLazyScrollOverlayDepth > 0 && !options.releaseNativeLazyScroll) {
     maintainNativeLazyScrollOverlay();
-    return;
-  }
-  if (editorSubmitOverlayAwaitingRebuild && !options.force) {
-    if (loadingOverlayActive) {
-      ensureLoadingOverlayElement();
-    }
     return;
   }
   loadingOverlayActive = false;
@@ -7312,7 +6614,6 @@ function hideLoadingOverlay(options = {}) {
 function hideLoadingOverlayWhenReady(root, options = {}) {
   const finish = () => {
     requestAnimationFrame(() => {
-      editorSubmitOverlayAwaitingRebuild = false;
       hideLoadingOverlay({ force: true });
       if (!options.skipHashScroll) {
         scrollToCurrentRebuiltHash();
@@ -7359,6 +6660,7 @@ function withTimeout(promise, timeout, label) {
 
 function shouldPrewarmOriginalBeforeRebuild() {
   const eligible =
+    !editorSubmitTransition &&
     lastSettings?.enabled &&
     lastSettings.rebuildUi &&
     lastSettings.prewarmPostImages &&
@@ -7777,7 +7079,7 @@ function setupRebuiltImagePlaceholders(root) {
 
 function startPostLazyFallbackPrewarm() {
   requestCurrentTopicContentSnapshot();
-  if (!isPostImagePrewarmEnabled()) {
+  if (editorSubmitTransition || !isPostImagePrewarmEnabled()) {
     if (topicContentCaptureFallbackTimer) {
       window.clearTimeout(topicContentCaptureFallbackTimer);
       topicContentCaptureFallbackTimer = null;
@@ -7794,6 +7096,7 @@ function startPostLazyFallbackPrewarm() {
   topicContentCaptureFallbackTimer = window.setTimeout(() => {
     topicContentCaptureFallbackTimer = null;
     if (
+      editorSubmitTransition ||
       !isPostImagePrewarmEnabled() ||
       hasCapturedCurrentTopicContentPage() ||
       lazyPrewarmedPageKey === getLazyPrewarmPageKey()
@@ -10427,13 +9730,10 @@ function createUbbMediaPreviewNode(tag, url, title = "") {
     return video;
   }
   if (normalizedTag === "bili" || normalizedTag === "bilibili") {
-    const link = createLink(
-      "cc98-rebuild-ubb-media-link",
-      `Bilibili 视频：${src}`,
-      makeAbsoluteCc98Url(src)
-    );
-    link.target = "_blank";
-    link.rel = "noreferrer";
+    const href = globalThis.CC98RebornExtendedUbbCore?.resolveBilibiliVideoHref(src, title);
+    const link = href
+      ? createLink("cc98-rebuild-ubb-media-link", `Bilibili 视频：${src}`, href)
+      : createElement("span", "", src);
     link.dataset.cc98UbbTag = normalizedTag;
     link.dataset.cc98UbbValue = src;
     return link;
@@ -10445,7 +9745,7 @@ function appendInlineUbbText(target, text, options = {}) {
   const source = String(text ?? "");
   const preserveLineBreaks = options?.preserveLineBreaks === true;
   const tokenPattern =
-    /\[(cc98\d{2}|ac(?:\d{2}|\d{4})|[acf]:\d{3}|tb\d{2}|ms\d{2}|em\d{2})\]|\[(\/?)(b|i|u|s|del|url|color|size|align|audio|mp3|video|bili|bilibili)(?:=([^\]]+))?\]|\[img\]([\s\S]*?)\[\/img\]/gi;
+    /\[(cc98\d{2}|ac(?:\d{2}|\d{4})|[acf]:\d{3}|tb\d{2}|ms\d{2}|em\d{2})\]|\[(\/?)(b|i|u|s|del|url|color|size|align|audio|mp3|video|bili|bilibili)(?:=([^\]]+))?\]|\[(audio|mp3)\s*[=,][^\]]*\]|\[img\]([\s\S]*?)\[\/img\]/gi;
   const stack = [{ tag: "", node: target }];
   let lastIndex = 0;
 
@@ -10533,67 +9833,85 @@ function appendInlineUbbText(target, text, options = {}) {
     return markNode(node);
   };
 
-  source.replace(tokenPattern, (match, emotionTag, closing, tag, value, imageUrl, offset) => {
-    appendText(source.slice(lastIndex, offset));
-    lastIndex = offset + match.length;
-    if (emotionTag) {
-      stack.at(-1).node.append(createUbbEmotionPreviewNode(emotionTag));
-      return match;
-    }
-    if (imageUrl) {
-      const src = imageUrl.trim();
-      if (src) {
-        const image = createContentImageFromUrl(makeAbsoluteCc98Url(src), "");
-        image.dataset.cc98UbbTag = "img";
-        image.dataset.cc98UbbValue = src;
-        markRebuiltEmojiImage(image, src);
-        stack.at(-1).node.append(image);
+  source.replace(
+    tokenPattern,
+    (match, emotionTag, closing, tag, value, audioTag, imageUrl, offset) => {
+      appendText(source.slice(lastIndex, offset));
+      lastIndex = offset + match.length;
+      if (emotionTag) {
+        stack.at(-1).node.append(createUbbEmotionPreviewNode(emotionTag));
+        return match;
       }
-      return match;
-    }
-    const normalizedTag = String(tag || "").toLowerCase();
-    if (closing) {
-      const index = stack.map((item) => item.tag).lastIndexOf(normalizedTag);
-      if (index > 0) {
-        const closedNode = stack[index].node;
-        if (normalizedTag === "url" && closedNode instanceof HTMLAnchorElement) {
-          const textHref = (closedNode.textContent || "").trim();
+      if (imageUrl) {
+        const src = imageUrl.trim();
+        if (src) {
+          const image = createContentImageFromUrl(makeAbsoluteCc98Url(src), "");
+          image.dataset.cc98UbbTag = "img";
+          image.dataset.cc98UbbValue = src;
+          markRebuiltEmojiImage(image, src);
+          stack.at(-1).node.append(image);
+        }
+        return match;
+      }
+      const normalizedTag = String(tag || audioTag || "").toLowerCase();
+      if (closing) {
+        const index = stack.map((item) => item.tag).lastIndexOf(normalizedTag);
+        if (index > 0) {
+          const closedNode = stack[index].node;
+          if (normalizedTag === "url" && closedNode instanceof HTMLAnchorElement) {
+            const textHref = (closedNode.textContent || "").trim();
+            if (
+              closedNode.dataset.cc98UbbExplicitUrl !== "true" &&
+              /^(?:https?:)?\/\/|^\/|^www\./i.test(textHref)
+            ) {
+              closedNode.href = makeAbsoluteCc98Url(
+                /^www\./i.test(textHref) ? `https://${textHref}` : textHref
+              );
+              if (!closedNode.href.startsWith(location.origin)) {
+                closedNode.target = "_blank";
+                closedNode.rel = "noreferrer";
+              }
+            }
+            delete closedNode.dataset.cc98UbbExplicitUrl;
+          }
           if (
-            closedNode.dataset.cc98UbbExplicitUrl !== "true" &&
-            /^(?:https?:)?\/\/|^\/|^www\./i.test(textHref)
+            closedNode instanceof HTMLElement &&
+            /^(?:audio|mp3|video|bili|bilibili)$/i.test(normalizedTag)
           ) {
-            closedNode.href = makeAbsoluteCc98Url(
-              /^www\./i.test(textHref) ? `https://${textHref}` : textHref
+            const isAudio = /^(?:audio|mp3)$/.test(normalizedTag);
+            const keepRaw = isAudio || /^(?:bili|bilibili)$/.test(normalizedTag);
+            const { start, contentStart } = stack[index];
+            const rawSource = keepRaw ? source.slice(start, lastIndex) : "";
+            const url = keepRaw ? source.slice(contentStart, offset) : closedNode.textContent || "";
+            const metadata = isAudio && window.CC98RebornExtendedUbb?.getAudioMetadata?.(rawSource);
+            const title = metadata
+              ? [metadata.title || (metadata.author && getAudioTitleFromUrl(url)), metadata.author]
+                  .filter(Boolean)
+                  .join(" · ")
+              : closedNode.dataset.cc98UbbMediaTitle || "";
+            const media = createUbbMediaPreviewNode(
+              closedNode.dataset.cc98UbbMediaTag || normalizedTag,
+              url,
+              title
             );
-            if (!closedNode.href.startsWith(location.origin)) {
-              closedNode.target = "_blank";
-              closedNode.rel = "noreferrer";
+            if (media) {
+              if (keepRaw) {
+                media.setAttribute("data-cc98-local-ubb-source", rawSource);
+                media.contentEditable = "false";
+              }
+              closedNode.replaceWith(media);
             }
           }
-          delete closedNode.dataset.cc98UbbExplicitUrl;
+          stack.length = index;
         }
-        if (
-          closedNode instanceof HTMLElement &&
-          /^(?:audio|mp3|video|bili|bilibili)$/i.test(normalizedTag)
-        ) {
-          const media = createUbbMediaPreviewNode(
-            closedNode.dataset.cc98UbbMediaTag || normalizedTag,
-            closedNode.textContent || "",
-            closedNode.dataset.cc98UbbMediaTitle || ""
-          );
-          if (media) {
-            closedNode.replaceWith(media);
-          }
-        }
-        stack.length = index;
+        return match;
       }
+      const node = makeNode(normalizedTag, value || "");
+      stack.at(-1).node.append(node);
+      stack.push({ tag: normalizedTag, node, start: offset, contentStart: lastIndex });
       return match;
     }
-    const node = makeNode(normalizedTag, value || "");
-    stack.at(-1).node.append(node);
-    stack.push({ tag: normalizedTag, node });
-    return match;
-  });
+  );
   appendText(source.slice(lastIndex));
   target.querySelectorAll?.("a[data-cc98-ubb-explicit-url]").forEach((link) => {
     delete link.dataset.cc98UbbExplicitUrl;
@@ -16649,9 +15967,7 @@ function renderPostCard(item) {
         const kind = getActionVoteKind(action);
         if (kind === "like" || kind === "dislike") {
           if (!voteCapsule) {
-            voteCapsule = createElement("div", "cc98-rebuild-vote-capsule");
-            voteCapsule.setAttribute("role", "group");
-            voteCapsule.setAttribute("aria-label", "赞和踩");
+            voteCapsule = createVoteCapsule();
             actionWrap.append(voteCapsule);
           }
           if (kind === "like") voteCapsule.prepend(control);
@@ -17314,17 +16630,6 @@ function isLikelyEditorSubmitControl(target) {
   );
 }
 
-function getNativeEditorSubmitContext(options = {}) {
-  const editor = options.editor || document.querySelector(".createTopic, #sendTopicInfo");
-  return {
-    startedRouteKey: options.startedRouteKey || getRoutePageKey(),
-    startedOnTopic: Boolean(options.startedOnTopic ?? getTopicRouteInfo()),
-    destinationHref: options.destinationHref || getEditorSubmitTargetHref(),
-    draftKey: options.draftKey || getNativeEditorDraftKey(editor),
-    submitKind: options.submitKind || getNativeEditorDraftKind(editor)
-  };
-}
-
 function findNativeEditorSubmitControl(editor, preferred) {
   if (!(editor instanceof HTMLElement)) {
     return null;
@@ -17366,7 +16671,7 @@ function isNativePostSubmitEditor(editor) {
   );
 }
 
-function beginNativeEditorSubmitTransaction(editor, control, context = {}) {
+function beginNativeEditorSubmitTransaction(editor, control) {
   if (!(editor instanceof HTMLElement)) {
     return false;
   }
@@ -17382,13 +16687,10 @@ function beginNativeEditorSubmitTransaction(editor, control, context = {}) {
   ) {
     return false;
   }
-  const payload = getNativeEditorSubmitContext(context);
   const transactionStartedAt = Date.now();
   editor.dataset.cc98SubmitTransactionActive = "true";
   editor.dataset.cc98SubmitTransactionStartedAt = String(transactionStartedAt);
   submitControl.dataset.cc98SubmitPending = "true";
-  markEditorSubmitIntent(payload);
-  schedulePostSubmitPageRefresh(payload);
   window.setTimeout(() => {
     if (editor.dataset.cc98SubmitTransactionStartedAt !== String(transactionStartedAt)) {
       return;
@@ -17398,36 +16700,6 @@ function beginNativeEditorSubmitTransaction(editor, control, context = {}) {
     delete submitControl.dataset.cc98SubmitPending;
   }, 2600);
   return true;
-}
-
-function ensurePendingNativeEditorSubmitRecovery(editor) {
-  if (!(editor instanceof HTMLElement) || !isNativePostSubmitEditor(editor)) {
-    return;
-  }
-  const pendingControl = [
-    ...editor.querySelectorAll(
-      "#post-topic-button, [id^='post-topic-button-'], button, input[type='button'], input[type='submit']"
-    )
-  ].find((control) => {
-    if (!(control instanceof HTMLElement) || isEditorAuxiliarySubmitControl(control)) {
-      return false;
-    }
-    const label = cleanupPostText(
-      control instanceof HTMLInputElement ? control.value : control.textContent
-    )
-      .replace(/\*/g, "")
-      .trim();
-    return label === "...";
-  });
-  if (!pendingControl || hasRecentEditorSubmitIntent(90000)) {
-    return;
-  }
-  const context = getNativeEditorSubmitContext({ editor });
-  markEditorSubmitIntent({
-    ...context,
-    pendingButtonRecovered: true
-  });
-  schedulePostSubmitPageRefresh(context);
 }
 
 function isAnonymousReplySubmitControl(control) {
@@ -17674,6 +16946,9 @@ function labelEditorToolbarButtons(editor) {
     const label = labelRules.find(([pattern]) => pattern.test(title))?.[1];
     if (label) {
       control.dataset.cc98ToolbarLabel = label;
+      if (label === "表" && !control.hasAttribute("aria-expanded")) {
+        control.setAttribute("aria-expanded", "false");
+      }
     }
   });
   editor.querySelector(".ubb-button-fontSize")?.setAttribute("data-cc98-toolbar-label", "T↕");
@@ -18466,7 +17741,7 @@ function handleNativeEditorInsertControl(editor, target, event) {
   stopNativeEditorToolbarEvent(event);
   closeEditorColorPopovers();
   closeEditorFontSizePopovers();
-  setEditorEmojiPanelOpen(editor, false);
+  if (activeEmojiPopover?.editor === editor) closeEmojiPopover();
   if (kind === "file") {
     triggerNativeEditorUpload(editor, control);
     return true;
@@ -19139,7 +18414,14 @@ const EDITOR_GRADIENT_PRESETS = [
   ["#1677ff", "#722ed1"],
   ["#eb2f96", "#722ed1"],
   ["#52c41a", "#13c2c2"],
-  ["#ff4d4f", "#faad14", "#52c41a", "#1677ff", "#722ed1"]
+  ["#ff4d4f", "#faad14", "#52c41a", "#1677ff", "#722ed1"],
+  ["#6d28d9", "#fef3a5"]
+];
+
+const EDITOR_GRADIENT_INTERPOLATIONS = [
+  ["rgb", "直接混色", "直接混合两个色标的颜色"],
+  ["hue-short", "色相近路", "沿色相环较短的一侧过渡"],
+  ["hue-long", "色相远路", "沿色相环另一侧过渡"]
 ];
 
 const EDITOR_FONT_SIZE_VALUES = ["1", "2", "3", "4", "5", "6", "7"];
@@ -19478,19 +18760,330 @@ function normalizeEditorGradientStops(stops, fallbackColor = "#ff0000") {
   return [createEditorGradientStop(fallbackColor, 0), createEditorGradientStop("#1677ff", 100)];
 }
 
-function interpolateEditorGradientColor(startColor, endColor, amount) {
-  const start = hexToRgb(startColor);
-  const end = hexToRgb(endColor);
+function getEditorGradientLinearRgb(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  return [r, g, b].map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+}
+
+function getEditorGradientSrgbChannel(value) {
+  return 255 * (value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055);
+}
+
+// Direct sRGB conversion matrices published by the author of OKLab:
+// https://bottosson.github.io/posts/oklab/#converting-from-linear-srgb-to-oklab
+function getEditorGradientOklch(hex) {
+  const [r, g, b] = getEditorGradientLinearRgb(hex);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bAxis = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const chroma = Math.hypot(a, bAxis);
+  return {
+    lightness: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    chroma: chroma < 0.000004 ? 0 : chroma,
+    hue: Math.atan2(bAxis, a)
+  };
+}
+
+const EDITOR_GRADIENT_LMS_TO_LINEAR_RGB = [
+  [4.0767416621, -3.3077115913, 0.2309699292],
+  [-1.2684380046, 2.6097574011, -0.3413193965],
+  [-0.0041960863, -0.7034186147, 1.707614701]
+];
+
+function getEditorGradientOklchLinearRgb(lightness, chroma, cos, sin) {
+  const a = chroma * cos;
+  const b = chroma * sin;
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return EDITOR_GRADIENT_LMS_TO_LINEAR_RGB.map(([wL, wM, wS]) => wL * l + wM * m + wS * s);
+}
+
+function getEditorGradientLinearRgbGamutSide(value) {
+  return value < -1e-7 ? -1 : value > 1 + 1e-7 ? 1 : 0;
+}
+
+function getEditorGradientOklchHex(lightness, chroma, hue) {
+  const cos = Math.cos(hue);
+  const sin = Math.sin(hue);
+  const toRgb = (c) => getEditorGradientOklchLinearRgb(lightness, c, cos, sin);
+  const inGamut = (rgb) => rgb.every((value) => getEditorGradientLinearRgbGamutSide(value) === 0);
+  let rgb = toRgb(chroma);
+  if (!inGamut(rgb)) {
+    // An sRGB hex cannot hold wider-gamut colors. Reduce chroma without changing L or hue.
+    let low = 0;
+    let high = chroma;
+    rgb = toRgb(low);
+    for (let index = 0; index < 16; index += 1) {
+      const mid = (low + high) / 2;
+      const candidate = toRgb(mid);
+      if (inGamut(candidate)) {
+        low = mid;
+        rgb = candidate;
+      } else {
+        high = mid;
+      }
+    }
+  }
+  return rgbToHex(...rgb.map(getEditorGradientSrgbChannel));
+}
+
+function interpolateEditorGradientColor(startHex, endHex, amount, space = "rgb") {
   const ratio = Math.max(0, Math.min(1, Number(amount) || 0));
-  return rgbToHex(
-    Math.round(start.r + (end.r - start.r) * ratio),
-    Math.round(start.g + (end.g - start.g) * ratio),
-    Math.round(start.b + (end.b - start.b) * ratio)
+  if (ratio === 0) return normalizeHexColor(startHex);
+  if (ratio === 1) return normalizeHexColor(endHex);
+  const mix = (start, end) => start + (end - start) * ratio;
+  if (space !== "hue-short" && space !== "hue-long") {
+    const start = hexToRgb(startHex);
+    const end = hexToRgb(endHex);
+    return rgbToHex(mix(start.r, end.r), mix(start.g, end.g), mix(start.b, end.b));
+  }
+
+  const start = getEditorGradientOklch(startHex);
+  const end = getEditorGradientOklch(endHex);
+  // An achromatic stop borrows the other stop's hue; grays cannot trigger a color spin.
+  const startHue = start.chroma === 0 ? end.hue : start.hue;
+  const endHue = end.chroma === 0 ? startHue : end.hue;
+  const turn = 2 * Math.PI;
+  let arc = endHue - startHue;
+  if (arc > Math.PI) arc -= turn;
+  else if (arc < -Math.PI) arc += turn;
+  if (space === "hue-long" && Math.abs(arc) > 1e-6) {
+    arc += arc > 0 ? -turn : turn;
+  }
+  return getEditorGradientOklchHex(
+    mix(start.lightness, end.lightness),
+    mix(start.chroma, end.chroma),
+    startHue + arc * ratio
   );
 }
 
-function getEditorGradientColorAt(stops, progress) {
-  const normalized = normalizeEditorGradientStops(stops);
+function getEditorGradientGrayHex(hex) {
+  const [r, g, b] = getEditorGradientLinearRgb(hex);
+  const srgbGray = getEditorGradientSrgbChannel(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  return rgbToHex(srgbGray, srgbGray, srgbGray);
+}
+
+const EDITOR_GRADIENT_WHEEL_GEOMETRY = { center: 100, radius: 88 };
+
+function getEditorGradientWheelMaxChroma(lightness, cos, sin) {
+  if (lightness <= 0 || lightness >= 1) return 0;
+  const slopeL = 0.3963377774 * cos + 0.2158037573 * sin;
+  const slopeM = -0.1055613458 * cos - 0.0638541728 * sin;
+  const slopeS = -0.0894841775 * cos - 1.291485548 * sin;
+  const toRgb = (c) => getEditorGradientOklchLinearRgb(lightness, c, cos, sin);
+  // At fixed L and hue each linear RGB channel is cubic in C. Split the ray at their
+  // extrema so each interval is monotonic per channel, even near sRGB's folded blue edge.
+  const bounds = [0, 0.5]; // Larger than any in-gamut sRGB chroma.
+  const addExtremum = (c) => {
+    if (c > 0 && c < 0.5) bounds.push(c);
+  };
+  for (const [wL, wM, wS] of EDITOR_GRADIENT_LMS_TO_LINEAR_RGB) {
+    const a = wL * slopeL ** 3 + wM * slopeM ** 3 + wS * slopeS ** 3;
+    const b = 2 * lightness * (wL * slopeL ** 2 + wM * slopeM ** 2 + wS * slopeS ** 2);
+    const c = lightness ** 2 * (wL * slopeL + wM * slopeM + wS * slopeS);
+    if (Math.abs(a) < 1e-12) {
+      if (b !== 0) addExtremum(-c / b);
+      continue;
+    }
+    const discriminant = b ** 2 - 4 * a * c;
+    if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant);
+      addExtremum((-b - root) / (2 * a));
+      addExtremum((-b + root) / (2 * a));
+    }
+  }
+  bounds.sort((left, right) => left - right);
+  let highSides = toRgb(bounds.at(-1)).map(getEditorGradientLinearRgbGamutSide);
+  for (let index = bounds.length - 1; index > 0; index -= 1) {
+    let high = bounds[index];
+    let low = bounds[index - 1];
+    if (highSides.every((side) => side === 0)) return high;
+    const lowSides = toRgb(low).map(getEditorGradientLinearRgbGamutSide);
+    if (!highSides.some((side, channel) => side !== 0 && side === lowSides[channel])) {
+      // Only channels violated at the upper end impose a ceiling in this interval.
+      for (let step = 0; step < 24; step += 1) {
+        const mid = (low + high) / 2;
+        const allowed = toRgb(mid).every((value, channel) => {
+          const side = getEditorGradientLinearRgbGamutSide(value);
+          return side === 0 || side !== highSides[channel];
+        });
+        if (allowed) low = mid;
+        else high = mid;
+      }
+      if (toRgb(low).every((value) => getEditorGradientLinearRgbGamutSide(value) === 0)) {
+        return low;
+      }
+    }
+    highSides = lowSides;
+  }
+  return 0;
+}
+
+function getEditorGradientWheelPoint(hex) {
+  const { center, radius } = EDITOR_GRADIENT_WHEEL_GEOMETRY;
+  const { lightness, chroma, hue } = getEditorGradientOklch(hex);
+  if (chroma === 0) return { x: center, y: center };
+  const cos = Math.cos(hue);
+  const sin = Math.sin(hue);
+  const limit = getEditorGradientWheelMaxChroma(lightness, cos, sin);
+  const distance = limit > 0 ? Math.min(1, chroma / limit) * radius : 0;
+  return { x: center + distance * cos, y: center + distance * sin };
+}
+
+function getEditorGradientWheelColor(lightness, hue, fraction) {
+  const cos = Math.cos(hue);
+  const sin = Math.sin(hue);
+  const chroma =
+    fraction === 0 ? 0 : fraction * getEditorGradientWheelMaxChroma(lightness, cos, sin);
+  const rgb = getEditorGradientOklchLinearRgb(lightness, chroma, cos, sin);
+  // RGB rounding also clips the rare shallow out-of-gamut gaps inside the blue rim.
+  return rgbToHex(...rgb.map(getEditorGradientSrgbChannel));
+}
+
+function getEditorGradientWheelHex(x, y, lightness) {
+  const { center, radius } = EDITOR_GRADIENT_WHEEL_GEOMETRY;
+  const dx = x - center;
+  const dy = y - center;
+  const fraction = Math.min(1, Math.hypot(dx, dy) / radius);
+  return getEditorGradientWheelColor(lightness, Math.atan2(dy, dx), fraction);
+}
+
+function getEditorGradientWheelPaint(lightness) {
+  const neutral = getEditorGradientWheelColor(lightness, 0, 0);
+  const rim = Array.from({ length: 24 }, (_, index) =>
+    getEditorGradientWheelColor(lightness, (index * Math.PI) / 12, 1)
+  );
+  rim.push(rim[0]);
+  const hueStops = rim.map((hex, index) => `${hex} ${index * 15}deg`).join(", ");
+  // CSS conic angles start at the top. Rotate by 90° so hue 0 points right, as in SVG.
+  return `radial-gradient(circle closest-side, ${neutral}, ${neutral}00), conic-gradient(from 90deg, ${hueStops})`;
+}
+
+function getEditorGradientStopPoint(stop) {
+  return stop.wheelPoint || getEditorGradientWheelPoint(stop.color);
+}
+
+function clampEditorGradientWheelPoint(point) {
+  const { center, radius } = EDITOR_GRADIENT_WHEEL_GEOMETRY;
+  const dx = point.x - center;
+  const dy = point.y - center;
+  const distance = Math.hypot(dx, dy);
+  if (distance <= radius) return { x: point.x, y: point.y };
+  return { x: center + (dx / distance) * radius, y: center + (dy / distance) * radius };
+}
+
+function getEditorGradientCurveForPair(curves, first, last) {
+  return curves?.find((curve) => curve.startId === first.id && curve.endId === last.id) || null;
+}
+
+function getEditorGradientCurveControls(first, last, interpolation) {
+  const p0 = getEditorGradientStopPoint(first);
+  const p3 = getEditorGradientStopPoint(last);
+  const sample = (ratio) =>
+    getEditorGradientWheelPoint(
+      interpolateEditorGradientColor(first.color, last.color, ratio, interpolation)
+    );
+  const q1 = sample(1 / 3);
+  const q2 = sample(2 / 3);
+  const c1 = {};
+  const c2 = {};
+  // Solve B(1/3) = q1 and B(2/3) = q2 before constraining the handles to the wheel.
+  for (const axis of ["x", "y"]) {
+    const a = 27 * q1[axis] - 8 * p0[axis] - p3[axis];
+    const b = 27 * q2[axis] - p0[axis] - 8 * p3[axis];
+    c1[axis] = (2 * a - b) / 18;
+    c2[axis] = (2 * b - a) / 18;
+  }
+  return { c1: clampEditorGradientWheelPoint(c1), c2: clampEditorGradientWheelPoint(c2) };
+}
+
+function getEditorGradientCurvePoint(first, last, curve, ratio) {
+  const t = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const p0 = getEditorGradientStopPoint(first);
+  const p3 = getEditorGradientStopPoint(last);
+  const u = 1 - t;
+  const point = {};
+  for (const axis of ["x", "y"]) {
+    point[axis] =
+      u ** 3 * p0[axis] +
+      3 * u ** 2 * t * curve.c1[axis] +
+      3 * u * t ** 2 * curve.c2[axis] +
+      t ** 3 * p3[axis];
+  }
+  return point;
+}
+
+function getEditorGradientSegmentColor(first, last, ratio, interpolation, curve) {
+  const t = Math.max(0, Math.min(1, Number(ratio) || 0));
+  if (t === 0) return first.color;
+  if (t === 1) return last.color;
+  if (!curve) return interpolateEditorGradientColor(first.color, last.color, t, interpolation);
+  const point = getEditorGradientCurvePoint(first, last, curve, t);
+  const from = getEditorGradientOklch(first.color).lightness;
+  const to = getEditorGradientOklch(last.color).lightness;
+  return getEditorGradientWheelHex(point.x, point.y, from + (to - from) * t);
+}
+
+function splitEditorGradientCurve(first, last, curve, ratio, stop) {
+  const t = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const mix = (a, b) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const a = mix(getEditorGradientStopPoint(first), curve.c1);
+  const b = mix(curve.c1, curve.c2);
+  const c = mix(curve.c2, getEditorGradientStopPoint(last));
+  const d = mix(a, b);
+  const e = mix(b, c);
+  const point = mix(d, e);
+  // The caller stores point as stop.wheelPoint; reprojecting its rounded hex would move the join.
+  return {
+    left: { startId: first.id, endId: stop.id, c1: a, c2: d },
+    right: { startId: stop.id, endId: last.id, c1: e, c2: c },
+    point
+  };
+}
+
+function getEditorGradientWheelSegments(normalizedStops, interpolation, curves = []) {
+  const segments = [];
+  const sampleCount = interpolation === "hue-long" ? 24 : 16;
+  for (let index = 1; index < normalizedStops.length; index += 1) {
+    const first = normalizedStops[index - 1];
+    const last = normalizedStops[index];
+    // A pair at the same position is a hard jump and traces no path across the wheel.
+    if (last.position <= first.position) continue;
+    const curve = getEditorGradientCurveForPair(curves, first, last);
+    if (!curve && last.color === first.color) continue;
+    const sample = (ratio) =>
+      getEditorGradientSegmentColor(first, last, ratio, interpolation, curve);
+    let previous = getEditorGradientStopPoint(first);
+    for (let step = 1; step <= sampleCount; step += 1) {
+      const ratio = step / sampleCount;
+      const next =
+        step === sampleCount
+          ? getEditorGradientStopPoint(last)
+          : curve
+            ? getEditorGradientCurvePoint(first, last, curve, ratio)
+            : getEditorGradientWheelPoint(sample(ratio));
+      if (previous.x !== next.x || previous.y !== next.y) {
+        segments.push({
+          color: sample((step - 0.5) / sampleCount),
+          x1: previous.x,
+          y1: previous.y,
+          x2: next.x,
+          y2: next.y
+        });
+      }
+      previous = next;
+    }
+  }
+  return segments;
+}
+
+function getEditorGradientColorAt(normalized, progress, interpolation = "rgb", curves = []) {
   const position = Math.max(0, Math.min(100, Number(progress) * 100));
   if (position <= normalized[0].position) {
     return normalized[0].color;
@@ -19505,20 +19098,44 @@ function getEditorGradientColorAt(stops, progress) {
     if (position > next.position) {
       continue;
     }
-    const width = Math.max(1, next.position - previous.position);
-    return interpolateEditorGradientColor(
-      previous.color,
-      next.color,
-      (position - previous.position) / width
+    const width = next.position - previous.position;
+    if (width === 0) return next.color;
+    return getEditorGradientSegmentColor(
+      previous,
+      next,
+      (position - previous.position) / width,
+      interpolation,
+      getEditorGradientCurveForPair(curves, previous, next)
     );
   }
   return last.color;
 }
 
-function getEditorGradientCss(stops) {
-  return `linear-gradient(90deg, ${normalizeEditorGradientStops(stops)
-    .map((stop) => `${stop.color} ${stop.position}%`)
-    .join(", ")})`;
+function getEditorGradientCss(stops, interpolation, grayscale = false, curves = []) {
+  const normalized = normalizeEditorGradientStops(stops);
+  const cssStop = (color, position) =>
+    `${grayscale ? getEditorGradientGrayHex(color) : color} ${position}%`;
+  const samples = normalized.flatMap((stop, index) => {
+    const previous = normalized[index - 1];
+    const curve = previous && getEditorGradientCurveForPair(curves, previous, stop);
+    if (
+      !previous ||
+      previous.position === stop.position ||
+      (!grayscale && interpolation === "rgb" && !curve)
+    ) {
+      return cssStop(stop.color, stop.position);
+    }
+    // Sample the same sRGB hex colors that will be written to UBB, not a separate CSS color model.
+    const sampleCount = curve ? 24 : 12;
+    return Array.from({ length: sampleCount }, (_, sampleIndex) => {
+      const ratio = (sampleIndex + 1) / sampleCount;
+      return cssStop(
+        getEditorGradientSegmentColor(previous, stop, ratio, interpolation, curve),
+        previous.position + (stop.position - previous.position) * ratio
+      );
+    });
+  });
+  return `linear-gradient(90deg, ${samples.join(", ")})`;
 }
 
 function segmentEditorGradientText(text) {
@@ -19534,9 +19151,8 @@ function normalizeEditorGradientDensity(value) {
   return Math.max(1, Math.min(10, Number.isFinite(number) ? number : 1));
 }
 
-function buildEditorGradientUbb(source, stops, density = 1) {
+function splitEditorGradientSource(source) {
   const text = String(source ?? "");
-  const step = normalizeEditorGradientDensity(density);
   const protectedPattern =
     /\[(?:img|audio|mp3|video|bili|bilibili)(?:=[^\]]+)?\][\s\S]*?\[\/(?:img|audio|mp3|video|bili|bilibili)\]|\[[^\]\r\n]{1,100}\]/gi;
   const parts = [];
@@ -19553,12 +19169,28 @@ function buildEditorGradientUbb(source, stops, density = 1) {
     parts.push({ protected: false, value: text.slice(lastIndex) });
   }
 
-  const visibleSegments = parts.flatMap((part) =>
-    part.protected
-      ? []
-      : segmentEditorGradientText(part.value).filter((segment) => !/^\s+$/u.test(segment))
+  return parts;
+}
+
+function getEditorGradientTextRuns(
+  source,
+  stops,
+  density,
+  interpolation,
+  curves,
+  totalVisibleCount = 0
+) {
+  const normalized = normalizeEditorGradientStops(stops);
+  const step = normalizeEditorGradientDensity(density);
+  const parts = splitEditorGradientSource(source).map((part) => ({
+    ...part,
+    segments: part.protected ? [] : segmentEditorGradientText(part.value)
+  }));
+  const visibleCount = parts.reduce(
+    (count, { segments }) => count + segments.filter((segment) => !/^\s+$/u.test(segment)).length,
+    0
   );
-  const totalColorSteps = Math.max(1, Math.ceil(visibleSegments.length / step));
+  const totalColorSteps = Math.max(1, Math.ceil(Math.max(visibleCount, totalVisibleCount) / step));
   let visibleIndex = 0;
   let currentColor = "";
   let currentText = "";
@@ -19567,7 +19199,7 @@ function buildEditorGradientUbb(source, stops, density = 1) {
     if (!currentText) {
       return;
     }
-    output.push(currentColor ? `[color=${currentColor}]${currentText}[/color]` : currentText);
+    output.push({ color: currentColor, text: currentText });
     currentColor = "";
     currentText = "";
   };
@@ -19575,22 +19207,22 @@ function buildEditorGradientUbb(source, stops, density = 1) {
   parts.forEach((part) => {
     if (part.protected) {
       flushColoredText();
-      output.push(part.value);
+      output.push({ text: part.value });
       return;
     }
-    segmentEditorGradientText(part.value).forEach((segment) => {
+    part.segments.forEach((segment) => {
       if (/^\s+$/u.test(segment)) {
         if (currentText) {
           currentText += segment;
         } else {
-          output.push(segment);
+          output.push({ text: segment });
         }
         return;
       }
       const colorStep = Math.floor(visibleIndex / step);
       const progress = totalColorSteps <= 1 ? 0 : colorStep / (totalColorSteps - 1);
       visibleIndex += 1;
-      const color = getEditorGradientColorAt(stops, progress);
+      const color = getEditorGradientColorAt(normalized, progress, interpolation, curves);
       if (currentColor && currentColor !== color) {
         flushColoredText();
       }
@@ -19599,7 +19231,40 @@ function buildEditorGradientUbb(source, stops, density = 1) {
     });
   });
   flushColoredText();
-  return output.join("");
+  return output;
+}
+
+function buildEditorGradientUbb(source, stops, density = 1, interpolation = "rgb", curves = []) {
+  return getEditorGradientTextRuns(source, stops, density, interpolation, curves)
+    .map(({ color, text }) => (color ? `[color=${color}]${text}[/color]` : text))
+    .join("");
+}
+
+function getEditorColorPreviewSample(selection, textarea) {
+  const selected = normalizeEditorColorSelectionText(
+    selection?.selectedText ??
+      (selection ? textarea?.value.slice(selection.start, selection.end) : "")
+  );
+  const visibleText =
+    selection?.surface === "visual"
+      ? selected
+      : splitEditorGradientSource(selected)
+          .filter((part) => !part.protected)
+          .map((part) => part.value)
+          .join("");
+  const text = visibleText.replace(/\s+/gu, " ").trim();
+  const segments = segmentEditorGradientText(text);
+  if (segments.length <= 36) return { text: text || "这是预览！Ciallo～(∠・ω< )⌒★" };
+  // The preview is an excerpt, not a rescaled gradient across fewer letters.
+  const totalVisibleCount = splitEditorGradientSource(text).reduce(
+    (count, part) =>
+      part.protected
+        ? count
+        : count +
+          segmentEditorGradientText(part.value).filter((segment) => !/^\s+$/u.test(segment)).length,
+    0
+  );
+  return { text: segments.slice(0, 36).join(""), totalVisibleCount };
 }
 
 function stopEditorColorEvent(event) {
@@ -19757,7 +19422,7 @@ function positionEditorColorPopover(button, panel) {
   }
   const rect = button.getBoundingClientRect();
   const margin = 12;
-  const width = Math.min(390, Math.max(300, window.innerWidth - margin * 2));
+  const width = Math.min(390, window.innerWidth - margin * 2);
   panel.style.setProperty("width", `${width}px`, "important");
   panel.style.setProperty("min-width", `${width}px`, "important");
   const panelHeight = panel.offsetHeight || 252;
@@ -19790,14 +19455,25 @@ function positionEditorFontSizePopover(button, panel) {
 function copyEditorColorChoice(choice) {
   const color = normalizeHexColor(choice?.color);
   const stops = normalizeEditorGradientStops(
-    (choice?.stops || []).map((stop) => ({ ...stop })),
+    (choice?.stops || []).map((stop) =>
+      stop.wheelPoint ? { ...stop, wheelPoint: { ...stop.wheelPoint } } : { ...stop }
+    ),
     color
   );
   return {
     mode: ["solid", "transparent", "gradient"].includes(choice?.mode) ? choice.mode : "solid",
     color,
     stops,
+    curves: stops.slice(1).flatMap((stop, index) => {
+      const curve = getEditorGradientCurveForPair(choice?.curves ?? [], stops[index], stop);
+      return curve && stops[index].position < stop.position
+        ? [{ ...curve, c1: { ...curve.c1 }, c2: { ...curve.c2 } }]
+        : [];
+    }),
     density: normalizeEditorGradientDensity(choice?.density),
+    interpolation: EDITOR_GRADIENT_INTERPOLATIONS.some(([key]) => key === choice?.interpolation)
+      ? choice.interpolation
+      : "rgb",
     selectedStopId: stops.some((stop) => stop.id === choice?.selectedStopId)
       ? choice.selectedStopId
       : stops[0].id
@@ -19821,7 +19497,7 @@ function getEditorColorState(button) {
   return state;
 }
 
-function renderEditorColorSwatch(swatch, choice) {
+function renderEditorColorSwatch(swatch, choice, gradientCss) {
   if (!(swatch instanceof HTMLElement)) {
     return;
   }
@@ -19837,17 +19513,22 @@ function renderEditorColorSwatch(swatch, choice) {
     transparent
       ? "conic-gradient(#c6cbd0 25%, #fff 0 50%, #c6cbd0 0 75%, #fff 0)"
       : choice.mode === "gradient"
-        ? getEditorGradientCss(choice.stops)
+        ? (gradientCss ??
+          getEditorGradientCss(choice.stops, choice.interpolation, false, choice.curves))
         : "none",
     "important"
   );
   swatch.style.setProperty("background-size", transparent ? "8px 8px" : "100% 100%", "important");
 }
 
-function renderEditorColorButton(button, choice = getEditorColorState(button).committed) {
+function renderEditorColorButton(
+  button,
+  choice = getEditorColorState(button).committed,
+  gradientCss
+) {
   button
     .querySelectorAll(".cc98-rebuild-color-swatch")
-    .forEach((swatch) => renderEditorColorSwatch(swatch, choice));
+    .forEach((swatch) => renderEditorColorSwatch(swatch, choice, gradientCss));
   const input = button.querySelector(":scope > .cc98-rebuild-native-color-input");
   if (input instanceof HTMLInputElement) {
     input.value = getEditorColorState(button).committed.color;
@@ -19856,7 +19537,14 @@ function renderEditorColorButton(button, choice = getEditorColorState(button).co
 
 function applyEditorColorChoice(editor, choice, selection) {
   return choice.mode === "gradient"
-    ? applyEditorGradient(editor, choice.stops, selection, choice.density)
+    ? applyEditorGradient(
+        editor,
+        choice.stops,
+        selection,
+        choice.density,
+        choice.interpolation,
+        choice.curves
+      )
     : applyEditorColor(
         editor,
         choice.mode === "transparent" ? "transparent" : choice.color,
@@ -20585,9 +20273,16 @@ function clearEditorColor(editor, selection = null) {
   return true;
 }
 
-function applyEditorGradient(editor, stops, selection = null, density = 1) {
+function applyEditorGradient(
+  editor,
+  stops,
+  selection = null,
+  density = 1,
+  interpolation = "rgb",
+  curves = []
+) {
   if (typeof editor?.__cc98WysiwygApplyGradient === "function") {
-    return editor.__cc98WysiwygApplyGradient(stops, density);
+    return editor.__cc98WysiwygApplyGradient(stops, density, interpolation, curves);
   }
   const textarea = getNativeEditorTextarea(editor);
   if (!(textarea instanceof HTMLTextAreaElement)) {
@@ -20609,7 +20304,7 @@ function applyEditorGradient(editor, stops, selection = null, density = 1) {
   }
   const before = textarea.value.slice(0, start);
   const after = textarea.value.slice(end);
-  const wrapped = buildEditorGradientUbb(selected, stops, density);
+  const wrapped = buildEditorGradientUbb(selected, stops, density, interpolation, curves);
   setNativeMessageInputValue(textarea, `${before}${wrapped}${after}`);
   const caret = start + wrapped.length;
   textarea.focus({ preventScroll: true });
@@ -20857,6 +20552,380 @@ function ensureEditorFontSizePopover(editor, button) {
   return panel;
 }
 
+function createEditorGradientWheel(panel, getDraft, update) {
+  const { center, radius } = EDITOR_GRADIENT_WHEEL_GEOMETRY;
+  const viewSize = center * 2;
+  const wheel = createElement("div", "cc98-rebuild-gradient-wheel");
+  wheel.hidden = true;
+  const plot = createElement("div", "cc98-rebuild-gradient-wheel-plot");
+  plot.setAttribute("role", "group");
+  plot.setAttribute("aria-label", "圆形色盘");
+  const disk = createElement("div", "cc98-rebuild-gradient-wheel-disk");
+  const svg = (tag) => document.createElementNS("http://www.w3.org/2000/svg", tag);
+  const overlay = svg("svg");
+  overlay.setAttribute("viewBox", `0 0 ${viewSize} ${viewSize}`);
+  overlay.setAttribute("aria-hidden", "true");
+  overlay.classList.add("cc98-rebuild-gradient-wheel-overlay");
+  const outline = svg("path");
+  outline.classList.add("cc98-rebuild-gradient-wheel-outline");
+  const route = svg("g");
+  route.classList.add("cc98-rebuild-gradient-wheel-route");
+  const guides = svg("path");
+  guides.classList.add("cc98-rebuild-gradient-wheel-guides");
+  overlay.append(outline, route, guides);
+  const points = createElement("div", "cc98-rebuild-gradient-wheel-markers");
+  const controls = createElement("div", "cc98-rebuild-gradient-wheel-markers");
+  controls.hidden = true;
+  const controlButtons = ["c1", "c2"].map((key, index) => {
+    const button = createElement("button", "cc98-rebuild-gradient-wheel-control");
+    button.type = "button";
+    button.dataset.cc98WheelControl = key;
+    button.setAttribute("aria-label", `曲线控制点 ${index + 1}`);
+    button.title = `拖动曲线控制点 ${index + 1}`;
+    controls.append(button);
+    return button;
+  });
+  const tools = createElement("div", "cc98-rebuild-gradient-wheel-tools");
+  const editCurve = createElement("button", "cc98-rebuild-gradient-tool", "编辑曲线");
+  const resetCurve = createElement("button", "cc98-rebuild-gradient-tool", "重置本段");
+  const segment = document.createElement("select");
+  segment.className = "cc98-rebuild-gradient-wheel-segment";
+  segment.setAttribute("aria-label", "曲线区段");
+  editCurve.type = "button";
+  resetCurve.type = "button";
+  resetCurve.hidden = segment.hidden = true;
+  const hint = createElement(
+    "p",
+    "cc98-rebuild-gradient-wheel-hint",
+    "点选圆盘改颜色，拖动下方色带改位置。"
+  );
+  tools.append(editCurve, segment, resetCurve);
+  plot.append(disk, overlay, points, controls);
+  wheel.append(plot, hint, tools);
+
+  const markers = new Map();
+  let lastPaintLightness = -1;
+  let lastRouteKey = "";
+  let editingCurve = false;
+  let selectedSegmentId = "";
+  let lastSegmentList = "";
+  let gesture = null;
+  let moveFrame = 0;
+
+  function getPairs(choice) {
+    return choice.stops.slice(1).flatMap((last, index) => {
+      const first = choice.stops[index];
+      return first.position < last.position ? [{ first, last, index }] : [];
+    });
+  }
+  function getActivePair(choice, pairs = getPairs(choice)) {
+    return (
+      pairs.find(({ first }) => first.id === selectedSegmentId) ??
+      pairs.find(({ first }) => first.id === choice.selectedStopId) ??
+      pairs.find(({ last }) => last.id === choice.selectedStopId) ??
+      pairs[0]
+    );
+  }
+  const selectStop = (id) => {
+    const draft = getDraft();
+    if (!draft || draft.selectedStopId === id) return;
+    draft.selectedStopId = id;
+    selectedSegmentId = "";
+    update();
+  };
+  const pick = (id, point, lightness) => {
+    const draft = getDraft();
+    const stop = draft?.stops.find((item) => item.id === id);
+    if (!stop) return;
+    const clamped = clampEditorGradientWheelPoint(point);
+    const color = getEditorGradientWheelHex(clamped.x, clamped.y, lightness);
+    const previous = stop.wheelPoint;
+    if (
+      color === stop.color &&
+      previous?.x === clamped.x &&
+      previous?.y === clamped.y &&
+      draft.selectedStopId === id
+    )
+      return;
+    stop.color = color;
+    stop.wheelPoint = clamped;
+    draft.selectedStopId = id;
+    update();
+  };
+  const curveFor = (choice, { first, last }) =>
+    getEditorGradientCurveForPair(choice.curves, first, last);
+  const controlsFor = (choice, pair) => {
+    const manual = curveFor(choice, pair);
+    if (manual) return manual;
+    const { c1, c2 } = getEditorGradientCurveControls(pair.first, pair.last, choice.interpolation);
+    if (Math.hypot(c1.x - c2.x, c1.y - c2.y) >= 20) return { c1, c2 };
+    // Equal or very close colors still need two independently reachable handles.
+    const x = (c1.x + c2.x) / 2;
+    const y = (c1.y + c2.y) / 2;
+    const angle = Math.atan2(y - center, x - center) + Math.PI / 2;
+    const dx = Math.cos(angle) * 13;
+    const dy = Math.sin(angle) * 13;
+    return {
+      c1: clampEditorGradientWheelPoint({ x: x - dx, y: y - dy }),
+      c2: clampEditorGradientWheelPoint({ x: x + dx, y: y + dy })
+    };
+  };
+  const bend = (pair, key, point) => {
+    const draft = getDraft();
+    if (!draft || !pair) return;
+    const previous = curveFor(draft, pair);
+    const controls = previous ?? controlsFor(draft, pair);
+    const next = {
+      ...controls,
+      startId: pair.first.id,
+      endId: pair.last.id,
+      [key]: clampEditorGradientWheelPoint(point)
+    };
+    draft.curves = [...draft.curves.filter((curve) => curve !== previous), next];
+    update();
+  };
+  const arrowDirection = (key) =>
+    ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] })[key];
+  const editableLightness = (color) => {
+    const { lightness } = getEditorGradientOklch(color);
+    // Near true black or white the slice has no usable chroma; offer a mid-lightness slice instead.
+    return lightness > 0.94 || lightness < 0.13 ? 0.66 : lightness;
+  };
+  const getPoint = (event, rect) => ({
+    x: ((event.clientX - rect.left) * viewSize) / rect.width,
+    y: ((event.clientY - rect.top) * viewSize) / rect.height
+  });
+  const flushMove = () => {
+    moveFrame = 0;
+    if (gesture?.point) gesture.apply(gesture.point);
+  };
+  const endGesture = () => {
+    if (!gesture) return;
+    const { pointerId } = gesture;
+    gesture = null;
+    if (moveFrame) cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
+    if (plot.hasPointerCapture(pointerId)) plot.releasePointerCapture(pointerId);
+    if (panel.__cc98ColorDragCleanup === endGesture) panel.__cc98ColorDragCleanup = null;
+  };
+
+  plot.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const draft = getDraft();
+    if (draft?.mode !== "gradient") return;
+    const controlKey = event.target.closest?.("[data-cc98-wheel-control]")?.dataset
+      .cc98WheelControl;
+    const markerId = event.target.closest?.("[data-cc98-wheel-stop]")?.dataset.cc98WheelStop;
+    const pair = controlKey && getActivePair(draft);
+    const stop = draft.stops.find((item) => item.id === (markerId || draft.selectedStopId));
+    const rect = plot.getBoundingClientRect();
+    if (!stop || !rect.width || (controlKey && !pair)) return;
+    const point = getPoint(event, rect);
+    if (!markerId && !controlKey && Math.hypot(point.x - center, point.y - center) > radius) return;
+
+    event.preventDefault();
+    panel.__cc98ColorDragCleanup?.();
+    plot.setPointerCapture(event.pointerId);
+    const lightness = editableLightness(stop.color);
+    const apply = controlKey
+      ? (next) => bend(pair, controlKey, next)
+      : (next) => pick(stop.id, next, lightness);
+    gesture = {
+      apply,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      rect,
+      waitingForDrag: Boolean(markerId || controlKey),
+      point: null
+    };
+    panel.__cc98ColorDragCleanup = endGesture;
+    if (markerId) selectStop(markerId);
+    else if (!controlKey) apply(point);
+  });
+  const trackGesture = (event) => {
+    if (event.pointerId !== gesture?.pointerId) return;
+    if (
+      gesture.waitingForDrag &&
+      Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) < 3
+    )
+      return;
+    gesture.waitingForDrag = false;
+    gesture.point = getPoint(event, gesture.rect);
+    if (!moveFrame) moveFrame = requestAnimationFrame(flushMove);
+  };
+  plot.addEventListener("pointermove", trackGesture);
+  plot.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== gesture?.pointerId) return;
+    trackGesture(event);
+    if (moveFrame) {
+      cancelAnimationFrame(moveFrame);
+      flushMove();
+    }
+    endGesture();
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    plot.addEventListener(type, (event) => {
+      if (event.pointerId === gesture?.pointerId) endGesture();
+    });
+  }
+  for (const button of controlButtons) {
+    button.addEventListener("keydown", (event) => {
+      const axis = arrowDirection(event.key);
+      const draft = getDraft();
+      const pair = draft && getActivePair(draft);
+      if (!axis || !pair) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const key = button.dataset.cc98WheelControl;
+      const { x, y } = controlsFor(draft, pair)[key];
+      const step = event.shiftKey ? 12 : 4;
+      bend(pair, key, { x: x + axis[0] * step, y: y + axis[1] * step });
+    });
+  }
+  editCurve.addEventListener("click", () => {
+    if (!getDraft()) return;
+    editingCurve = !editingCurve;
+    update();
+    positionEditorColorPopover(panel.__cc98ColorButton, panel);
+  });
+  segment.addEventListener("change", () => {
+    selectedSegmentId = segment.value;
+    update();
+  });
+  resetCurve.addEventListener("click", () => {
+    const draft = getDraft();
+    const pair = draft && getActivePair(draft);
+    if (!pair) return;
+    const curve = curveFor(draft, pair);
+    draft.curves = draft.curves.filter((item) => item !== curve);
+    update();
+  });
+
+  const place = (element, { x, y }) => {
+    element.style.left = `${(x / viewSize) * 100}%`;
+    element.style.top = `${(y / viewSize) * 100}%`;
+  };
+  const svgPoint = ({ x, y }) => `${x} ${y}`;
+
+  function render(choice) {
+    const activeColor = choice.stops.find((stop) => stop.id === choice.selectedStopId)?.color;
+    const paintLightness = Math.round(editableLightness(activeColor) * 32) / 32;
+    if (lastPaintLightness !== paintLightness) {
+      lastPaintLightness = paintLightness;
+      disk.style.backgroundImage = getEditorGradientWheelPaint(paintLightness);
+    }
+    const routeKey = JSON.stringify([choice.interpolation, choice.stops, choice.curves]);
+    if (lastRouteKey !== routeKey) {
+      lastRouteKey = routeKey;
+      const segments = getEditorGradientWheelSegments(
+        choice.stops,
+        choice.interpolation,
+        choice.curves
+      );
+      let geometry = "";
+      for (const [index, { color, x1, y1, x2, y2 }] of segments.entries()) {
+        const d = `M ${x1} ${y1} L ${x2} ${y2}`;
+        geometry += d;
+        let line = route.children[index];
+        if (!line) {
+          line = svg("path");
+          route.append(line);
+        }
+        line.setAttribute("d", d);
+        line.setAttribute("stroke", color);
+      }
+      while (route.children.length > segments.length) route.lastElementChild.remove();
+      outline.setAttribute("d", geometry);
+    }
+    for (const [id, marker] of markers) {
+      if (!choice.stops.some((stop) => stop.id === id)) {
+        marker.remove();
+        markers.delete(id);
+      }
+    }
+    choice.stops.forEach((stop, index) => {
+      const { id, color, position } = stop;
+      let marker = markers.get(id);
+      if (!marker) {
+        marker = createElement("button", "cc98-rebuild-gradient-wheel-marker");
+        marker.type = "button";
+        marker.dataset.cc98WheelStop = id;
+        const face = createElement("span", "cc98-rebuild-gradient-wheel-marker-face");
+        face.setAttribute("aria-hidden", "true");
+        marker.append(face);
+        marker.addEventListener("click", () => selectStop(id));
+        marker.addEventListener("keydown", (event) => {
+          const axis = arrowDirection(event.key);
+          if (!axis) return;
+          const stop = getDraft()?.stops.find((item) => item.id === id);
+          if (!stop) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const { x, y } = getEditorGradientStopPoint(stop);
+          const step = event.shiftKey ? 12 : 4;
+          pick(id, { x: x + axis[0] * step, y: y + axis[1] * step }, editableLightness(stop.color));
+        });
+        markers.set(id, marker);
+      }
+      const label = `色标 ${index + 1} · ${Math.round(position)}% · ${color.toUpperCase()}`;
+      marker.title = label;
+      marker.setAttribute("aria-label", label);
+      marker.setAttribute("aria-pressed", String(id === choice.selectedStopId));
+      const number = String(index + 1);
+      const face = marker.firstElementChild;
+      if (face.textContent !== number) face.textContent = number;
+      place(marker, getEditorGradientStopPoint(stop));
+      if (marker.style.getPropertyValue("--cc98-gradient-marker-color") !== color) {
+        const gray = Number.parseInt(getEditorGradientGrayHex(color).slice(1, 3), 16);
+        marker.style.setProperty("--cc98-gradient-marker-color", color);
+        marker.style.setProperty("--cc98-gradient-marker-label", gray >= 135 ? "#17191c" : "#fff");
+      }
+      if (points.children[index] !== marker)
+        points.insertBefore(marker, points.children[index] || null);
+    });
+    const pairs = getPairs(choice);
+    const pair = getActivePair(choice, pairs);
+    const showControls = editingCurve && Boolean(pair);
+    editCurve.setAttribute("aria-pressed", String(editingCurve));
+    editCurve.disabled = !pair;
+    segment.hidden = !showControls || pairs.length < 2;
+    resetCurve.hidden = controls.hidden = !showControls;
+    const guideText = showControls
+      ? "拖动两个菱形控制点，改变本段过渡。"
+      : choice.curves.length
+        ? "手调曲线优先于自动路线。"
+        : "点选圆盘改颜色，拖动下方色带改位置。";
+    if (hint.textContent !== guideText) hint.textContent = guideText;
+    if (!showControls) {
+      guides.removeAttribute("d");
+      return;
+    }
+    const segmentList = pairs.map(({ first, index }) => `${first.id}:${index}`).join("|");
+    if (lastSegmentList !== segmentList) {
+      lastSegmentList = segmentList;
+      segment.replaceChildren(
+        ...pairs.map(({ first, index }) => {
+          const option = createElement("option", "", `第 ${index + 1} → ${index + 2} 段`);
+          option.value = first.id;
+          return option;
+        })
+      );
+    }
+    segment.value = pair.first.id;
+    resetCurve.disabled = !curveFor(choice, pair);
+    const { c1, c2 } = controlsFor(choice, pair);
+    place(controlButtons[0], c1);
+    place(controlButtons[1], c2);
+    guides.setAttribute(
+      "d",
+      `M ${svgPoint(getEditorGradientStopPoint(pair.first))} L ${svgPoint(c1)} M ${svgPoint(getEditorGradientStopPoint(pair.last))} L ${svgPoint(c2)}`
+    );
+  }
+
+  return { element: wheel, render };
+}
+
 function ensureEditorColorPopover(editor, button) {
   button
     .querySelectorAll(":scope > .cc98-rebuild-color-popover")
@@ -20876,7 +20945,7 @@ function ensureEditorColorPopover(editor, button) {
       panel.querySelector(".cc98-rebuild-color-presets") &&
       panel.querySelector(".cc98-rebuild-color-transparent") &&
       panel.querySelector(".cc98-rebuild-gradient-editor") &&
-      panel.querySelector(".cc98-rebuild-gradient-density-input") &&
+      panel.querySelector(".cc98-rebuild-gradient-density-input[type='range']") &&
       panel.querySelector(".cc98-rebuild-color-clear") &&
       existingInput instanceof HTMLInputElement &&
       existingInput.type !== "color"
@@ -20954,11 +21023,41 @@ function ensureEditorColorPopover(editor, button) {
 
   const gradientEditor = createElement("div", "cc98-rebuild-gradient-editor");
   gradientEditor.hidden = true;
+  const gradientHeader = createElement("div", "cc98-rebuild-gradient-header");
+  const gradientViews = createElement("div", "cc98-rebuild-gradient-views");
+  gradientViews.setAttribute("role", "group");
+  gradientViews.setAttribute("aria-label", "渐变视图");
+  const viewButtons = [
+    ["track", "色带"],
+    ["wheel", "色盘"]
+  ].map(([view, label]) => {
+    const control = createElement("button", "cc98-rebuild-gradient-tool", label);
+    control.type = "button";
+    control.dataset.cc98GradientView = view;
+    gradientViews.append(control);
+    return control;
+  });
+  gradientHeader.append(createElement("span", "", "路径预览"), gradientViews);
+  const gradientRoutes = createElement("div", "cc98-rebuild-gradient-routes");
+  gradientRoutes.setAttribute("role", "group");
+  gradientRoutes.setAttribute("aria-label", "渐变过渡方式");
+  const routeButtons = EDITOR_GRADIENT_INTERPOLATIONS.map(([key, label, title]) => {
+    const control = createElement("button", "cc98-rebuild-gradient-tool", label);
+    control.type = "button";
+    control.dataset.cc98GradientRoute = key;
+    control.title = title;
+    gradientRoutes.append(control);
+    return control;
+  });
   const gradientPreview = createElement("div", "cc98-rebuild-gradient-preview");
   const gradientTrack = createElement("div", "cc98-rebuild-gradient-track");
   gradientPreview.append(gradientTrack);
   const gradientStops = createElement("div", "cc98-rebuild-gradient-stops");
   gradientPreview.append(gradientStops);
+  const grayPreview = createElement("div", "cc98-rebuild-gradient-gray");
+  grayPreview.hidden = true;
+  const grayTrack = createElement("span", "cc98-rebuild-gradient-gray-track");
+  grayPreview.append(createElement("span", "", "明度"), grayTrack);
   const gradientTools = createElement("div", "cc98-rebuild-gradient-tools");
   const addStop = createElement("button", "cc98-rebuild-gradient-tool", "\u6dfb\u52a0\u8272\u6807");
   const removeStop = createElement(
@@ -20968,24 +21067,43 @@ function ensureEditorColorPopover(editor, button) {
   );
   addStop.type = "button";
   removeStop.type = "button";
-  gradientTools.append(addStop, removeStop);
+  const grayToggle = createElement("button", "cc98-rebuild-gradient-tool", "灰度对照");
+  grayToggle.type = "button";
+  grayToggle.setAttribute("aria-pressed", "false");
+  grayToggle.title = "只预览明暗，不改变文字颜色";
+  gradientTools.append(addStop, removeStop, grayToggle);
   const gradientDensity = createElement("label", "cc98-rebuild-gradient-density");
-  gradientDensity.append(createElement("span", "", "\u5bc6\u5ea6"));
-  const gradientDensityInput = document.createElement("select");
+  const gradientDensityValue = createElement("span", "cc98-rebuild-gradient-density-value");
+  gradientDensityValue.setAttribute("aria-hidden", "true");
+  const gradientDensityInput = document.createElement("input");
+  gradientDensityInput.type = "range";
+  gradientDensityInput.min = "1";
+  gradientDensityInput.max = "10";
+  gradientDensityInput.step = "1";
   gradientDensityInput.className = "cc98-rebuild-gradient-density-input";
-  gradientDensityInput.setAttribute("aria-label", "\u6e10\u53d8\u5bc6\u5ea6");
-  for (let value = 1; value <= 10; value += 1) {
-    const option = document.createElement("option");
-    option.value = String(value);
-    option.textContent = `${value} \u5b57/\u6b21`;
-    gradientDensityInput.append(option);
-  }
-  gradientDensity.append(gradientDensityInput);
+  gradientDensityInput.setAttribute("aria-label", "渐变密度");
+  gradientDensity.append(
+    createElement("span", "", "密度"),
+    gradientDensityValue,
+    gradientDensityInput
+  );
+  const renderGradientDensity = (density) => {
+    const label = `${density} 字/次`;
+    gradientDensityInput.value = String(density);
+    gradientDensityInput.setAttribute("aria-valuetext", label);
+    gradientDensityValue.textContent = label;
+    gradientDensityInput.style.setProperty(
+      "--cc98-gradient-density-fill",
+      `${((density - 1) / 9) * 100}%`
+    );
+  };
   const gradientPresets = createElement("div", "cc98-rebuild-gradient-presets");
-  EDITOR_GRADIENT_PRESETS.forEach((colors) => {
+  EDITOR_GRADIENT_PRESETS.forEach((colors, index) => {
     const preset = createElement("button", "cc98-rebuild-gradient-preset");
     preset.type = "button";
-    preset.title = "\u5feb\u901f\u6e10\u53d8";
+    preset.title =
+      index === EDITOR_GRADIENT_PRESETS.length - 1 ? "紫色到淡黄" : `渐变预设 ${index + 1}`;
+    preset.setAttribute("aria-label", preset.title);
     preset.style.setProperty(
       "--cc98-gradient-preset",
       `linear-gradient(90deg, ${colors.join(", ")})`
@@ -20999,7 +21117,10 @@ function ensureEditorColorPopover(editor, button) {
     "\u62d6\u52a8\u8272\u6807\u8c03\u6574\u4f4d\u7f6e\uff0c\u53cc\u51fb\u6e10\u53d8\u6761\u4e5f\u53ef\u6dfb\u52a0\u8272\u6807\u3002"
   );
   gradientEditor.append(
+    gradientHeader,
+    gradientRoutes,
     gradientPreview,
+    grayPreview,
     gradientTools,
     gradientDensity,
     gradientPresets,
@@ -21026,6 +21147,16 @@ function ensureEditorColorPopover(editor, button) {
     channels.append(channelRow);
   });
 
+  const textPreview = createElement("div", "cc98-rebuild-color-text-preview");
+  const textSample = createElement("span", "cc98-rebuild-color-text-sample");
+  const transparentNote = createElement("span", "cc98-rebuild-color-text-note", "文字不可见");
+  transparentNote.hidden = true;
+  textPreview.append(
+    createElement("span", "cc98-rebuild-color-text-label", "预览"),
+    textSample,
+    transparentNote
+  );
+
   const actions = createElement("div", "cc98-rebuild-color-popover-actions");
   const cancel = createElement("button", "cc98-rebuild-color-popover-cancel", "\u53d6\u6d88");
   const ok = createElement("button", "cc98-rebuild-color-popover-ok", "\u786e\u5b9a");
@@ -21034,7 +21165,17 @@ function ensureEditorColorPopover(editor, button) {
   actions.append(cancel, ok);
   const status = createElement("p", "cc98-rebuild-color-popover-status");
   status.hidden = true;
-  panel.append(mode, row, presets, transparent, gradientEditor, channels, status, actions);
+  panel.append(
+    textPreview,
+    mode,
+    row,
+    presets,
+    transparent,
+    gradientEditor,
+    channels,
+    status,
+    actions
+  );
 
   const handles = new Map();
   const getDraft = () =>
@@ -21043,9 +21184,54 @@ function ensureEditorColorPopover(editor, button) {
     choice.stops.find((stop) => stop.id === choice.selectedStopId) || choice.stops[0];
   const editableColor = (choice) =>
     choice.mode === "gradient" ? selectedStop(choice).color : choice.color;
+  let gradientView = "track";
+  const wheel = createEditorGradientWheel(panel, getDraft, () => {
+    status.hidden = true;
+    render();
+  });
+  gradientPreview.before(wheel.element);
 
-  const render = ({ preserveHexInput = false } = {}) => {
+  let preview = getEditorColorPreviewSample();
+  const renderTextPreview = (choice) => {
+    const invisible = choice.mode === "transparent";
+    transparentNote.hidden = !invisible;
+    textSample.setAttribute("aria-hidden", String(invisible));
+    textSample.style.color = invisible
+      ? "transparent"
+      : choice.mode === "solid"
+        ? choice.color
+        : "";
+    if (choice.mode !== "gradient") {
+      textSample.textContent = preview.text;
+      return;
+    }
+    const runs = getEditorGradientTextRuns(
+      preview.text,
+      choice.stops,
+      choice.density,
+      choice.interpolation,
+      choice.curves,
+      preview.totalVisibleCount
+    );
+    textSample.replaceChildren(
+      ...runs.map(({ color, text }) => {
+        if (!color) return document.createTextNode(text);
+        const span = createElement("span", "", text);
+        span.style.color = color;
+        return span;
+      })
+    );
+  };
+
+  const render = ({ preserveHexInput = false, capturePreviewText = false } = {}) => {
+    if (capturePreviewText) {
+      preview = getEditorColorPreviewSample(
+        getStoredEditorColorSelection(editor, button, panel),
+        getNativeEditorTextarea(editor)
+      );
+    }
     const choice = panel.__cc98ColorDraft || getEditorColorState(button).committed;
+    renderTextPreview(choice);
     const gradient = choice.mode === "gradient";
     const color = editableColor(choice);
     const rgb = hexToRgb(color);
@@ -21056,6 +21242,10 @@ function ensureEditorColorPopover(editor, button) {
     transparent.setAttribute("aria-pressed", String(choice.mode === "transparent"));
     gradientEditor.hidden = !gradient;
     presets.hidden = gradient;
+    const showWheel = gradient && gradientView === "wheel";
+    panel.dataset.cc98GradientView = showWheel ? "wheel" : "track";
+    wheel.element.hidden = !showWheel;
+    channels.hidden = showWheel;
     if (!preserveHexInput) {
       input.value = color;
     }
@@ -21068,10 +21258,36 @@ function ensureEditorColorPopover(editor, button) {
         choice.mode === "solid" && preset.dataset.cc98ColorPreset === color
       );
     });
-    gradientDensityInput.value = String(choice.density);
-    renderEditorColorSwatch(swatch, choice);
-    renderEditorColorButton(button, choice);
-    gradientTrack.style.setProperty("background", getEditorGradientCss(choice.stops), "important");
+    renderGradientDensity(choice.density);
+    const colorCss = gradient
+      ? getEditorGradientCss(choice.stops, choice.interpolation, false, choice.curves)
+      : null;
+    renderEditorColorSwatch(swatch, choice, colorCss);
+    renderEditorColorButton(button, choice, colorCss);
+    if (gradient) {
+      for (const control of viewButtons) {
+        control.setAttribute(
+          "aria-pressed",
+          String(control.dataset.cc98GradientView === gradientView)
+        );
+      }
+      for (const control of routeButtons) {
+        control.setAttribute(
+          "aria-pressed",
+          String(choice.interpolation === control.dataset.cc98GradientRoute)
+        );
+      }
+      gradientTrack.style.setProperty("background", colorCss, "important");
+      if (!grayPreview.hidden) {
+        grayTrack.style.backgroundImage = getEditorGradientCss(
+          choice.stops,
+          choice.interpolation,
+          true,
+          choice.curves
+        );
+      }
+      if (showWheel && !panel.hidden) wheel.render(choice);
+    }
     for (const [id, handle] of handles) {
       if (!choice.stops.some((stop) => stop.id === id)) {
         handle.remove();
@@ -21148,7 +21364,11 @@ function ensureEditorColorPopover(editor, button) {
     if (!draft) return;
     const normalized = normalizeHexColor(color, editableColor(draft));
     if (draft.mode === "gradient") {
-      selectedStop(draft).color = normalized;
+      const stop = selectedStop(draft);
+      if (stop.color !== normalized) {
+        stop.color = normalized;
+        delete stop.wheelPoint;
+      }
     } else {
       draft.mode = "solid";
       draft.color = normalized;
@@ -21211,18 +21431,60 @@ function ensureEditorColorPopover(editor, button) {
     control.addEventListener("input", syncFromChannels);
     control.addEventListener("change", syncFromChannels);
   });
-  gradientDensityInput.addEventListener("change", () => {
+  gradientDensityInput.addEventListener("input", () => {
     const draft = getDraft();
-    if (draft) draft.density = normalizeEditorGradientDensity(gradientDensityInput.value);
+    if (!draft) return;
+    draft.density = normalizeEditorGradientDensity(gradientDensityInput.value);
+    renderGradientDensity(draft.density);
+    renderTextPreview(draft);
+  });
+  for (const control of routeButtons) {
+    control.addEventListener("click", () => {
+      const draft = getDraft();
+      if (!draft) return;
+      draft.interpolation = control.dataset.cc98GradientRoute;
+      render();
+    });
+  }
+  for (const control of viewButtons) {
+    control.addEventListener("click", () => {
+      if (!getDraft()) return;
+      gradientView = control.dataset.cc98GradientView;
+      render();
+      positionEditorColorPopover(button, panel);
+    });
+  }
+  grayToggle.addEventListener("click", () => {
+    grayPreview.hidden = !grayPreview.hidden;
+    grayToggle.setAttribute("aria-pressed", String(!grayPreview.hidden));
+    render();
+    positionEditorColorPopover(button, panel);
   });
 
   const addGradientStop = (position) => {
     const draft = getDraft();
     if (!draft) return;
     const stop = createEditorGradientStop(
-      getEditorGradientColorAt(draft.stops, position / 100),
+      getEditorGradientColorAt(draft.stops, position / 100, draft.interpolation, draft.curves),
       position
     );
+    const nextIndex = draft.stops.findIndex((item) => item.position > position);
+    const first = draft.stops[nextIndex - 1];
+    const last = draft.stops[nextIndex];
+    if (first && last && first.position < position) {
+      const curve = getEditorGradientCurveForPair(draft.curves, first, last);
+      if (curve) {
+        const split = splitEditorGradientCurve(
+          first,
+          last,
+          curve,
+          (position - first.position) / (last.position - first.position),
+          stop
+        );
+        stop.wheelPoint = split.point;
+        draft.curves = [...draft.curves.filter((item) => item !== curve), split.left, split.right];
+      }
+    }
     draft.stops.push(stop);
     draft.stops.sort((left, right) => left.position - right.position);
     draft.selectedStopId = stop.id;
@@ -21248,7 +21510,10 @@ function ensureEditorColorPopover(editor, button) {
     const draft = getDraft();
     if (!draft || draft.stops.length <= 2) return;
     const index = draft.stops.indexOf(selectedStop(draft));
-    draft.stops.splice(index, 1);
+    const [removed] = draft.stops.splice(index, 1);
+    draft.curves = draft.curves.filter(
+      ({ startId, endId }) => startId !== removed.id && endId !== removed.id
+    );
     draft.selectedStopId = draft.stops[Math.min(index, draft.stops.length - 1)].id;
     render();
   });
@@ -21266,6 +21531,7 @@ function ensureEditorColorPopover(editor, button) {
       draft.stops = colors.map((color, index) =>
         createEditorGradientStop(color, (index / (colors.length - 1)) * 100)
       );
+      draft.curves = [];
       draft.selectedStopId = draft.stops[0].id;
       render();
     });
@@ -21522,21 +21788,20 @@ function stabilizeEditorFontSizeButton(editor) {
 
 function stabilizeEditorEmojiImages(editor) {
   stabilizeEmojiRendering(editor);
-  hideNativeEditorLegacyEmojiPanel(editor);
 }
 
-function isEditorEmojiButtonTarget(target) {
-  if (!(target instanceof Element)) {
-    return false;
-  }
-  if (target.closest(".cc98-rebuild-message-emoji-panel")) {
-    return false;
+function getEmojiPopoverTrigger(target) {
+  if (!(target instanceof Element) || target.closest(".cc98-rebuild-message-emoji-panel")) {
+    return null;
   }
   const control = target.closest(
     ".ubb-emoji-button, .ubb-button, [data-cc98-emoji-trigger='true']"
   );
   if (!(control instanceof HTMLElement)) {
-    return false;
+    return null;
+  }
+  if (control.dataset.cc98EmojiTrigger === "true" || control.dataset.cc98ToolbarLabel === "表") {
+    return control;
   }
   const signature = [
     control.className,
@@ -21547,98 +21812,18 @@ function isEditorEmojiButtonTarget(target) {
   ]
     .filter(Boolean)
     .join(" ");
-  return /(?:表情|emoji|emoticon|smile|fa-smile|fa-meh|☺)/i.test(signature);
+  return /(?:表情|emoji|emoticon|smile|fa-meh|☺)/i.test(signature) ? control : null;
 }
 
-function hideNativeEditorLegacyEmojiPanel(editor) {
-  if (!(editor instanceof HTMLElement)) {
+function toggleEditorEmojiPanel(editor, anchor) {
+  if (activeEmojiPopover?.anchor === anchor) {
+    closeEmojiPopover();
     return;
   }
-  editor.querySelectorAll(".ubb-editor > .ubb-emoji").forEach((panel) => {
-    if (
-      !(panel instanceof HTMLElement) ||
-      panel.classList.contains("cc98-rebuild-message-emoji-panel")
-    ) {
-      return;
-    }
-    panel.style.setProperty("display", "none", "important");
-    panel.style.setProperty("visibility", "hidden", "important");
-    panel.style.setProperty("pointer-events", "none", "important");
-    panel.style.setProperty("max-height", "0", "important");
-    panel.style.setProperty("overflow", "hidden", "important");
-  });
-}
-
-function positionNativeEditorEmojiPanel(editor, panel) {
-  if (!(editor instanceof HTMLElement) || !(panel instanceof HTMLElement) || panel.hidden) {
-    return;
-  }
-  const toolbar = editor.querySelector(".ubb-buttons, .cc98-rebuild-message-editor-toolbar");
-  if (!(toolbar instanceof HTMLElement)) {
-    return;
-  }
-  const editorRect = editor.getBoundingClientRect();
-  const toolbarRect = toolbar.getBoundingClientRect();
-  const margin = 12;
-  const gap = 6;
-  const viewportWidth = window.innerWidth;
-  const viewportHeight = window.innerHeight;
-  const width = Math.max(0, Math.min(editorRect.width - 56, viewportWidth - margin * 2));
-  const left = Math.max(margin, Math.min(viewportWidth - width - margin, editorRect.left + 28));
-  const preferredHeight = Math.min(380, viewportHeight * 0.55);
-  const belowSpace = Math.max(0, viewportHeight - toolbarRect.bottom - gap - margin);
-  const aboveSpace = Math.max(0, toolbarRect.top - gap - margin);
-  const placeAbove = belowSpace < preferredHeight && aboveSpace > belowSpace;
-  const availableHeight = placeAbove ? aboveSpace : belowSpace;
-  const height = Math.max(0, Math.min(preferredHeight, availableHeight));
-  const top = placeAbove
-    ? Math.max(margin, toolbarRect.top - gap - height)
-    : Math.min(viewportHeight - margin, toolbarRect.bottom + gap);
-  panel.style.setProperty("--cc98-editor-emoji-panel-top", `${top}px`);
-  panel.style.setProperty("--cc98-editor-emoji-panel-left", `${left}px`);
-  panel.style.setProperty("--cc98-editor-emoji-panel-width", `${width}px`);
-  panel.style.setProperty("--cc98-editor-emoji-panel-height", `${height}px`);
-  if (!panel.__cc98ViewportPositionBound) {
-    panel.__cc98ViewportPositionBound = true;
-    const reposition = () => positionNativeEditorEmojiPanel(editor, panel);
-    window.addEventListener("scroll", reposition, { passive: true, capture: true });
-    window.addEventListener("resize", reposition, { passive: true });
-  }
-}
-
-function setEditorEmojiPanelOpen(editor, open) {
-  if (!(editor instanceof HTMLElement)) {
-    return;
-  }
-  hideNativeEditorLegacyEmojiPanel(editor);
-  const shouldOpen = Boolean(open);
-  let panel = editor.querySelector(":scope > .cc98-rebuild-message-emoji-panel");
-  if (shouldOpen) {
-    const textarea = getNativeEditorTextarea(editor);
-    if (!(textarea instanceof HTMLTextAreaElement)) {
-      return;
-    }
-    panel = ensurePrivateMessageEmojiPanel(editor, textarea, { nativeEditor: true });
-  }
-  if (panel instanceof HTMLElement) {
-    panel.hidden = !shouldOpen;
-    if (shouldOpen) {
-      panel.classList.add("cc98-rebuild-editor-emoji-panel");
-      positionNativeEditorEmojiPanel(editor, panel);
-    }
-  }
-  editor.classList.toggle("cc98-rebuild-emoji-panel-open", shouldOpen);
-  editor.classList.toggle("cc98-rebuild-message-emoji-open", shouldOpen);
-  if (shouldOpen) {
-    [0, 80, 220].forEach((delay) => {
-      window.setTimeout(() => {
-        hideNativeEditorLegacyEmojiPanel(editor);
-        if (panel instanceof HTMLElement) {
-          positionNativeEditorEmojiPanel(editor, panel);
-        }
-      }, delay);
-    });
-  }
+  const textarea = getNativeEditorTextarea(editor);
+  if (!textarea) return;
+  const panel = ensurePrivateMessageEmojiPanel(editor, textarea, { nativeEditor: true });
+  openEmojiPopover(editor, panel, anchor);
 }
 
 function dispatchMouseSequence(target) {
@@ -21678,7 +21863,7 @@ function openEditorColorPicker(colorButton, editor = findEditorForColorButton(co
   panel.__cc98ColorSelectionSnapshot = editor.__cc98ColorSelectionSnapshot || null;
   panel.querySelector(".cc98-rebuild-color-popover-status").hidden = true;
   panel.hidden = false;
-  panel.__cc98RenderColor();
+  panel.__cc98RenderColor({ capturePreviewText: true });
   colorButton.classList.add("cc98-rebuild-color-button-open");
   suppressLegacyEditorColorPickers(editor);
   positionEditorColorPopover(colorButton, panel);
@@ -21811,8 +21996,10 @@ function getExplicitTextColor(node) {
 }
 
 function hasInlineUbbFormatting(text) {
-  return /\[(?:(?:\/?)(?:b|i|u|s|del|color|size|font|align|img|audio|mp3|video|bili|bilibili)(?:=[^\]]+)?|cc98\d{2}|ac(?:\d{2}|\d{4})|[acf]:\d{3}|tb\d{2}|ms\d{2}|em\d{2})\]/i.test(
-    String(text ?? "")
+  return (
+    /\[(?:(?:\/?)(?:b|i|u|s|del|color|size|font|align|img|audio|mp3|video|bili|bilibili)(?:=[^\]]+)?|cc98\d{2}|ac(?:\d{2}|\d{4})|[acf]:\d{3}|tb\d{2}|ms\d{2}|em\d{2})\]/i.test(
+      String(text ?? "")
+    ) || Boolean(window.CC98RebornExtendedUbb?.hasDollarMath?.(text))
   );
 }
 
@@ -22463,6 +22650,106 @@ function teardownNativeDualUbbEditor(editor) {
   delete editor.__cc98WysiwygClearFontSize;
 }
 
+const UBB_EMOTION_TOKEN_MAX_LENGTH = 8;
+let nativeDualUbbEmotionCodes;
+
+function readNativeDualUbbEmotionPrefix(range, limit) {
+  const { startContainer, startOffset } = range;
+  let node =
+    startContainer instanceof Text ? startContainer : startContainer.childNodes[startOffset - 1];
+  let offset = startContainer instanceof Text ? startOffset : node?.length;
+  const segments = [];
+  let text = "";
+  while (node instanceof Text && limit > 0 && segments.length < UBB_EMOTION_TOKEN_MAX_LENGTH) {
+    const from = Math.max(0, offset - limit);
+    const part = node.data.slice(from, offset);
+    segments.push({ node, end: offset, length: part.length });
+    text = part + text;
+    limit -= part.length;
+    node = node.previousSibling;
+    offset = node?.length;
+  }
+  return { text, segments };
+}
+
+function getNativeDualUbbEmotionEdit(visual, event) {
+  const data = event.data;
+  if (
+    event.defaultPrevented ||
+    !event.cancelable ||
+    event.isComposing ||
+    event.inputType !== "insertText" ||
+    typeof data !== "string" ||
+    !data.endsWith("]") ||
+    /[\r\n]/.test(data)
+  ) {
+    return null;
+  }
+  const liveRange = getProfileSignatureWysiwygRange(visual);
+  if (!liveRange) return null;
+  const range = liveRange.cloneRange();
+  const target = event.getTargetRanges?.()[0];
+  if (target) {
+    if (!visual.contains(target.startContainer) || !visual.contains(target.endContainer)) {
+      return null;
+    }
+    range.setStart(target.startContainer, target.startOffset);
+    range.setEnd(target.endContainer, target.endOffset);
+  }
+  if (range.startContainer !== range.endContainer) return null;
+  const context =
+    range.startContainer instanceof Element
+      ? range.startContainer
+      : range.startContainer.parentElement;
+  if (
+    !context ||
+    context.closest(
+      'pre, code, [contenteditable="false"], [data-cc98-local-ubb-source], [data-cc98-local-ubb-tag="code"], [data-cc98-local-ubb-tag="md"]'
+    )
+  ) {
+    return null;
+  }
+  // A noncollapsed selection over child elements may include formatting or media.
+  if (!range.collapsed && !(range.startContainer instanceof Text)) return null;
+  const { text, segments } = readNativeDualUbbEmotionPrefix(
+    range,
+    UBB_EMOTION_TOKEN_MAX_LENGTH - Math.min(data.length, UBB_EMOTION_TOKEN_MAX_LENGTH)
+  );
+  const suffix = text + data.slice(-UBB_EMOTION_TOKEN_MAX_LENGTH);
+  const open = suffix.lastIndexOf("[");
+  if (open === -1) return null;
+  const code = suffix.slice(open);
+  const tag = code.slice(1, -1);
+  if (!getUbbEmotionImageUrl(tag)) return null;
+  nativeDualUbbEmotionCodes ??= new Set(
+    getPrivateMessageEmojiCategories().flatMap(({ items }) =>
+      items.map(({ insertText }) => insertText.toLowerCase())
+    )
+  );
+  if (!nativeDualUbbEmotionCodes.has(code.toLowerCase())) return null;
+  let preceding = code.length - data.length;
+  if (preceding > 0) {
+    for (const segment of segments) {
+      if (preceding <= segment.length) {
+        range.setStart(segment.node, segment.end - preceding);
+        preceding = 0;
+        break;
+      }
+      preceding -= segment.length;
+    }
+    if (preceding > 0) return null;
+  }
+  const atom = createUbbEmotionPreviewNode(tag);
+  atom.contentEditable = "false";
+  const image = atom.querySelector("img");
+  image.draggable = false;
+  image.alt = code;
+  const html = document.createElement("div");
+  // Keep the browser's post-edit and redo caret outside the noneditable atom.
+  html.append(data.slice(0, Math.max(0, data.length - code.length)), atom, "\u200b");
+  return { range, html: html.innerHTML };
+}
+
 function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
   const workspace = createElement(
     "div",
@@ -22638,6 +22925,7 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
     }
   };
   const getVisualDeletionNormalization = createWysiwygDeletionInputTracker(visual);
+  let editingVisualEmotion = false;
   const syncFromVisual = (normalizeEmptyFormatting = false) => {
     if (state.visualIsComposing) {
       return;
@@ -22854,18 +23142,25 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
     state.activeSurface = "visual";
     return applyProfileSignatureWysiwygInlineTag(editor, visual, tag, value, style);
   };
-  const applyGradient = (stops, density) => {
+  const applyGradient = (stops, density, interpolation, curves) => {
     if (isNativeDualUbbSourceActive(state)) {
       const selection = getSourceSelection();
       const selected = textarea.value.slice(selection.start, selection.end);
       if (!selected) {
         return false;
       }
-      const gradient = buildEditorGradientUbb(selected, stops, density);
+      const gradient = buildEditorGradientUbb(selected, stops, density, interpolation, curves);
       return replaceSourceWithText(gradient, true);
     }
     state.activeSurface = "visual";
-    return applyProfileSignatureWysiwygGradient(editor, visual, stops, density);
+    return applyProfileSignatureWysiwygGradient(
+      editor,
+      visual,
+      stops,
+      density,
+      interpolation,
+      curves
+    );
   };
   const insertEmoji = (item) => {
     if (isNativeDualUbbSourceActive(state)) {
@@ -23143,8 +23438,53 @@ function createNativeDualUbbEditor(editor, ubbEditor, textarea) {
     state.visualIsComposing = false;
     syncFromVisual(false);
   });
+  visual.addEventListener("beforeinput", (event) => {
+    if (editingVisualEmotion || state.visualIsComposing) return;
+    const edit = getNativeDualUbbEmotionEdit(visual, event);
+    const selection = edit && window.getSelection();
+    if (!selection) return;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    let applied = false;
+    // Let Chromium own the replacement so Undo/Redo restores the typed text or atom.
+    editingVisualEmotion = true;
+    let boundaryAnchor = null;
+    try {
+      const { endContainer, endOffset } = edit.range;
+      if (
+        endContainer instanceof Text &&
+        endOffset === endContainer.length &&
+        !endContainer.nextSibling &&
+        visual.contains(
+          endContainer.parentElement?.closest(
+            "a, b, strong, i, em, u, s, del, strike, font, span[style]"
+          ) ?? null
+        )
+      ) {
+        // At the visible end of inline formatting, insertHTML otherwise jumps
+        // outside the wrapper. Give it a same-run text position to its right.
+        boundaryAnchor = document.createTextNode("\u200b");
+        endContainer.after(boundaryAnchor);
+      }
+      selection.removeAllRanges();
+      selection.addRange(edit.range);
+      applied = document.execCommand("insertHTML", false, edit.html);
+    } catch {
+      // Leave this as ordinary text if the editable command is unavailable.
+    } finally {
+      editingVisualEmotion = false;
+    }
+    if (!applied) {
+      boundaryAnchor?.remove();
+      if (anchorNode?.isConnected && focusNode?.isConnected) {
+        selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+      }
+      return;
+    }
+    event.preventDefault();
+    syncFromVisual(false);
+  });
   visual.addEventListener("input", (event) => {
-    syncFromVisual(getVisualDeletionNormalization(event));
+    if (!editingVisualEmotion) syncFromVisual(getVisualDeletionNormalization(event));
   });
   visual.addEventListener("paste", (event) => {
     if (pasteNativeEditorImages(event, editor, state)) return;
@@ -23287,7 +23627,6 @@ function stabilizeNativeEditor(editor) {
   stabilizeEditorTagDropdown(editor);
   stabilizeEditorEmojiImages(editor);
   stabilizeEditorPreviewFormatting(editor);
-  ensurePendingNativeEditorSubmitRecovery(editor);
   editor
     .querySelectorAll(
       ".ubb-editor, .react-mde, .mde-header, .mde-text, .mde-preview, .mde-preview-content, .markdown-editor, .for-container, .for-editor, .for-toolbar, .for-preview, .editor-preview, .CodeMirror, textarea"
@@ -23311,61 +23650,6 @@ function scheduleNativeEditorStabilize(editor) {
     stabilizeNativeEditor(editor);
   }, 70);
   nativeEditorStabilizeTimers.set(editor, timer);
-}
-
-function schedulePostSubmitPageRefresh(options = {}) {
-  const startedRouteKey = options.startedRouteKey || getRoutePageKey();
-  const startedOnTopic = Boolean(options.startedOnTopic);
-  nativePostSubmitRefreshTimers.forEach((timer) => window.clearTimeout(timer));
-  nativePostSubmitRefreshTimers = [];
-  let context = readEditorSubmitContext();
-  const isCurrentTransaction =
-    context &&
-    context.startedRouteKey === startedRouteKey &&
-    Date.now() - Number(context.submittedAt || 0) < 3000;
-  if (!isCurrentTransaction) {
-    markEditorSubmitIntent({
-      startedRouteKey,
-      startedOnTopic,
-      destinationHref: options.destinationHref || getEditorSubmitTargetHref(),
-      draftKey: options.draftKey,
-      submitKind: options.submitKind,
-      isEdit: Boolean(options.isEdit)
-    });
-    context = readEditorSubmitContext();
-  }
-  const recoveryDelays = /^(?:post|reply)$/i.test(context?.submitKind || "") ? [6000, 11000] : [];
-  nativePostSubmitRefreshTimers = [
-    ...recoveryDelays.map((delay, index) =>
-      window.setTimeout(() => {
-        recoverUnobservedNativePostSubmit(startedRouteKey, {
-          allowRepeat: index > 0,
-          fallbackDelay: index > 0 ? 260 : 420
-        });
-      }, delay)
-    ),
-    window.setTimeout(() => {
-      const latest = readEditorSubmitContext();
-      if (!latest || latest.startedRouteKey !== startedRouteKey) {
-        return;
-      }
-      clearEditorSubmitIntent();
-      document
-        .querySelectorAll(
-          "[data-cc98-native-submit-released='true'], [data-cc98-submit-transaction-active='true']"
-        )
-        .forEach((editor) => {
-          delete editor.dataset.cc98NativeSubmitReleased;
-          delete editor.dataset.cc98SubmitTransactionActive;
-          delete editor.dataset.cc98SubmitTransactionStartedAt;
-        });
-      document.querySelectorAll("[data-cc98-submit-pending='true']").forEach((control) => {
-        delete control.dataset.cc98SubmitPending;
-      });
-      hideLoadingOverlay({ force: true });
-      scheduleRebuild();
-    }, 20000)
-  ];
 }
 
 function bindNativeEditorStabilizer(editor) {
@@ -23399,6 +23683,14 @@ function bindNativeEditorStabilizer(editor) {
   editor.addEventListener(
     "pointerdown",
     (event) => {
+      if (getEmojiPopoverTrigger(event.target)) {
+        if (event.button === 0) {
+          // Preserve the editing selection without changing layout before click dispatch.
+          editor.__cc98DualUbbState?.rememberSelection?.();
+          stopNativeEditorToolbarEvent(event);
+        }
+        return;
+      }
       blurMarkdownEditorBeforePreview(editor, event.target);
       if (event.target?.closest?.(".cc98-rebuild-editor-font-select")) {
         return;
@@ -23412,28 +23704,6 @@ function bindNativeEditorStabilizer(editor) {
         event.preventDefault();
         event.stopPropagation();
         return;
-      }
-      if (isEditorEmojiButtonTarget(event.target)) {
-        editor.__cc98DualUbbState?.rememberSelection?.();
-        stopNativeEditorToolbarEvent(event);
-        hideNativeEditorLegacyEmojiPanel(editor);
-        const currentPanel = editor.querySelector(":scope > .cc98-rebuild-message-emoji-panel");
-        const shouldOpen = !(currentPanel instanceof HTMLElement) || currentPanel.hidden;
-        const pointerToggle = {
-          pointerId: Number.isFinite(event.pointerId) ? event.pointerId : null,
-          startedAt: Date.now()
-        };
-        editor.__cc98EmojiPointerToggle = pointerToggle;
-        setEditorEmojiPanelOpen(editor, shouldOpen);
-        window.setTimeout(() => {
-          if (editor.__cc98EmojiPointerToggle === pointerToggle) {
-            delete editor.__cc98EmojiPointerToggle;
-          }
-        }, 5000);
-        return;
-      }
-      if (!event.target?.closest?.(".cc98-rebuild-message-emoji-panel")) {
-        setEditorEmojiPanelOpen(editor, false);
       }
       const passthroughControl = getNativeEditorPassthroughControl(event.target);
       if (passthroughControl) {
@@ -23465,15 +23735,14 @@ function bindNativeEditorStabilizer(editor) {
     true
   );
   editor.addEventListener(
-    "pointercancel",
-    () => {
-      delete editor.__cc98EmojiPointerToggle;
-    },
-    true
-  );
-  editor.addEventListener(
     "click",
     (event) => {
+      const emojiTrigger = getEmojiPopoverTrigger(event.target);
+      if (emojiTrigger) {
+        stopNativeEditorToolbarEvent(event);
+        toggleEditorEmojiPanel(editor, emojiTrigger);
+        return;
+      }
       if (deferMarkdownPreviewUntilInputSettles(editor, event)) {
         return;
       }
@@ -23486,8 +23755,7 @@ function bindNativeEditorStabilizer(editor) {
         );
         appendRebornReplyTailIfNeeded(editor, submitControl);
         scheduleNativeEditorDraftSave(editor);
-        const context = getNativeEditorSubmitContext({ editor });
-        if (!beginNativeEditorSubmitTransaction(editor, submitControl, context)) {
+        if (!beginNativeEditorSubmitTransaction(editor, submitControl)) {
           event.preventDefault();
           event.stopImmediatePropagation();
         }
@@ -23496,27 +23764,8 @@ function bindNativeEditorStabilizer(editor) {
       if (handleNativeDualUbbToolbarControl(editor, event.target, event)) {
         return;
       }
-      if (event.target?.closest?.(".cc98-rebuild-message-emoji-panel img")) {
-        return;
-      }
       if (event.target?.closest?.(".cc98-rebuild-message-emoji-panel")) {
         return;
-      }
-      if (isEditorEmojiButtonTarget(event.target)) {
-        stopNativeEditorToolbarEvent(event);
-        if (editor.__cc98EmojiPointerToggle) {
-          delete editor.__cc98EmojiPointerToggle;
-          scheduleNativeEditorStabilize(editor);
-          return;
-        }
-        const currentPanel = editor.querySelector(":scope > .cc98-rebuild-message-emoji-panel");
-        const shouldOpen = !(currentPanel instanceof HTMLElement) || currentPanel.hidden;
-        setEditorEmojiPanelOpen(editor, shouldOpen);
-        scheduleNativeEditorStabilize(editor);
-        return;
-      }
-      if (!event.target?.closest?.(".cc98-rebuild-message-emoji-panel")) {
-        setEditorEmojiPanelOpen(editor, false);
       }
       if (handleNativeEditorInsertControl(editor, event.target, event)) {
         return;
@@ -23556,13 +23805,9 @@ function bindNativeEditorStabilizer(editor) {
       }
       const submitControl = findNativeEditorSubmitControl(editor, event.submitter);
       appendRebornReplyTailIfNeeded(editor, submitControl);
-      const context = getNativeEditorSubmitContext({ editor });
-      if (submitControl instanceof HTMLElement) {
-        beginNativeEditorSubmitTransaction(editor, submitControl, context);
-      } else {
-        markEditorSubmitIntent(context);
-        schedulePostSubmitPageRefresh(context);
-      }
+      scheduleNativeEditorDraftSave(editor);
+      if (submitControl instanceof HTMLElement)
+        beginNativeEditorSubmitTransaction(editor, submitControl);
       scheduleNativeEditorDraftSave(editor);
     },
     true
@@ -24237,7 +24482,7 @@ function ensurePrivateMessageEmojiPanel(editor, textarea, options = {}) {
   ) {
     return null;
   }
-  bindPrivateMessageEmojiBlankDismiss();
+  bindEmojiPopoverEvents();
   const isNativeEditorPanel = Boolean(options.nativeEditor);
   const allowFavorites = typeof options.onSelect !== "function";
   const favorites = globalThis.CC98RebornImageFavorites;
@@ -24269,6 +24514,7 @@ function ensurePrivateMessageEmojiPanel(editor, textarea, options = {}) {
   const categories = getPrivateMessageEmojiCategories();
   if (allowFavorites) categories.push({ key: "image-favorites", label: "图片收藏", items: [] });
   panel = createElement("div", "cc98-rebuild-message-emoji-panel ubb-emoji");
+  panel.hidden = true;
   panel.__cc98EmojiTextarea = textarea;
   panel.__cc98EmojiOnSelect = options.onSelect;
   panel.__cc98EmojiAllowFavorites = allowFavorites;
@@ -24276,8 +24522,8 @@ function ensurePrivateMessageEmojiPanel(editor, textarea, options = {}) {
     panel.classList.add("cc98-rebuild-editor-emoji-panel");
     panel.dataset.cc98NativeEditorEmoji = "true";
   }
-  const tabs = createElement("div", "cc98-rebuild-message-emoji-tabs ubb-emoji-buttons");
-  const content = createElement("div", "cc98-rebuild-message-emoji-content ubb-emoji-content");
+  const tabs = createElement("div", "cc98-rebuild-message-emoji-tabs");
+  const content = createElement("div", "cc98-rebuild-message-emoji-content");
   let activeCategory = categories[0];
   let renderRevision = 0;
   const renderItems = (category, items) => {
@@ -24297,10 +24543,7 @@ function ensurePrivateMessageEmojiPanel(editor, textarea, options = {}) {
               : textarea;
           insertPrivateMessageText(targetTextarea, item.insertText);
         }
-        panel.hidden = true;
-        if (panel.__cc98EmojiAnchor?.hasAttribute("aria-expanded"))
-          panel.__cc98EmojiAnchor.setAttribute("aria-expanded", "false");
-        editor.classList.remove("cc98-rebuild-message-emoji-open", "cc98-rebuild-emoji-panel-open");
+        if (activeEmojiPopover?.panel === panel) closeEmojiPopover();
         if (panel.dataset.cc98NativeEditorEmoji === "true") {
           scheduleNativeEditorStabilize(editor);
         }
@@ -24399,14 +24642,10 @@ function ensurePrivateMessageEmojiPanel(editor, textarea, options = {}) {
     }
   };
   categories.forEach((category) => {
-    const tab = createButton(
-      "cc98-rebuild-message-emoji-tab ubb-emoji-button",
-      category.label,
-      (event) => {
-        event?.preventDefault?.();
-        renderCategory(category.key);
-      }
-    );
+    const tab = createButton("cc98-rebuild-message-emoji-tab", category.label, (event) => {
+      event?.preventDefault?.();
+      renderCategory(category.key);
+    });
     tab.type = "button";
     tab.dataset.emojiKey = category.key;
     tab.hidden = category.key === "image-favorites" && !allowFavorites;
@@ -24421,126 +24660,96 @@ function ensurePrivateMessageEmojiPanel(editor, textarea, options = {}) {
   } else {
     editor.append(panel);
   }
-  panel.hidden = true;
   return panel;
 }
 
-function bindFloatingEmojiPanelReposition(panel) {
-  if (!(panel instanceof HTMLElement) || floatingEmojiPanelRepositionBound) {
-    return;
+function openEmojiPopover(editor, panel, anchor) {
+  closeEmojiPopover();
+  activeEmojiPopover = { editor, panel, anchor };
+  editor.classList.add("cc98-rebuild-message-emoji-open");
+  if (panel.dataset.cc98NativeEditorEmoji === "true") {
+    editor.classList.add("cc98-rebuild-emoji-panel-open");
   }
-  floatingEmojiPanelRepositionBound = true;
-  const reposition = () => {
-    for (const openPanel of document.getElementsByClassName(
-      "cc98-rebuild-message-emoji-panel-floating"
-    )) {
-      if (!openPanel.hidden && openPanel.__cc98EmojiAnchor?.isConnected) {
-        positionPrivateMessageEmojiPanel(
-          openPanel.__cc98EmojiEditor,
-          openPanel,
-          openPanel.__cc98EmojiAnchor
-        );
-      }
-    }
-  };
-  window.addEventListener("resize", reposition, { passive: true });
-  window.addEventListener("scroll", reposition, { passive: true, capture: true });
+  positionEmojiPopover();
+  if (activeEmojiPopover?.panel === panel) {
+    panel.hidden = false;
+    anchor.setAttribute("aria-expanded", "true");
+  }
 }
 
-function closePrivateMessageEmojiPanels(exceptTarget = null) {
-  document.querySelectorAll(".cc98-rebuild-message-emoji-panel:not([hidden])").forEach((panel) => {
-    if (!(panel instanceof HTMLElement)) {
-      return;
-    }
-    const anchor = panel.__cc98EmojiAnchor;
-    if (
-      exceptTarget instanceof Node &&
-      (panel.contains(exceptTarget) || anchor?.contains?.(exceptTarget))
-    ) {
-      return;
-    }
-    panel.hidden = true;
-    if (anchor?.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "false");
-    const editor =
-      panel.__cc98EmojiEditor instanceof HTMLElement
-        ? panel.__cc98EmojiEditor
-        : panel.closest(
-            ".cc98-rebuild-message-editor, .cc98-rebuild-profile-signature-editor, .cc98-rebuild-native-editor"
-          );
-    editor?.classList?.remove?.("cc98-rebuild-message-emoji-open", "cc98-rebuild-emoji-panel-open");
-  });
+function closeEmojiPopover() {
+  if (!activeEmojiPopover) return;
+  const { editor, panel, anchor } = activeEmojiPopover;
+  activeEmojiPopover = null;
+  panel.hidden = true;
+  anchor.setAttribute("aria-expanded", "false");
+  editor.classList.remove("cc98-rebuild-message-emoji-open", "cc98-rebuild-emoji-panel-open");
 }
 
-function bindPrivateMessageEmojiBlankDismiss() {
-  if (privateMessageEmojiDismissBound) {
-    return;
-  }
-  privateMessageEmojiDismissBound = true;
+function bindEmojiPopoverEvents() {
+  if (emojiPopoverEventsBound) return;
+  emojiPopoverEventsBound = true;
   document.addEventListener(
     "pointerdown",
     (event) => {
-      const target = event.target;
-      if (!(target instanceof Node)) {
-        return;
-      }
-      if (target instanceof Element && isEditorEmojiButtonTarget(target)) {
-        return;
-      }
-      closePrivateMessageEmojiPanels(target);
+      if (!activeEmojiPopover || !(event.target instanceof Node)) return;
+      const { panel, anchor } = activeEmojiPopover;
+      if (!panel.contains(event.target) && !anchor.contains(event.target)) closeEmojiPopover();
     },
     true
   );
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !activeEmojiPopover) return;
+    const { anchor, panel } = activeEmojiPopover;
+    const restoreFocus = panel.contains(document.activeElement);
+    event.preventDefault();
+    event.stopPropagation();
+    closeEmojiPopover();
+    if (restoreFocus) anchor.focus({ preventScroll: true });
+  });
+  const schedulePosition = () => {
+    if (!activeEmojiPopover || emojiPopoverPositionFrame) return;
+    emojiPopoverPositionFrame = requestAnimationFrame(() => {
+      emojiPopoverPositionFrame = 0;
+      positionEmojiPopover();
+    });
+  };
+  window.addEventListener("resize", schedulePosition, { passive: true });
+  window.addEventListener("scroll", schedulePosition, { passive: true, capture: true });
 }
 
-function positionPrivateMessageEmojiPanel(editor, panel, anchor) {
-  if (!(panel instanceof HTMLElement) || !(anchor instanceof HTMLElement)) {
+function positionEmojiPopover() {
+  if (!activeEmojiPopover) return;
+  const { anchor, panel } = activeEmojiPopover;
+  if (!anchor.isConnected || !panel.isConnected) {
+    closeEmojiPopover();
     return;
   }
-  const editorRect = editor instanceof HTMLElement ? editor.getBoundingClientRect() : null;
-  const anchorRect = anchor.getBoundingClientRect();
-  const viewportWidth = Math.max(
-    320,
-    window.innerWidth || document.documentElement.clientWidth || 1024
+  const rect = anchor.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const margin = 12;
+  const gap = 8;
+  if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= clientHeight) {
+    closeEmojiPopover();
+    return;
+  }
+  const width = Math.min(520, clientWidth - margin * 2);
+  const left = Math.min(Math.max(margin, rect.left), clientWidth - width - margin);
+  const preferredHeight = Math.min(340, clientHeight * 0.55);
+  const above = rect.top - gap - margin;
+  const below = clientHeight - rect.bottom - gap - margin;
+  const placeAbove = below < preferredHeight && above > below;
+  panel.style.setProperty("--cc98-emoji-left", `${left}px`);
+  panel.style.setProperty("--cc98-emoji-width", `${width}px`);
+  panel.style.setProperty(
+    "--cc98-emoji-max-height",
+    `${Math.max(0, Math.min(preferredHeight, placeAbove ? above : below))}px`
   );
-  const viewportHeight = Math.max(
-    320,
-    window.innerHeight || document.documentElement.clientHeight || 768
+  panel.style.setProperty("--cc98-emoji-top", placeAbove ? "auto" : `${rect.bottom + gap}px`);
+  panel.style.setProperty(
+    "--cc98-emoji-bottom",
+    placeAbove ? `${window.innerHeight - rect.top + gap}px` : "auto"
   );
-  const preferredWidth = editorRect?.width || 720;
-  const width = Math.min(Math.max(preferredWidth, 360), viewportWidth - 24);
-  const left = Math.min(Math.max(12, anchorRect.left), Math.max(12, viewportWidth - width - 12));
-
-  panel.classList.add("cc98-rebuild-message-emoji-panel-floating");
-  panel.__cc98EmojiEditor = editor;
-  panel.__cc98EmojiAnchor = anchor;
-  bindFloatingEmojiPanelReposition(panel);
-  applyImportantStyle(panel, {
-    position: "fixed",
-    left: `${Math.round(left)}px`,
-    right: "auto",
-    width: `${Math.round(width)}px`,
-    "z-index": "2147483646",
-    visibility: "visible",
-    opacity: "1",
-    "pointer-events": "auto"
-  });
-
-  requestAnimationFrame(() => {
-    if (panel.hidden || !panel.isConnected) {
-      return;
-    }
-    const panelHeight = Math.min(panel.offsetHeight || 340, viewportHeight - 24);
-    const topAbove = anchorRect.top - panelHeight - 8;
-    const topBelow = anchorRect.bottom + 8;
-    const top =
-      topAbove >= 12
-        ? topAbove
-        : Math.min(Math.max(12, topBelow), Math.max(12, viewportHeight - panelHeight - 12));
-    applyImportantStyle(panel, {
-      top: `${Math.round(top)}px`,
-      "max-height": `${Math.round(Math.min(380, viewportHeight - 24))}px`
-    });
-  });
 }
 
 function buildPrivateMessageInsertPanel(editor, fields, onConfirm) {
@@ -24904,24 +25113,15 @@ function stabilizePrivateMessageComposer(source, nativeInput) {
   addActionButton("音", "插入音频", () =>
     insertPrivateMessageTaggedUrl(textarea, "audio", "请输入音频地址")
   );
-  const emojiButton = addActionButton("表", "插入表情", (event) => {
-    const panel = ensurePrivateMessageEmojiPanel(editor, textarea);
-    if (panel instanceof HTMLElement) {
-      const willOpen = panel.hidden;
-      panel.hidden = !willOpen;
-      if (compact) emojiButton.setAttribute("aria-expanded", String(willOpen));
-      editor.classList.toggle("cc98-rebuild-message-emoji-open", willOpen);
-      if (willOpen) {
-        positionPrivateMessageEmojiPanel(editor, panel, event?.currentTarget);
-        [60, 180].forEach((delay) =>
-          window.setTimeout(() => {
-            positionPrivateMessageEmojiPanel(editor, panel, event?.currentTarget);
-          }, delay)
-        );
-      }
+  const emojiButton = addActionButton("表", "插入表情", () => {
+    if (activeEmojiPopover?.anchor === emojiButton) {
+      closeEmojiPopover();
+      return;
     }
+    openEmojiPopover(editor, ensurePrivateMessageEmojiPanel(editor, textarea), emojiButton);
   });
   emojiButton.dataset.cc98EmojiTrigger = "true";
+  emojiButton.setAttribute("aria-expanded", "false");
   const togglePreview = (visible) => {
     if (visible) renderPrivateMessageEditorPreview(preview, textarea.value);
     else preview.hidden = true;
@@ -27283,13 +27483,17 @@ function patchEditorPreviewText(root, map, source) {
     nextEnd--;
   }
   const inserted = source.slice(start, nextEnd);
-  if (/[[\]\r\n]/.test(inserted)) return false;
+  if (/[[\]$\r\n]/.test(inserted)) return false;
   const i = map.runs.findIndex((r) => r.start <= start && r.end >= end);
   if (i < 0) return false;
   const run = map.runs[i];
   const literal = prev.slice(run.start, run.end);
-  // Incomplete/unknown tags can become grammar merely by editing a letter.
-  if (/[[\]\r\n]/.test(literal) || prev[run.start - 1] === "[" || prev[run.end] === "]")
+  // Incomplete tags and dollar delimiters can become grammar after a text edit.
+  if (
+    /[[\]$\r\n]/.test(literal) ||
+    /[[$]/.test(prev[run.start - 1] || "") ||
+    /[\]$]/.test(prev[run.end] || "")
+  )
     return false;
   const { parent, node, previous } = run;
   if (
@@ -28122,13 +28326,19 @@ function applyProfileSignatureWysiwygInlineTag(editor, wysiwyg, tag, value, styl
   return true;
 }
 
-function applyProfileSignatureWysiwygGradient(editor, wysiwyg, stops, density = 1) {
+function applyProfileSignatureWysiwygGradient(
+  editor,
+  wysiwyg,
+  stops,
+  density,
+  interpolation,
+  curves
+) {
   const range = restoreProfileSignatureWysiwygRange(editor, wysiwyg);
-  const selected = range.toString();
-  if (!selected) {
-    return false;
-  }
-  const article = buildNativeEditorUbbPreview(buildEditorGradientUbb(selected, stops, density));
+  const selected = serializeProfileSignatureWysiwygChildren(range.cloneContents());
+  const colored = buildEditorGradientUbb(selected, stops, density, interpolation, curves);
+  if (colored === selected) return false;
+  const article = buildNativeEditorUbbPreview(colored);
   const nodes = [...article.childNodes];
   if (!nodes.length) {
     return false;
@@ -28539,16 +28749,26 @@ function stabilizeProfileSignatureToolbar(router) {
         }
         return clearProfileSignatureWysiwygColor(editor, wysiwyg);
       };
-      editor.__cc98WysiwygApplyGradient = (stops, density) => {
+      editor.__cc98WysiwygApplyGradient = (stops, density, interpolation, curves) => {
         if (activeSurface === "source") {
           const selection = getActiveSourceSelection();
           const selected = textarea.value.slice(selection.start, selection.end);
           if (!selected) {
             return false;
           }
-          return replaceSourceText(buildEditorGradientUbb(selected, stops, density), true);
+          return replaceSourceText(
+            buildEditorGradientUbb(selected, stops, density, interpolation, curves),
+            true
+          );
         }
-        return applyProfileSignatureWysiwygGradient(editor, wysiwyg, stops, density);
+        return applyProfileSignatureWysiwygGradient(
+          editor,
+          wysiwyg,
+          stops,
+          density,
+          interpolation,
+          curves
+        );
       };
       const applyTypography = (tag, value) => {
         if (activeSurface === "source") {
@@ -29354,6 +29574,45 @@ function bindUserReplyContentNavigation(content, href) {
   });
 }
 
+function stabilizeUserReplyVotes(router) {
+  if (!/^\/usercenter\/myposts(?:\/|$)/i.test(getCurrentCc98RoutePath())) {
+    router.querySelectorAll(".cc98-rebuild-reply-votes").forEach((capsule) => capsule.remove());
+    return;
+  }
+  for (const info of router.querySelectorAll(".user-post-info")) {
+    let capsule = info.querySelector(":scope > .cc98-rebuild-reply-votes");
+    const sources = [...info.querySelectorAll(":scope > a.user-post-like-count:not([href])")];
+    const counts = new Map();
+    for (const source of sources) {
+      const match = source.textContent.match(/^\s*([赞踩])\s*[：:]\s*(\d+)\s*$/);
+      if (match) counts.set(match[1], match[2]);
+    }
+    if (sources.length !== 2 || counts.size !== 2) {
+      capsule?.remove();
+      continue;
+    }
+    if (!capsule) {
+      capsule = createVoteCapsule("cc98-rebuild-reply-votes");
+      for (const kind of ["like", "dislike"]) {
+        const counter = createElement("span", "cc98-rebuild-reply-vote-count");
+        counter.dataset.actionKind = kind;
+        counter.setAttribute("role", "img");
+        capsule.append(counter);
+      }
+    }
+    for (const counter of capsule.children) {
+      const label = counter.dataset.actionKind === "like" ? "赞" : "踩";
+      const count = counts.get(label);
+      if (counter.textContent !== count) {
+        counter.textContent = count;
+        counter.setAttribute("aria-label", label + " " + count);
+      }
+    }
+    // Keep React's count nodes in place so pagination and count updates remain native.
+    if (capsule.nextElementSibling !== sources[0]) sources[0].before(capsule);
+  }
+}
+
 function stabilizeUserReplyUbbContents(router) {
   const ubbPattern =
     /\[(?:cc98\d{2}|ac(?:\d{2}|\d{4})|[acf]:\d{3}|tb\d{2}|ms\d{2}|em\d{2}|\/?(?:b|i|u|s|del|url|color|size|align|img|audio|mp3|video|bili|bilibili)(?:=[^\]]+)?)\]/i;
@@ -29726,6 +29985,7 @@ function stabilizeNativeUserCenter(router) {
   stabilizeUserProfileStats(router);
   globalThis.CC98RebornUserNotes?.mount(router);
   stabilizeUserDescriptionSignatures(router);
+  stabilizeUserReplyVotes(router);
   stabilizeUserReplyUbbContents(router);
   stabilizeUserCenterUserLinks(router);
   return true;
@@ -32885,10 +33145,10 @@ function renderBlacklistTabs(section) {
 function createContentRulePatternControl(pattern) {
   const wrapper = createElement("div", "cc98-content-rule-emotion");
   const picker = createButton("cc98-rebuild-mini-action", "选择表情", () => {
-    const previous = wrapper.querySelector(":scope > .cc98-rebuild-message-emoji-panel");
-    const open = !previous || previous.hidden;
-    closePrivateMessageEmojiPanels();
-    if (!open) return;
+    if (activeEmojiPopover?.anchor === picker) {
+      closeEmojiPopover();
+      return;
+    }
     const panel = ensurePrivateMessageEmojiPanel(wrapper, null, {
       onSelect(item) {
         pattern.value = item.insertText;
@@ -32899,19 +33159,7 @@ function createContentRulePatternControl(pattern) {
     panel.dataset.contentRuleEmoji = "true";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "选择屏蔽表情");
-    if (!panel.__cc98RuleEscapeBound) {
-      panel.__cc98RuleEscapeBound = true;
-      panel.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        closePrivateMessageEmojiPanels();
-        picker.focus({ preventScroll: true });
-      });
-    }
-    panel.hidden = false;
-    picker.setAttribute("aria-expanded", "true");
-    positionPrivateMessageEmojiPanel(wrapper, panel, picker);
+    openEmojiPopover(wrapper, panel, picker);
     panel
       .querySelector(".cc98-rebuild-message-emoji-tab.is-active")
       ?.focus({ preventScroll: true });
@@ -33598,9 +33846,13 @@ function restoreReloadReadingPosition() {
   requestAnimationFrame(() => restoreSeamlessRebuildScrollState(state, revision));
 }
 
-function hasVisibleNativeDialog() {
+function hasVisibleBlockingDialog() {
   return [...document.querySelectorAll(".ant-modal-wrap, [role='dialog']")].some((dialog) => {
-    if (!(dialog instanceof HTMLElement)) {
+    // The split drawer is a labeled, non-modal pane. Its left list still scrolls and updates.
+    if (
+      !(dialog instanceof HTMLElement) ||
+      dialog.matches(":root.cc98-topic-drawer-split .cc98-topic-drawer-panel")
+    ) {
       return false;
     }
     const style = getComputedStyle(dialog);
@@ -33624,7 +33876,7 @@ function isSeamlessNativeContentSyncBlocked() {
     document.querySelector("#cc98-comfort-image-viewer") ||
     isEditingRebuiltSearchOnCurrentRoute() ||
     hasActiveTextSelectionWithin(app) ||
-    hasVisibleNativeDialog()
+    hasVisibleBlockingDialog()
   ) {
     return true;
   }
@@ -33963,7 +34215,9 @@ function shouldWaitForNativeRoute(existing, kind) {
       existing.append(status);
     }
     status.textContent =
-      Date.now() - pending.startedAt > 6000 ? "内容仍在加载，可刷新页面重试" : "正在载入当前页…";
+      !editorSubmitTransition && Date.now() - pending.startedAt > 6000
+        ? "内容仍在加载，可刷新页面重试"
+        : "正在载入当前页…";
   }
   if (!nativeRouteRebuildTimer) {
     nativeRouteRebuildTimer = window.setTimeout(
@@ -34132,7 +34386,7 @@ function renderRebuiltUi(options = {}) {
     userSettingsFrameMessageCleanup?.();
     userSettingsFrameMessageCleanup = null;
     if (isUserCenterRoutePath()) injectUserSettingsNavEntry(getUserCenterNativeShell().navSource);
-    editorSubmitOverlayAwaitingRebuild = false;
+    finishEditorSubmitTransition();
     hideLoadingOverlay({ force: true });
     releaseRebuildTransitionVeil({ immediate: true });
     isRebuilding = false;
@@ -34405,6 +34659,8 @@ function renderRebuiltUi(options = {}) {
     armAutoLoader();
     syncTopicViewCount();
     if (!options.pending) {
+      if (currentKind === "error") finishEditorSubmitTransition();
+      else finishEditorSubmitOnRenderedTopic(mountedApp);
       rememberSeamlessNativeContentSignature();
       committedNativeRoute = stableKind
         ? { routeKey: getRoutePageKey(), kind, ...getNativeRouteRenderState(kind) }
@@ -34423,7 +34679,7 @@ function renderRebuiltUi(options = {}) {
     document.documentElement.classList.remove("cc98-comfort-rebuild-active");
     document.documentElement.dataset.cc98ComfortRebuildReady = "false";
     document.documentElement.removeAttribute("data-cc98-comfort-app-root");
-    editorSubmitOverlayAwaitingRebuild = false;
+    finishEditorSubmitTransition();
     hideLoadingOverlay({ force: true });
     releaseRebuildTransitionVeil({ immediate: true });
   } finally {
@@ -34718,9 +34974,6 @@ function scheduleRebuild(options = {}) {
     return;
   }
   publicProfileRebuildDeferredForSelection = false;
-  if (forceReloadEditorSubmitErrorPage()) {
-    return;
-  }
   if (clearUserCenterStaleLoadingOverlay()) {
     // Continue rebuilding the user center after clearing stale transition overlays.
   }
@@ -35085,6 +35338,10 @@ function scheduleSync() {
   }, 220);
 }
 
+function isNearNativeInfiniteLoadBottom() {
+  return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 900;
+}
+
 function pokeNativeInfiniteLoad() {
   if (!lastSettings?.enabled || !lastSettings.rebuildUi) {
     return;
@@ -35097,27 +35354,49 @@ function pokeNativeInfiniteLoad() {
   if (!["topics", "search", "post", "board"].includes(kind) && !isPublicProfileFeed) {
     return;
   }
-  const now = Date.now();
-  if (isPokingNativeScroll || now - lastAutoLoadAt < 1200) {
+  if (isPokingNativeScroll) return;
+  const routeKey = getRoutePageKey();
+  if (nativeAutoLoadRouteKey !== routeKey) {
+    nativeAutoLoadRouteKey = routeKey;
+    window.clearTimeout(nativeAutoLoadRetryTimer);
+    nativeAutoLoadRetryTimer = null;
+    lastAutoLoadAt = -Infinity;
+  }
+  const now = performance.now();
+  const remaining = NATIVE_AUTO_LOAD_INTERVAL - (now - lastAutoLoadAt);
+  if (remaining > 0) {
+    // A real scroll can hit the bottom during the cooldown and then stop sending events.
+    // Give that scroll one more chance, but never follow it to a different route.
+    if (nativeAutoLoadRetryTimer === null) {
+      nativeAutoLoadRetryTimer = window.setTimeout(() => {
+        nativeAutoLoadRetryTimer = null;
+        if (getRoutePageKey() === routeKey && isNearNativeInfiniteLoadBottom()) {
+          pokeNativeInfiniteLoad();
+        }
+      }, Math.ceil(remaining));
+    }
     return;
   }
+  window.clearTimeout(nativeAutoLoadRetryTimer);
+  nativeAutoLoadRetryTimer = null;
   lastAutoLoadAt = now;
   isPokingNativeScroll = true;
 
-  const scrollEvent = new Event("scroll", { bubbles: true });
-  window.dispatchEvent(scrollEvent);
-  document.dispatchEvent(scrollEvent);
-  document.querySelector("#root")?.dispatchEvent(scrollEvent);
+  try {
+    const scrollEvent = new Event("scroll", { bubbles: true });
+    window.dispatchEvent(scrollEvent);
+    document.dispatchEvent(scrollEvent);
+    document.querySelector("#root")?.dispatchEvent(scrollEvent);
 
-  const loadMore = document.querySelector(
-    "#focus-topic-getMore, [class*='getMore'], [class*='loadMore'], [id*='getMore'], [id*='loadMore']"
-  );
-  if (loadMore instanceof HTMLElement && getComputedStyle(loadMore).display !== "none") {
-    loadMore.click();
-  }
-  setTimeout(() => {
+    const loadMore = document.querySelector(
+      "#focus-topic-getMore, [class*='getMore'], [class*='loadMore'], [id*='getMore'], [id*='loadMore']"
+    );
+    if (loadMore instanceof HTMLElement && getComputedStyle(loadMore).display !== "none") {
+      loadMore.click();
+    }
+  } finally {
     isPokingNativeScroll = false;
-  }, 100);
+  }
 }
 
 function armAutoLoader() {
@@ -35152,8 +35431,8 @@ function armAutoLoader() {
   );
   window.addEventListener(
     "scroll",
-    () => {
-      if (autoLoadScrollFrame) {
+    (event) => {
+      if (autoLoadScrollFrame || (isPokingNativeScroll && !event.isTrusted)) {
         return;
       }
       autoLoadScrollFrame = window.requestAnimationFrame(() => {
@@ -35165,9 +35444,7 @@ function armAutoLoader() {
         if (SEAMLESS_SCROLL_SYNC_PAGE_KINDS.has(kind)) {
           scheduleSeamlessNativeContentSync({ kind });
         }
-        const nearBottom =
-          window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 900;
-        if (!nearBottom) {
+        if (!isNearNativeInfiniteLoadBottom()) {
           return;
         }
         pokeNativeInfiniteLoad();
@@ -35237,9 +35514,6 @@ function ensureObserver() {
       injectUserSettingsNavEntry(getUserCenterNativeShell().navSource);
     }
     if (redirectCurrentWebVpnExternalPage() || isCurrentWebVpnExternalProxyPage()) {
-      return;
-    }
-    if (forceReloadEditorSubmitErrorPage()) {
       return;
     }
     recoverMissingRebuiltApp();
@@ -35327,6 +35601,7 @@ function ensureObserver() {
           return (
             node instanceof Element &&
             (node.id === "cc98-comfort-app" ||
+              node.id === "cc98-reborn-post-transition" ||
               node.matches(
                 ".cc98-topic-drawer-layer, .cc98-rebuild-conversation-layer, .cc98-topic-search-layer, .cc98-topic-archive-layer, .cc98-topic-search-worker, .cc98-favorite-share-layer, .cc98-user-note-layer, .cc98-user-note-ui"
               ) ||
@@ -35750,15 +36025,11 @@ function initializeNormalPageDom() {
   ensureObserver();
   ensureNativeAntUiStabilizer();
   patchHistoryNavigation();
-  if (recoverEditorSubmitAfterNavigation()) {
-    return;
-  }
   scheduleFiltering();
   scheduleRebuild();
   ensureStartupUpdateNotice();
   normalPageStartupTimers.forEach((timer) => window.clearTimeout(timer));
   normalPageStartupTimers = [
-    window.setTimeout(recoverEditorSubmitAfterNavigation, 350),
     window.setTimeout(runNormalPageStartupFollowup, 600),
     window.setTimeout(() => {
       scheduleSync();
@@ -35791,11 +36062,11 @@ function bootNormalPage() {
   normalPageBooted = true;
   discardLegacyLoginRedirectSnapshot();
   void syncSiteBackup().catch(() => {});
-  bindRebuildTransitionVeilNavigationGuard();
+  bindRebuiltLinkNavigationGuard();
   clearPublicUserProfileLoadingOverlay();
   bindPageEditorSubmitResultMonitor();
   ensureRebornReplyTailSubmitGuard();
-  restoreEditorSubmitOverlayAfterReload();
+  restoreAcceptedEditorSubmitTransition();
   ensureSecurityWatermark();
   enforceRecentLogoutRedirectIntent();
   bindGlobalTopbarAuthRedirects();

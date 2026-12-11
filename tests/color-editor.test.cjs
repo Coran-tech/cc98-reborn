@@ -45,6 +45,15 @@ async function main() {
     });
 
     const panel = page.locator(".cc98-rebuild-color-popover:not([hidden])");
+    const density = panel.getByRole("slider", { name: "渐变密度" });
+    const sample = panel.locator(".cc98-rebuild-color-text-sample");
+    const previewColor = () => sample.evaluate((node) => getComputedStyle(node).color);
+    const previewRuns = () =>
+      sample
+        .locator("span")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => [node.textContent, getComputedStyle(node).color])
+        );
     async function select(kind, surface, value = "abcd") {
       await page.evaluate(
         ({ kind, surface, value }) => {
@@ -148,7 +157,15 @@ async function main() {
       for (const surface of kind === "message" ? ["source"] : ["visual", "source"]) {
         await select(kind, surface);
         await open();
+        assert.equal(
+          await sample.textContent(),
+          "abcd",
+          `${kind}/${surface}: previews the selection`
+        );
         await panel.locator(".cc98-rebuild-color-transparent").click();
+        assert.equal(await previewColor(), "rgba(0, 0, 0, 0)");
+        assert(await panel.getByText("文字不可见").isVisible());
+        assert.equal(await value(kind), "abcd", "Preview does not change the draft");
         await sameSwatches(scope);
         await panel.locator(".cc98-rebuild-color-popover-ok").click();
         assert.equal(await value(kind), "[color=transparent]abcd[/color]");
@@ -161,7 +178,18 @@ async function main() {
         await sameSwatches(scope);
         await panel.locator("[data-cc98-color-mode='gradient']").click();
         await panel.locator(".cc98-rebuild-gradient-preset").first().click();
-        await panel.locator(".cc98-rebuild-gradient-density-input").selectOption("2");
+        await density.press("Home");
+        await density.press("ArrowRight");
+        assert.equal(await density.inputValue(), "2");
+        assert.equal(await density.getAttribute("aria-valuetext"), "2 字/次");
+        assert.equal(
+          await panel.locator(".cc98-rebuild-gradient-density-value").textContent(),
+          "2 字/次"
+        );
+        assert.deepEqual(await previewRuns(), [
+          ["ab", "rgb(255, 77, 79)"],
+          ["cd", "rgb(250, 173, 20)"]
+        ]);
         const gradient = (await sameSwatches(scope)).toolbar;
         assert.equal(
           gradient.size,
@@ -183,7 +211,7 @@ async function main() {
             .evaluate((node) => node.classList.contains("is-active")),
           true
         );
-        assert.equal(await panel.locator(".cc98-rebuild-gradient-density-input").inputValue(), "2");
+        assert.equal(await density.inputValue(), "2");
         assert.deepEqual(
           (await sameSwatches(scope)).toolbar,
           gradient,
@@ -191,7 +219,9 @@ async function main() {
         );
 
         await panel.locator(".cc98-rebuild-color-popover-input").fill("#00ff00");
-        await panel.locator(".cc98-rebuild-gradient-density-input").selectOption("7");
+        await density.press("End");
+        assert.equal(await density.getAttribute("aria-valuetext"), "10 字/次");
+        assert.deepEqual(await previewRuns(), [["abcd", "rgb(0, 255, 0)"]]);
         await sameSwatches(scope);
         await panel.locator(".cc98-rebuild-color-popover-cancel").click();
         await select(kind, surface);
@@ -206,7 +236,9 @@ async function main() {
         await open();
         await panel.locator("[data-cc98-color-mode='solid']").click();
         await panel.locator(".cc98-rebuild-color-popover-input").fill("#123456");
+        assert.equal(await previewColor(), "rgb(18, 52, 86)");
         await panel.locator("[data-cc98-color-preset='#00a65a']").click();
+        assert.equal(await previewColor(), "rgb(0, 166, 90)");
         assert.equal(
           await panel.locator(".cc98-rebuild-color-popover-input").inputValue(),
           "#00a65a"
@@ -400,10 +432,71 @@ async function main() {
       count++;
     }
     assert.deepEqual(errors, [], "No browser exceptions");
+    const showGradient = async (scope) => {
+      await page.locator(`${scope} .cc98-rebuild-color-chooser`).click();
+      await panel.locator("[data-cc98-color-mode='gradient']").click();
+    };
+    const track = panel.locator(".cc98-rebuild-gradient-track");
+    const routeButton = (name) => panel.getByRole("button", { name, exact: true });
+    const gray = panel.locator(".cc98-rebuild-gradient-gray");
+    const exactGradient = (middle) =>
+      `[color=#6d28d9]甲[/color][color=${middle}]乙[/color][color=#fef3a5]丙[/color]`;
+    for (const [kind, surface, scope, route, middle] of [
+      ["native", "source", "#native-editor", "色相近路", "#fd727f"],
+      ["native", "visual", "#native-editor", "色相远路", "#00bdc0"],
+      ["profile", "source", "#profile-router", "色相远路", "#00bdc0"],
+      ["profile", "visual", "#profile-router", "色相近路", "#fd727f"],
+      ["message", "source", "#message-test", "色相近路", "#fd727f"]
+    ]) {
+      await select(kind, surface, "甲乙丙");
+      await showGradient(scope);
+      await routeButton("紫色到淡黄").click();
+      await density.press("Home");
+      await routeButton("直接混色").click();
+      const direct = (await sameSwatches(scope)).toolbar.image;
+      await routeButton(route).click();
+      assert.equal(await routeButton(route).getAttribute("aria-pressed"), "true");
+      const live = (await sameSwatches(scope)).toolbar.image;
+      assert.notEqual(live, direct);
+      assert.equal(await track.evaluate((node) => getComputedStyle(node).backgroundImage), live);
+      if (!(await gray.isVisible())) await routeButton("灰度对照").click();
+      const grayscale = await gray
+        .locator(".cc98-rebuild-gradient-gray-track")
+        .evaluate((node) => getComputedStyle(node).backgroundImage);
+      const grayColors = [...grayscale.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)];
+      assert(grayColors.length > 2 && grayColors.every(([, r, g, b]) => r === g && g === b));
+      assert.equal(
+        (await sameSwatches(scope)).toolbar.image,
+        live,
+        "Gray leaves the color swatch intact"
+      );
+      await panel.locator(".cc98-rebuild-color-popover-ok").click();
+      assert.equal(await value(kind), exactGradient(middle));
+
+      await select(kind, surface, "甲乙丙");
+      await showGradient(scope);
+      assert.equal(await routeButton(route).getAttribute("aria-pressed"), "true");
+      await routeButton("直接混色").click();
+      await panel.locator(".cc98-rebuild-color-popover-cancel").click();
+      await select(kind, surface, "甲乙丙");
+      await page.locator(`${scope} .cc98-rebuild-color-apply`).click();
+      assert.equal(await value(kind), exactGradient(middle), "Cancel keeps the committed route");
+    }
+    await select("native", "visual", "[b]甲[/b][ac01]乙丙");
+    await showGradient("#native-editor");
+    await routeButton("色相远路").click();
+    await panel.locator(".cc98-rebuild-color-popover-ok").click();
+    assert.equal(
+      await value("native"),
+      "[b][color=#6d28d9]甲[/color][/b][ac01][color=#00bdc0]乙[/color][color=#fef3a5]丙[/color]",
+      "Visual gradient preserves formatting and the selected inline emoji"
+    );
+    assert.deepEqual(errors, [], "No browser exceptions in gradient routes");
     await select("profile", "visual");
     await page.locator("#profile-router .cc98-rebuild-color-chooser").click();
     await panel.locator("[data-cc98-color-mode='gradient']").click();
-    await panel.locator(".cc98-rebuild-gradient-preset").first().click();
+    await routeButton("紫色到淡黄").click();
+    if (!(await gray.isVisible())) await routeButton("灰度对照").click();
     await sameSwatches("#profile-router");
     await page.screenshot({ path: path.join(os.tmpdir(), "cc98-color-lifecycle-desktop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -413,6 +506,100 @@ async function main() {
     });
     await sameSwatches("#profile-router");
     await page.screenshot({ path: path.join(os.tmpdir(), "cc98-color-lifecycle-mobile.png") });
+    await routeButton("色盘").click();
+    const wheel = panel.locator(".cc98-rebuild-gradient-wheel");
+    const markers = wheel.locator(".cc98-rebuild-gradient-wheel-marker");
+    const positionAndColors = () =>
+      panel
+        .locator(".cc98-rebuild-gradient-stop")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => [
+            node.style.getPropertyValue("--cc98-gradient-stop-position"),
+            node.style.getPropertyValue("--cc98-gradient-stop-color")
+          ])
+        );
+    assert(await wheel.isVisible());
+    assert(await track.isVisible(), "The position controls remain in the disc view");
+    const initial = await positionAndColors();
+    assert.equal(
+      await markers
+        .nth(1)
+        .locator(".cc98-rebuild-gradient-wheel-marker-face")
+        .evaluate((node) => getComputedStyle(node).backgroundColor),
+      "rgb(254, 243, 165)",
+      "The disc marker displays the actual stop color, not the theme button background"
+    );
+    const snapshotRoute = () =>
+      wheel.locator(".cc98-rebuild-gradient-wheel-outline").getAttribute("d");
+    await routeButton("直接混色").click();
+    const directPath = await snapshotRoute();
+    await routeButton("色相远路").click();
+    assert.notEqual(await snapshotRoute(), directPath);
+    assert.deepEqual(await positionAndColors(), initial, "Changing routes keeps both stops");
+    await markers.nth(1).click();
+    assert.equal(await markers.nth(1).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await positionAndColors(), initial, "Selecting a point is not a color edit");
+    await markers.nth(1).press("ArrowLeft");
+    const edited = await positionAndColors();
+    assert.deepEqual(
+      edited.map(([position]) => position),
+      initial.map(([position]) => position)
+    );
+    assert.notEqual(edited[1][1], initial[1][1]);
+    await routeButton("色带").click();
+    assert(!(await wheel.isVisible()));
+    assert.deepEqual(await positionAndColors(), edited);
+    await routeButton("色盘").click();
+    await panel.locator(".cc98-rebuild-color-popover-cancel").click();
+    await select("profile", "visual");
+    await showGradient("#profile-router");
+    assert.notDeepEqual(await positionAndColors(), edited, "Cancel discards disc edits");
+    await routeButton("紫色到淡黄").click();
+    await routeButton("色相近路").click();
+    await page.screenshot({ path: path.join(os.tmpdir(), "cc98-color-wheel-mobile.png") });
+    assert.deepEqual(errors, [], "No browser exceptions in the wheel interaction");
+    await panel.locator(".cc98-rebuild-color-popover-cancel").click();
+
+    await select("native", "visual", "甲乙丙");
+    await showGradient("#native-editor");
+    await routeButton("紫色到淡黄").click();
+    await density.press("Home");
+    await routeButton("色相近路").click();
+    await routeButton("色盘").click();
+    const readTrack = () => track.evaluate((node) => getComputedStyle(node).backgroundImage);
+    const autoColor = await readTrack();
+    const autoPath = await snapshotRoute();
+    const autoText = await previewRuns();
+    const baseStops = await positionAndColors();
+    await routeButton("编辑曲线").click();
+    const controls = wheel.locator(".cc98-rebuild-gradient-wheel-control");
+    await controls.first().waitFor();
+    const bend = async () => {
+      for (let i = 0; i < 3; i++) await controls.first().press("Shift+ArrowLeft");
+      for (let i = 0; i < 3; i++) await controls.last().press("Shift+ArrowUp");
+    };
+    await bend();
+    assert.notEqual(await snapshotRoute(), autoPath);
+    assert.notEqual(await readTrack(), autoColor);
+    assert.notDeepEqual(await previewRuns(), autoText, "The text preview follows the edited curve");
+    assert.deepEqual(await positionAndColors(), baseStops, "Curvature does not move color stops");
+    await routeButton("重置本段").click();
+    assert.equal(await snapshotRoute(), autoPath);
+    assert.equal(await readTrack(), autoColor);
+    await bend();
+    const channelsAtMidpoint = (await readTrack()).match(/rgb\((\d+), (\d+), (\d+)\) 50%/);
+    assert(channelsAtMidpoint, "The manually edited strip has a middle color");
+    const middleHex =
+      "#" +
+      channelsAtMidpoint
+        .slice(1)
+        .map((component) => Number(component).toString(16).padStart(2, "0"))
+        .join("");
+    assert.notEqual(middleHex, "#fd727f");
+    await page.screenshot({ path: path.join(os.tmpdir(), "cc98-gradient-curve-mobile.png") });
+    await panel.locator(".cc98-rebuild-color-popover-ok").click();
+    assert.equal(await value("native"), exactGradient(middleHex), "UBB uses the hand-edited curve");
+    assert.deepEqual(errors, [], "No browser exceptions in the curve editor");
     console.log(
       `color-editor: ${count} lifecycle scenarios passed (native/profile/message, visible swatches and generated UBB)`
     );
