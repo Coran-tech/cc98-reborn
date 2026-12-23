@@ -2635,6 +2635,56 @@
   color: var(--cc98-comfort-accent) !important;
 }
 
+:root.cc98-comfort .cc98-rebuild-side-topbar-menu > .cc98-rebuild-account-stats {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--cc98-comfort-border);
+}
+
+:root.cc98-comfort .cc98-rebuild-account-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  container-type: inline-size;
+  color: var(--cc98-comfort-text);
+
+  & > :is(a, span) {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 3px;
+    min-width: 0;
+    padding: 4px 0 !important;
+    text-align: center;
+    text-decoration: none;
+    line-height: 1.25;
+    border-radius: var(--cc98-comfort-radius, 10px);
+  }
+
+  & > * > span {
+    color: var(--cc98-comfort-muted);
+    font-size: clamp(12px, 5cqi, 0.8rem);
+    font-weight: 550;
+    white-space: nowrap;
+  }
+
+  & strong {
+    font-size: clamp(13px, 6cqi, 1rem);
+    font-variant-numeric: tabular-nums;
+    font-weight: 750;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  & > a:is(:hover, :focus-visible) {
+    background: var(--cc98-comfort-accent-2);
+    color: var(--cc98-comfort-accent) !important;
+  }
+
+  & > a:is(:hover, :focus-visible) > span {
+    color: inherit;
+  }
+}
+
 :root.cc98-comfort .cc98-rebuild-side-topbar-menu-grid {
   display: grid !important;
   grid-auto-flow: column !important;
@@ -7030,6 +7080,10 @@
   margin-left: 2px;
   font-weight: 820;
   font-variant-numeric: tabular-nums;
+}
+
+:root.cc98-comfort .cc98-rebuild-score-action > .cc98-rebuild-action-delta {
+  margin-left: 6px;
 }
 
 :root.cc98-comfort .cc98-rebuild-action-delta[data-award-delta="positive"] {
@@ -15192,6 +15246,9 @@
 :root.cc98-comfort .cc98-rebuild-native-user-router .cc98-rebuild-profile-badge-panel[hidden],
 :root.cc98-comfort .cc98-rebuild-native-user-router .cc98-rebuild-profile-badge-empty,
 :root.cc98-comfort .cc98-rebuild-native-user-router .user-avatar > .user-badge:empty,
+:root.cc98-comfort
+  .cc98-rebuild-native-user-router
+  #userGenderAndBirthday:has(> .cc98-rebuild-profile-account-state-source:only-child),
 :root.cc98-comfort .cc98-rebuild-native-user-router .cc98-rebuild-profile-account-state-source {
   display: none !important;
   width: 0 !important;
@@ -15533,6 +15590,123 @@
     .transfer-record-filter
     .transfer-record-search {
     justify-self: end;
+  }
+}
+
+/* Skin the transfer history's own Ant controls; keep the native pagination and events. */
+:root.cc98-comfort
+  .cc98-rebuild-native-user-router
+  :is(.transfer-records, .user-center-transfer-wealth)
+  .ant-pagination:not(.ant-pagination-simple) {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 16px auto 4px !important;
+  padding: 5px !important;
+  box-sizing: border-box;
+  list-style: none;
+  border: 1px solid var(--cc98-comfort-border);
+  border-radius: var(--cc98-comfort-radius, 999px);
+  background: var(--cc98-comfort-surface) !important;
+  color: var(--cc98-comfort-text) !important;
+
+  &::after {
+    display: none;
+  }
+
+  &
+    > :is(
+      .ant-pagination-item,
+      .ant-pagination-prev,
+      .ant-pagination-next,
+      .ant-pagination-jump-prev,
+      .ant-pagination-jump-next
+    ) {
+    display: inline-flex !important;
+    align-items: stretch;
+    justify-content: center;
+    min-width: 32px;
+    height: 30px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box;
+    border: 1px solid var(--cc98-comfort-border) !important;
+    border-radius: var(--cc98-comfort-radius, 999px) !important;
+    background: var(--cc98-comfort-surface-2) !important;
+    color: var(--cc98-comfort-text) !important;
+    font-family: var(--cc98-comfort-font-body);
+    font-size: 0.9rem !important;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    transition:
+      border-color 120ms ease,
+      color 120ms ease,
+      background-color 120ms ease;
+
+    & > :is(a, button) {
+      display: inline-flex !important;
+      flex: 1 1 auto;
+      align-items: center;
+      justify-content: center;
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 8px !important;
+      border: 0 !important;
+      border-radius: inherit !important;
+      background: transparent !important;
+      color: inherit !important;
+      font: inherit !important;
+      text-decoration: none !important;
+      transition: none;
+    }
+
+    &:not(.ant-pagination-item-active, .ant-pagination-disabled, [aria-disabled="true"]):hover {
+      border-color: var(--cc98-comfort-accent) !important;
+      color: var(--cc98-comfort-accent) !important;
+    }
+  }
+
+  & > :is(.ant-pagination-jump-prev, .ant-pagination-jump-next) > a {
+    padding-inline: 5px !important;
+  }
+
+  & .ant-pagination-item-container {
+    display: grid;
+    place-items: center;
+
+    & > :is(.ant-pagination-item-link-icon, .ant-pagination-item-ellipsis) {
+      grid-area: 1 / 1;
+      margin: 0;
+    }
+
+    & > .ant-pagination-item-ellipsis {
+      position: static;
+      color: var(--cc98-comfort-muted) !important;
+      letter-spacing: 0;
+      text-indent: 0;
+    }
+  }
+
+  & > .ant-pagination-item-active {
+    border-color: var(--cc98-comfort-accent) !important;
+    background: var(--cc98-comfort-accent) !important;
+    color: var(--cc98-comfort-on-accent) !important;
+    font-weight: 750;
+  }
+
+  & > :is(.ant-pagination-disabled, [aria-disabled="true"]) {
+    background: transparent !important;
+    color: var(--cc98-comfort-muted) !important;
+    opacity: 0.65;
+  }
+
+  & > :is(:focus-visible, :has(> :focus-visible)) {
+    outline: 2px solid var(--cc98-comfort-accent);
+    outline-offset: 1px;
   }
 }
 

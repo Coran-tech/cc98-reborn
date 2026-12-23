@@ -12,7 +12,19 @@ const dist = path.resolve(
 const account = "https://account.cc98.org";
 const forum = "https://www.cc98.org";
 const topicUrl = forum + "/topic/7000000/1";
-const accountPaths = ["/", "/Account/Register?from=forum"];
+const gateway = "https://webvpn.zju.edu.cn";
+const mount = gateway + "/https/77726476706e69737468656265737421e7e056d22433310830079bab";
+const excluded = [
+  account + "/",
+  account + "/Account/Register?from=forum",
+  "https://card.cc98.org/",
+  "https://gaming.cc98.org/topic/1",
+  "https://other.cc98.org/newTopics",
+  "https://file.cc98.org/",
+  "https://card-cc98-org-s.webvpn.zju.edu.cn/",
+  gateway + "/https/other/topic/1",
+  mount + "a/topic/1"
+];
 const bodyColor = "rgb(241, 233, 217)";
 const nativeFont = "serif";
 
@@ -38,8 +50,7 @@ function accountFixture(isRegister) {
     };</script></body></html>`;
 }
 
-async function checkAccount(page, requestLog, pathname) {
-  const target = account + pathname;
+async function checkExcluded(page, requestLog, target) {
   const start = requestLog.length;
   await page.goto(target, { waitUntil: "load" });
   await page.locator("#account-form").waitFor();
@@ -69,19 +80,19 @@ async function checkAccount(page, requestLog, pathname) {
     root.className = storedClass;
     return initial;
   });
-  assert.equal(page.url(), target, pathname + ": no extension navigation");
-  assert.equal(state.className, "", pathname + ": no extension class");
-  assert.deepEqual(state.rootFlags, [], pathname + ": no extension data flags");
-  assert.equal(state.rebuild, false, pathname + ": no Reborn page");
-  assert.equal(state.background, bodyColor, pathname + ": site background unchanged");
-  assert.equal(state.katex, nativeFont, pathname + ": no separate KaTeX style injection");
-  assert.equal(state.themeToken, "", pathname + ": no theme stylesheet injection");
-  assert.equal(state.monitor, false, pathname + ": no MAIN request monitor");
-  assert.match(state.fetch, /\[native code\]/, pathname + ": native fetch remains");
-  assert.match(state.xhr, /\[native code\]/, pathname + ": native XHR remains");
+  assert.equal(page.url(), target, target + ": no extension navigation");
+  assert.equal(state.className, "", target + ": no extension class");
+  assert.deepEqual(state.rootFlags, [], target + ": no extension data flags");
+  assert.equal(state.rebuild, false, target + ": no Reborn page");
+  assert.equal(state.background, bodyColor, target + ": site background unchanged");
+  assert.equal(state.katex, nativeFont, target + ": no separate KaTeX style injection");
+  assert.equal(state.themeToken, "", target + ": no theme stylesheet injection");
+  assert.equal(state.monitor, false, target + ": no MAIN request monitor");
+  assert.match(state.fetch, /\[native code\]/, target + ": native fetch remains");
+  assert.match(state.xhr, /\[native code\]/, target + ": native XHR remains");
   assert.deepEqual(state.fromHead, { fetch: state.fetch, xhr: state.xhr });
-  assert.equal(state.storedMarker, "unchanged", pathname + ": page storage untouched");
-  assert.deepEqual(requestLog.slice(start), [target], pathname + ": no additional page requests");
+  assert.equal(state.storedMarker, "unchanged", target + ": page storage untouched");
+  assert.deepEqual(requestLog.slice(start), [target], target + ": no additional page requests");
 }
 
 async function main() {
@@ -103,18 +114,19 @@ async function main() {
     await context.setOffline(true);
     await context.route(/^https?:\/\//, async (route) => {
       const url = new URL(route.request().url());
-      if (url.origin === account) {
-        requestLog.push(url.href);
-        if (
-          route.request().isNavigationRequest() &&
-          accountPaths.includes(url.pathname + url.search)
-        )
+      requestLog.push(url.href);
+      if (excluded.includes(url.href)) {
+        if (route.request().isNavigationRequest())
           return route.fulfill({
             contentType: "text/html; charset=utf-8",
             body: accountFixture(url.pathname !== "/")
           });
       }
-      if (url.href === topicUrl)
+      if (
+        [topicUrl, mount, mount + "?wrdrecordvisit=1", "https://cc98.org/topic/1"].includes(
+          url.href
+        )
+      )
         return route.fulfill({ contentType: "text/html; charset=utf-8", body: postFixture() });
       return route.abort();
     });
@@ -148,9 +160,13 @@ async function main() {
     assert.ok(positive.token, "forum positive control has injected theme CSS");
     assert.equal(positive.monitor, true, "forum positive control receives MAIN monitor");
     assert.equal(positive.fetchWrapped, true, "forum positive control wraps fetch");
-    for (const pathname of accountPaths) await checkAccount(page, requestLog, pathname);
+    for (const target of excluded) await checkExcluded(page, requestLog, target);
+    for (const target of [mount, mount + "?wrdrecordvisit=1", "https://cc98.org/topic/1"]) {
+      await page.goto(target);
+      assert.ok(await page.evaluate(() => window.__cc98RebornSubmitMonitorInstalled), target);
+    }
     console.log(
-      "Account homepage and registration: native UI/store/network unchanged; no theme CSS, standalone KaTeX CSS, MAIN fetch/XHR monitor or Reborn app. Forum positive control still works."
+      "Non-forum sites including account, card, gaming and unrelated WebVPN mounts: native UI/store/network unchanged; no theme CSS, standalone KaTeX CSS, MAIN fetch/XHR monitor or Reborn app. Forum positive control still works."
     );
   } finally {
     await context.close();

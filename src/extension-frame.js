@@ -19,8 +19,7 @@
       return url.protocol === "http:" || url.protocol === "https:";
     }
     if (url.protocol !== "https:" || url.port) return false;
-    if (url.hostname === "openid.cc98.org") return false;
-    if (url.hostname === "cc98.org" || url.hostname.endsWith(".cc98.org")) return true;
+    if (url.hostname === "cc98.org" || url.hostname === "www.cc98.org") return true;
     return url.hostname === "www-cc98-org-s.webvpn.zju.edu.cn";
   }
 

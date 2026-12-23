@@ -6,12 +6,12 @@ Run all commands below from the repository root.
 
 Maintain the Chrome Web Store and GitHub manual-install builds in parallel.
 Both take their numeric version from `manifest.json`; the current target is
-`1.0.4`. Only publish the package intended for each channel:
+`1.0.5`. Only publish the package intended for each channel:
 
-| Channel          | ZIP for 1.0.4                       | Updates                                                                                                                              |
+| Channel          | ZIP for 1.0.5                       | Updates                                                                                                                              |
 | ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Chrome Web Store | `dist/cc98-reborn-1.0.4-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
-| GitHub Releases  | `dist/cc98-reborn-1.0.4.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
+| Chrome Web Store | `dist/cc98-reborn-1.0.5-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
+| GitHub Releases  | `dist/cc98-reborn-1.0.5.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
 
 Build each package from the same source revision:
 
@@ -37,9 +37,9 @@ For changes to content-script wiring, run the offline MV3 checks against the
 **unpacked release candidate**, not the source checkout:
 
 ```powershell
-node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.4 dist/cc98-reborn-1.0.4-chrome
-node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.4-chrome
-node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.4-chrome
+node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.5 dist/cc98-reborn-1.0.5-chrome
+node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.5-chrome
+node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.5-chrome
 ```
 
 These cover persisted notes and account switching, async regex/semantic results,

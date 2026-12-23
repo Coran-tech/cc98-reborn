@@ -216,7 +216,7 @@
     openLinksInNewTab = false,
     prepareReadMark = null,
     view = null,
-    preferredWidth = 0;
+    splitRatio = 0.72;
   // Only keep coordinates, never the iframe or its document. A reload starts a new session.
   const positions = new Map();
   const positionKey = (url) => `${readerContext()?.ownerId?.() || "guest"}:${topicId(url)}`;
@@ -299,12 +299,17 @@
         }
       });
   }
-  function setWidth(width) {
+  function setWidth(manualWidth) {
     if (!view) return;
     const split = innerWidth > 700;
     const max = Math.max(280, innerWidth - (split ? 320 : 0));
     const min = Math.min(520, max);
-    view.width = Math.round(Math.max(min, Math.min(max, width)));
+    // Only an explicit divider adjustment changes the preferred split. A narrow
+    // window can clamp the panes or switch to an overlay without losing it.
+    const target = manualWidth ?? (split ? innerWidth * splitRatio : innerWidth);
+    const width = Math.round(Math.max(min, Math.min(max, target)));
+    if (split && manualWidth !== undefined && width !== view.width) splitRatio = width / innerWidth;
+    view.width = width;
     view.layer.style.setProperty("--cc98-drawer-width", `${view.width}px`);
     changeParentLayout(() => {
       const root = document.documentElement;
@@ -321,7 +326,6 @@
     if (!view?.drag) return;
     const id = view.drag;
     view.drag = 0;
-    preferredWidth = view.width;
     view.layer.classList.remove("cc98-topic-drawer-dragging");
     if (view.resizer.hasPointerCapture(id)) view.resizer.releasePointerCapture(id);
   }
@@ -363,7 +367,6 @@
   function open(link, url) {
     const app = document.getElementById("cc98-comfort-app");
     if (!app) return;
-    const previousWidth = view?.width;
     close({ restoreFocus: false, keepLayout: true });
     const key = positionKey(url);
     // Feed titles commonly link to /1. Explicit floor, later-page and query links win.
@@ -493,7 +496,7 @@
       resizeFrame: 0,
       timeout: 0
     };
-    setWidth(previousWidth || preferredWidth || Math.max(720, innerWidth * 0.72));
+    setWidth();
     document.body.append(layer);
     readerContext()?.requestSecurityWatermarkRedraw?.();
     dismiss.focus({ preventScroll: true });
@@ -618,11 +621,10 @@
               ? innerWidth
               : view.width + (event.key === "ArrowLeft" ? 1 : -1) * (event.shiftKey ? 80 : 20)
         );
-        preferredWidth = view.width;
       },
       options
     );
-    addEventListener("resize", () => setWidth(preferredWidth || view.width), options);
+    addEventListener("resize", () => setWidth(), options);
     addEventListener(
       "message",
       (event) => {

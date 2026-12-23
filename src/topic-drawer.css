@@ -277,60 +277,51 @@
 }
 :root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
   #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-list
-  > .cc98-rebuild-card {
-  grid-template-columns: 2rem minmax(0, 1fr) 2.2rem !important;
-  gap: 4px 6px;
+  .cc98-rebuild-home-hot-section {
+  container: split-hot / inline-size;
 }
-:root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-card
-  > .cc98-rebuild-card-top {
-  grid-column: 2 !important;
-  grid-row: 1 !important;
-}
-:root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-card
-  > .cc98-rebuild-card-title {
-  grid-column: 2 / -1 !important;
-  grid-row: 2 !important;
-  white-space: normal !important;
-}
-:root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-card
-  > .cc98-rebuild-rank {
-  grid-column: 1 !important;
-  grid-row: 1 / span 2 !important;
-}
-:root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-card
-  > .cc98-rebuild-rank-motion {
-  grid-column: 1 !important;
-  grid-row: 3 !important;
-}
-:root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-card
-  > .cc98-rebuild-read-later-button {
-  grid-column: 3 !important;
-  grid-row: 1 !important;
-}
-:root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
-  #cc98-comfort-app[data-home-hot-only="true"]
-  .cc98-rebuild-home-hot-section
-  .cc98-rebuild-card
-  > :is(.cc98-rebuild-card-meta, .cc98-rebuild-hover-meta) {
-  grid-column: 2 / -1 !important;
-  grid-row: 3 !important;
+
+/* A narrow left pane needs stacked topic details. A wide pane can use the
+   normal ASCII layout again; folded rows always keep their own two columns. */
+@container split-hot (max-width: 48rem) {
+  :root.cc98-comfort.cc98-topic-drawer-split[data-cc98-comfort-style="ascii"]
+    #cc98-comfort-app[data-home-hot-only="true"]
+    .cc98-rebuild-home-hot-section
+    .cc98-rebuild-list
+    > .cc98-rebuild-card.has-rank {
+    grid-template-columns: 2rem minmax(0, 1fr) 2.2rem;
+    gap: 4px 6px;
+
+    & > .cc98-rebuild-card-top {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    & > .cc98-rebuild-card-title {
+      grid-column: 2 / -1;
+      grid-row: 2;
+    }
+
+    & > .cc98-rebuild-rank {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+    }
+
+    & > .cc98-rebuild-rank-motion {
+      grid-column: 1;
+      grid-row: 3;
+    }
+
+    & > .cc98-rebuild-read-later-button {
+      grid-column: 3;
+      grid-row: 1;
+    }
+
+    & > :is(.cc98-rebuild-home-stats, .cc98-rebuild-card-meta, .cc98-rebuild-hover-meta) {
+      grid-column: 2 / -1;
+      grid-row: auto;
+    }
+  }
 }
 :root.cc98-comfort .cc98-topic-drawer-layer {
   position: fixed;
@@ -372,6 +363,7 @@
 :root.cc98-comfort .cc98-topic-drawer-panel {
   position: absolute;
   inset: 0 0 0 auto;
+  box-sizing: border-box;
   width: var(--cc98-drawer-width);
   max-width: 100%;
   pointer-events: auto;

@@ -269,6 +269,7 @@ let rebuiltLinkNavigationBound = false;
 let nativeLazyScrollOverlayDepth = 0;
 let userCenterPendingRebuildTimer = null;
 let messageTitleObserver = null;
+let messageImageObserver = null;
 let messageTitleSource = null;
 let messageTitleClickHandler = null;
 let messageTitleSyncTimer = null;
@@ -299,6 +300,7 @@ let legacyColorPickerObserver = null;
 let legacyColorPickerInterval = null;
 let topbarAuthRedirectBound = false;
 let openIdBindPromptTimer = null;
+let openIdHeaderRemount = null;
 let openIdAccountCheck = 0;
 let lastOpenIdWebUid = "";
 let logoutRedirectTimers = [];
@@ -3455,6 +3457,7 @@ function getCc98RoutePathFromHref(href) {
       return `${url.pathname}${url.search}${url.hash}`;
     }
     if (isWebVpnHost(url.hostname)) {
+      if (url.hostname !== "webvpn.zju.edu.cn" && !isKnownCc98WebVpnHost(url.hostname)) return "";
       const proxyPrefix = getWebVpnProxyPrefixFromUrl(url.href);
       const cc98Prefix = getCurrentWebVpnCc98Prefix();
       if (
@@ -3649,13 +3652,21 @@ function readWebVpnExternalOriginCache() {
   }
 }
 
+// Only the main site is a forum page, but all CC98 hosts (including
+// attachments) must keep their WebVPN routes, even for cached origins.
+function isDirectExternalUrl(url) {
+  return (
+    /^https?:$/.test(url.protocol) &&
+    !isWebVpnHost(url.hostname) &&
+    !/(?:^|\.)cc98\.org\.?$/i.test(url.hostname)
+  );
+}
+
 function rememberWebVpnExternalOrigin(proxyPrefix, directHref) {
   try {
     const proxyUrl = new URL(proxyPrefix, location.href);
     const directUrl = new URL(directHref);
-    if (isWebVpnHost(directUrl.hostname) || isDirectCc98Host(directUrl.hostname)) {
-      return;
-    }
+    if (!isDirectExternalUrl(directUrl)) return;
     const normalizedPrefix = normalizeWebVpnProxyPrefix(proxyUrl.href);
     if (!normalizedPrefix) {
       return;
@@ -3679,14 +3690,7 @@ function getDirectExternalUrlCandidate(value) {
   );
   try {
     const url = new URL(candidate);
-    if (
-      !/^https?:$/i.test(url.protocol) ||
-      isWebVpnHost(url.hostname) ||
-      isDirectCc98Host(url.hostname)
-    ) {
-      return "";
-    }
-    return url.href;
+    return isDirectExternalUrl(url) ? url.href : "";
   } catch {
     return "";
   }
@@ -3752,6 +3756,7 @@ function getWebVpnExternalProxyDirectHref(link) {
     }
     const proxyUrl = new URL(proxyPrefix);
     const directUrl = new URL(origin);
+    if (!isDirectExternalUrl(directUrl)) return "";
     directUrl.pathname = proxiedUrl.pathname.slice(proxyUrl.pathname.length) || "/";
     directUrl.search = proxiedUrl.search;
     directUrl.hash = proxiedUrl.hash;
@@ -3794,6 +3799,7 @@ function isCc98InternalNavigationHref(href) {
     if (isKnownCc98WebVpnHost(url.hostname)) {
       return true;
     }
+    if (url.hostname !== "webvpn.zju.edu.cn") return false;
     const proxyPrefix = getWebVpnProxyPrefixFromUrl(url.href);
     const cc98Prefix = getCurrentWebVpnCc98Prefix();
     if (proxyPrefix && cc98Prefix) {
@@ -3878,6 +3884,7 @@ function getCurrentDocumentDirectExternalHref() {
   }
   try {
     const directUrl = new URL(inferredOrigin);
+    if (!isDirectExternalUrl(directUrl)) return "";
     directUrl.pathname = suffixPath;
     directUrl.search = currentUrl.search;
     directUrl.hash = currentUrl.hash;
@@ -4009,7 +4016,7 @@ function repairWebVpnNakedCc98Href(href) {
   try {
     const url = new URL(href, location.href);
     if (
-      !isWebVpnHost(url.hostname) ||
+      url.hostname !== location.hostname ||
       !isCc98RoutePath(url.pathname) ||
       getWebVpnProxyPrefixFromUrl(url.href)
     ) {
@@ -4857,7 +4864,10 @@ function hasCapturedCurrentTopicContentPage() {
     if (!snapshot) {
       return false;
     }
-    const contentMedia = extractCapturedPostMediaSources(snapshot.content || "").length;
+    const contentMedia = extractCapturedPostMediaSources(
+      snapshot.content,
+      snapshot.contentType
+    ).length;
     const signatureMedia = extractCapturedPostMediaSources(snapshot.signatureCode || "").length;
     return contentMedia >= contentSlots && signatureMedia >= signatureSlots;
   });
@@ -7171,7 +7181,7 @@ function recoverPendingWebVpnOpenIdCallback() {
 }
 
 function isDirectCc98Host(hostname = location.hostname) {
-  return /(?:^|\.)cc98\.org$/i.test(String(hostname || "")) || hostname === "cc98.org";
+  return /^(?:www\.)?cc98\.org$/i.test(hostname);
 }
 
 function isKnownCc98WebVpnHost(hostname = location.hostname) {
@@ -7209,8 +7219,9 @@ function shouldBootCc98Reborn() {
   }
   // On the shared gateway React may not have mounted yet. The full forum
   // mount identifies this document; a matching title in another app doesn't.
-  if (location.hostname === "webvpn.zju.edu.cn" && globalThis.CC98RebornForumRoute) {
-    return globalThis.CC98RebornForumRoute.parse(location.href)?.transport === "proxy-path";
+  if (isWebVpnHost() && globalThis.CC98RebornForumRoute) {
+    const route = globalThis.CC98RebornForumRoute.parse(location.href);
+    return Boolean(route?.transport.startsWith("proxy-"));
   }
   if (isDirectCc98Host() || isKnownCc98WebVpnHost()) {
     return true;
@@ -9335,7 +9346,7 @@ function stabilizeEmojiRendering(root = document) {
       return;
     }
     if (isNativeMessageContentNode(image)) {
-      markNativeMessageEmojiImage(image);
+      stabilizeNativeMessageImage(image);
       return;
     }
     const src = getMediaUrl(image) || image.currentSrc || image.src || "";
@@ -9931,7 +9942,10 @@ function parseInlineUbbTextNodes(root) {
         return NodeFilter.FILTER_REJECT;
       }
       const parent = node.parentElement;
-      if (!parent || parent.closest("script, style, textarea, select, button, code, pre")) {
+      if (
+        !parent ||
+        parent.closest("script, style, textarea, select, button, code, pre, .ubb-code")
+      ) {
         return NodeFilter.FILTER_REJECT;
       }
       return NodeFilter.FILTER_ACCEPT;
@@ -10287,10 +10301,38 @@ function normalizeCapturedMediaUrl(value) {
   return makeWebVpnCc98ResourceUrl(decoded);
 }
 
-function extractCapturedPostMediaSources(rawContent) {
-  const raw = String(rawContent ?? "");
+function extractCapturedPostMediaSources(rawContent, contentType = 0) {
+  let raw = String(rawContent ?? "");
   if (!raw) {
     return [];
+  }
+  // The native renderer keeps these UBB examples as text. Exclude them only
+  // from the recovery scan, before assigning any media to lazy or hidden slots.
+  if (contentType !== 1 && /\[\/(?:noubb|code)\]/i.test(raw)) {
+    const open = { noubb: [], code: [] };
+    const spans = [];
+    const tags = /\[(\/?)(noubb|code)(?:[=\s][^[\]]*)?\]/gi;
+    for (const match of raw.matchAll(tags)) {
+      const stack = open[match[2].toLowerCase()];
+      if (!match[1]) {
+        const span = { start: match.index, end: 0 };
+        stack.push(span);
+        spans.push(span);
+      } else if (stack.length) {
+        stack.pop().end = match.index + match[0].length;
+      }
+    }
+    // Walk in opening order so nested examples are skipped once and an
+    // unmatched opening tag never hides the rest of the post.
+    const parts = [];
+    let from = 0;
+    for (const { start, end } of spans) {
+      if (!end || start < from) continue;
+      parts.push(raw.slice(from, start));
+      from = end;
+    }
+    parts.push(raw.slice(from));
+    raw = parts.join("\n");
   }
   const sources = [];
   const append = (value, kind, alt = "") => {
@@ -12912,7 +12954,10 @@ function getPostItems() {
       }
       const floorNumber = getPostFloorNumber(post, index);
       const capturedPost = findCapturedTopicPostSnapshot(post, floorNumber);
-      const capturedMediaSources = extractCapturedPostMediaSources(capturedPost?.content || "");
+      const capturedMediaSources = extractCapturedPostMediaSources(
+        capturedPost?.content,
+        capturedPost?.contentType
+      );
       const capturedSignatureMediaSources = extractCapturedPostMediaSources(
         capturedPost?.signatureCode || ""
       );
@@ -13888,6 +13933,64 @@ function createSideTopbarMergedProfile(nativeEntry, profile) {
   return link;
 }
 
+const TOPBAR_ACCOUNT_STATS = [
+  ["postCount", "发帖数", "/usercenter/myposts"],
+  ["followCount", "关注数", "/usercenter/myfollowings"],
+  ["fanCount", "粉丝数", "/usercenter/myfans"],
+  ["popularity", "风评"]
+];
+
+function createTopbarAccountStats() {
+  const row = createElement("div", "cc98-rebuild-account-stats");
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "个人数据");
+  for (const [key, label, href] of TOPBAR_ACCOUNT_STATS) {
+    const item = document.createElement(href ? "a" : "span");
+    if (href) item.href = buildCc98RouteHref(href);
+    const value = createElement("strong", "", "—");
+    value.dataset.accountStat = key;
+    item.append(createElement("span", "", label), value);
+    row.append(item);
+  }
+  return row;
+}
+
+// Use the forum's own /me snapshot. Don't fetch a profile on pointer movement
+// or infer the signed-in account from the author of the page being viewed.
+function getTopbarAccountStats(name) {
+  if (!name || name === "隐私模式") return null;
+  const account = getStoredCc98UserInfo();
+  if (!account?.name || normalizeCc98AccountName(account.name) !== normalizeCc98AccountName(name)) {
+    return null;
+  }
+  try {
+    const read = readCc98AccountStorage();
+    if (read?.("showCardUser")?.replace(/^str-/, "") === "false") return null;
+    if (location.hostname !== "webvpn.zju.edu.cn") return account;
+    // On the shared gateway the verified header supplies identity only.
+    const stored = readCc98SelfProfile(read);
+    return stored?.id === String(account.id) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function syncOpenTopbarAccountStats(
+  entry = document.querySelector("#cc98-comfort-app .cc98-rebuild-side-menu-open")
+) {
+  if (!entry?.classList.contains("cc98-rebuild-side-menu-open")) return;
+  const name = entry.querySelector(".cc98-rebuild-side-topbar-profile-name")?.textContent;
+  const account = getTopbarAccountStats(name);
+  for (const node of entry.querySelectorAll(".cc98-rebuild-account-stats [data-account-stat]")) {
+    const value = account?.[node.dataset.accountStat];
+    const text =
+      Number.isSafeInteger(value) || (typeof value === "string" && /^-?\d+$/.test(value))
+        ? String(value)
+        : "—";
+    if (node.textContent !== text) node.textContent = text;
+  }
+}
+
 function createSideRailUserProfile(profile) {
   const link = createElement("a", "cc98-rebuild-side-rail-profile");
   link.href = buildCc98RouteHref("/usercenter");
@@ -13936,7 +14039,10 @@ function bindSideTopbarMergedMenuHover(nativeEntry, menu) {
   };
   const holdOpen = () => {
     cancelClose();
-    nativeEntry.classList.add("cc98-rebuild-side-menu-open");
+    if (!nativeEntry.classList.contains("cc98-rebuild-side-menu-open")) {
+      nativeEntry.classList.add("cc98-rebuild-side-menu-open");
+      syncOpenTopbarAccountStats(nativeEntry);
+    }
     setMenusHidden(false);
   };
   const scheduleClose = (respectFocus = false) => {
@@ -14059,6 +14165,7 @@ function ensureSideTopbarMergedMenu(nativeEntry) {
     });
     logout.classList.add("cc98-rebuild-side-topbar-menu-logout");
     menu.replaceChildren(profileHeader, itemGrid, logout);
+    if (profile.name !== "隐私模式") profileHeader.after(createTopbarAccountStats());
     menu.dataset.cc98MergedMenuSignature = signature;
   }
   if (sideRailMenu.dataset.cc98MergedMenuSignature !== signature) {
@@ -14079,6 +14186,7 @@ function ensureSideTopbarMergedMenu(nativeEntry) {
     });
     logout.classList.add("cc98-rebuild-side-rail-menu-item", "cc98-rebuild-side-rail-menu-logout");
     sideRailMenu.replaceChildren(profileHeader, itemList, logout);
+    if (profile.name !== "隐私模式") profileHeader.after(createTopbarAccountStats());
     sideRailMenu.dataset.cc98MergedMenuSignature = signature;
   }
   if (!existing) {
@@ -14087,6 +14195,7 @@ function ensureSideTopbarMergedMenu(nativeEntry) {
   if (!existingSideRail) {
     nativeEntry.append(sideRailMenu);
   }
+  syncOpenTopbarAccountStats(nativeEntry);
   bindSideTopbarMergedMenuHover(nativeEntry, menu);
   bindSideTopbarMergedMenuHover(nativeEntry, sideRailMenu);
 }
@@ -14548,17 +14657,43 @@ function readOpenIdBindingStateFromStorage() {
   });
 }
 
-function getOpenIdPromptAccount() {
-  if (
+function isOpenIdPromptSuppressed() {
+  return (
     !document.body ||
     isCc98LoginPath() ||
     isOpenIdAuthorizationPage() ||
     document.querySelector(".login form #loginMessage") ||
     hasRecentLogoutRedirectIntent()
-  )
-    return null;
+  );
+}
+
+function getOpenIdPromptAccount() {
+  if (isOpenIdPromptSuppressed()) return null;
   const account = getCurrentCc98WebAccount();
   return account?.userId ? account : null;
+}
+
+// Rebuilding the WebVPN top bar may replace the native username immediately
+// or leave it detached for a frame. Share one bounded grace period for the UI
+// only. A click without a mounted account must never queue an authorization.
+async function resolveOpenIdPromptAccount({ allowRemount = false } = {}) {
+  if (location.hostname === "webvpn.zju.edu.cn") {
+    while (!isOpenIdPromptSuppressed() && !hasVisibleCc98GuestLoginEntry()) {
+      const header = currentWebVpnHeaderRead();
+      if (header?.pending) {
+        await header.pending;
+      } else if (!header && allowRemount && lastOpenIdWebUid) {
+        allowRemount = false;
+        openIdHeaderRemount ??= wait(300).finally(() => {
+          openIdHeaderRemount = null;
+        });
+        await openIdHeaderRemount;
+      } else {
+        break;
+      }
+    }
+  }
+  return getOpenIdPromptAccount();
 }
 
 async function clearOpenIdBindingForCc98Logout() {
@@ -14619,23 +14754,21 @@ function dismissOpenIdBindPrompt(prompt) {
 }
 
 async function bindOpenIdForCurrentWebAccount(prompt, account) {
-  if (!accountsHaveSameCc98UserId(getOpenIdPromptAccount(), account)) {
-    dismissOpenIdBindPrompt(prompt);
+  if (!prompt.isConnected || prompt.querySelector(".cc98-rebuild-openid-bind-primary")?.disabled)
+    return;
+  const status = prompt.querySelector(".cc98-rebuild-openid-bind-status");
+  const setBusy = (busy) => {
+    prompt.querySelectorAll(".cc98-rebuild-openid-bind-actions button").forEach((button) => {
+      button.disabled = busy;
+    });
+  };
+  setBusy(true);
+  const current = await resolveOpenIdPromptAccount();
+  if (!prompt.isConnected) return;
+  if (!accountsHaveSameCc98UserId(current, account)) {
+    setBusy(false);
     void syncOpenIdBindingWithWebAccount();
     return;
-  }
-  const status = prompt?.querySelector?.(".cc98-rebuild-openid-bind-status");
-  const bindButton = prompt?.querySelector?.(".cc98-rebuild-openid-bind-primary");
-  const refreshButton = prompt?.querySelector?.(".cc98-rebuild-openid-bind-refresh");
-  const exitButton = prompt?.querySelector?.(".cc98-rebuild-openid-bind-exit");
-  if (bindButton) {
-    bindButton.disabled = true;
-  }
-  if (refreshButton) {
-    refreshButton.disabled = true;
-  }
-  if (exitButton) {
-    exitButton.disabled = true;
   }
   if (status) {
     status.textContent = "\u6b63\u5728\u6253\u5f00 CC98 OpenID \u6388\u6743\u7a97\u53e3...";
@@ -14656,15 +14789,7 @@ async function bindOpenIdForCurrentWebAccount(prompt, account) {
     window.setTimeout(() => dismissOpenIdBindPrompt(prompt), 450);
     return;
   }
-  if (bindButton) {
-    bindButton.disabled = false;
-  }
-  if (refreshButton) {
-    refreshButton.disabled = false;
-  }
-  if (exitButton) {
-    exitButton.disabled = false;
-  }
+  setBusy(false);
   if (status) {
     status.textContent = `\u7ed1\u5b9a\u5931\u8d25\uff1a${result?.error || "OpenID \u6388\u6743\u672a\u5b8c\u6210"}`;
     status.dataset.state = "error";
@@ -14697,7 +14822,8 @@ async function exitCurrentCc98AccountFromOpenIdPrompt(prompt) {
 
 async function syncOpenIdBindingWithWebAccount() {
   const check = ++openIdAccountCheck;
-  const account = getOpenIdPromptAccount();
+  const account = await resolveOpenIdPromptAccount({ allowRemount: true });
+  if (check !== openIdAccountCheck) return;
   lastOpenIdWebUid = account?.userId || "";
   if (verifiedOpenIdWebUid !== lastOpenIdWebUid) {
     verifiedOpenIdWebUid = "";
@@ -16446,6 +16572,12 @@ function restoreNativeNode(node) {
     delete node.dataset.cc98EmbeddedBlacklistHidden;
     delete node.dataset.cc98EmbeddedSettingsHidden;
   }
+  if (node.classList?.contains("cc98-rebuild-native-user-entry")) {
+    node
+      .querySelectorAll(".cc98-rebuild-side-topbar-menu, .cc98-rebuild-side-rail-menu")
+      .forEach((menu) => menu.remove());
+    node.classList.remove("cc98-rebuild-side-menu-open", "cc98-rebuild-side-menu-ready");
+  }
   if (node.classList?.contains("cc98-rebuild-native-vote")) {
     node.querySelectorAll?.(".cc98-rebuild-native-vote-button").forEach((button) => {
       button.classList.remove("cc98-rebuild-native-vote-button");
@@ -16462,6 +16594,7 @@ function restoreNativeNode(node) {
     delete node.dataset.followSymbol;
     delete node.dataset.followLabel;
   }
+  if (node === messageTitleSource) clearMessageTitleSync(node);
   if (node.classList?.contains("cc98-dm-reading")) {
     node.classList.remove("cc98-dm-reading");
     node
@@ -18086,6 +18219,7 @@ function currentWebVpnHeaderRead(force = false) {
         record.pending = null;
         if (record === webVpnHeaderRead && node.isConnected && node.textContent.trim() === label) {
           refreshNativeNotebookPanels();
+          syncOpenTopbarAccountStats();
           if (record.profile && record.profile.id !== previousId) {
             // If identity arrived after the first input, don't strand that draft.
             for (const bar of document.querySelectorAll(".cc98-rebuild-editor-draftbar")) {
@@ -24081,7 +24215,7 @@ function stabilizeNativeMessageSurfaces(source) {
       node.style.setProperty("background-image", "none", "important");
     }
   });
-  stabilizeNativeMessageEmojis(source);
+  stabilizeNativeMessageMedia(source);
   globalThis.CC98RebornPrivateMessagePins?.mount(source);
   globalThis.CC98RebornPrivateMessageTimes?.mount(source, readingAccountContext.ownerId);
 }
@@ -24175,7 +24309,7 @@ function getNativeMessageEmojiSource(image) {
   return { src: fallback, candidates: [] };
 }
 
-function markNativeMessageEmojiImage(image) {
+function stabilizeNativeMessageImage(image) {
   if (!(image instanceof HTMLImageElement) || !isNativeMessageContentNode(image)) return;
   const source = getNativeMessageEmojiSource(image);
   // Uploaded photos can have names like face.png or 123.png. Only known
@@ -24199,13 +24333,22 @@ function markNativeMessageEmojiImage(image) {
   } else {
     // React can reuse an IMG when changing conversations or replacing media.
     image.classList.remove("cc98-rebuild-inline-emoji", "cc98-rebuild-invertible-emoji");
+    if (!source || source.candidates.length || !image.closest(".message-message-wcText")) return;
+    // Keep responsive images and external hosts untouched. Reuse the forum's
+    // own file proxy for uploads, including images mounted after a chat switch.
+    const raw = image.getAttribute("src")?.trim();
+    if (!raw || (!isWebVpnHost() && !image.src.startsWith("http:"))) return;
+    if (/^(?:(?:https?:)?\/\/(?:file\.|www\.)?cc98\.org)?\/(?:static|v4-upload)\//i.test(raw)) {
+      const src = makeWebVpnCc98ResourceUrl(raw);
+      if (src && image.src !== src) image.src = src;
+    }
   }
 }
 
-function stabilizeNativeMessageEmojis(root) {
+function stabilizeNativeMessageMedia(root) {
   if (!(root instanceof Element)) return;
-  if (root instanceof HTMLImageElement) markNativeMessageEmojiImage(root);
-  root.querySelectorAll("img").forEach(markNativeMessageEmojiImage);
+  if (root instanceof HTMLImageElement) stabilizeNativeMessageImage(root);
+  root.querySelectorAll("img").forEach(stabilizeNativeMessageImage);
 }
 
 // The original editor reads selectionStart in its input handler to locate @.
@@ -25263,6 +25406,8 @@ function clearMessageTitleSync(nextSource = null) {
   if (messageTitleSource !== nextSource) globalThis.CC98RebornPrivateMessageTimes?.stop();
   messageTitleObserver?.disconnect();
   messageTitleObserver = null;
+  messageImageObserver?.disconnect();
+  messageImageObserver = null;
   if (messageTitleSource && messageTitleClickHandler) {
     messageTitleSource.removeEventListener("click", messageTitleClickHandler, true);
     messageTitleSource.removeEventListener("keydown", handlePrivateMessageContactKey);
@@ -25327,6 +25472,26 @@ function bindMessageTitleSync(source, heroTitle, heroTop) {
   source.addEventListener("click", messageTitleClickHandler, true);
   source.addEventListener("keydown", handlePrivateMessageContactKey);
 
+  // CC98 mounts UBB images with react-lazyload listening on window, not
+  // the scrolling chat pane. Wake its own loader only as a slot enters view;
+  // never replace React's nodes, change scrollTop or reveal a hidden image.
+  messageImageObserver = new IntersectionObserver((entries, observer) => {
+    if (observer !== messageImageObserver || !source.isConnected) return;
+    if (entries.some(({ isIntersecting, target }) => isIntersecting && source.contains(target))) {
+      window.dispatchEvent(new Event("scroll"));
+    }
+  });
+  const trackImages = (node, added) => {
+    if (!(node instanceof Element)) return;
+    const track = (slot) => {
+      if (!added) messageImageObserver.unobserve(slot);
+      else if (slot.closest(".message-message-wcText")) messageImageObserver.observe(slot);
+    };
+    if (node.matches(".lazyload-placeholder")) track(node);
+    node.querySelectorAll(".lazyload-placeholder").forEach(track);
+  };
+  trackImages(source, true);
+
   messageTitleObserver = new MutationObserver((records) => {
     globalThis.CC98RebornPrivateMessageTimes?.changed(records);
     // Mark newly inserted/retargeted media before the next paint. Do not merge
@@ -25334,12 +25499,16 @@ function bindMessageTitleSync(source, heroTitle, heroTop) {
     records.forEach((record) => {
       if (record.type === "attributes") {
         if (record.target instanceof HTMLSourceElement)
-          stabilizeNativeMessageEmojis(record.target.closest("picture"));
-        else markNativeMessageEmojiImage(record.target);
+          stabilizeNativeMessageMedia(record.target.closest("picture"));
+        else stabilizeNativeMessageImage(record.target);
       } else if (record.type === "childList") {
-        record.addedNodes.forEach(stabilizeNativeMessageEmojis);
+        record.removedNodes.forEach((node) => trackImages(node, false));
+        record.addedNodes.forEach((node) => {
+          trackImages(node, true);
+          stabilizeNativeMessageMedia(node);
+        });
         if (record.target instanceof Element && record.target.closest("picture"))
-          stabilizeNativeMessageEmojis(record.target.closest("picture"));
+          stabilizeNativeMessageMedia(record.target.closest("picture"));
       }
     });
     scheduleTitleSync();
@@ -29446,7 +29615,10 @@ function stabilizeUserProfileStats(router) {
     });
   };
 
-  router.querySelectorAll(".user-profile #userGenderAndBirthday").forEach((grid) => {
+  // Public profiles reuse this id for a restriction notice above the introduction.
+  // Only the actual statistics grid contains labelled fields.
+  const statGridSelector = "#userGenderAndBirthday:has(> p > .user-profile-info)";
+  router.querySelectorAll(`.user-profile ${statGridSelector}`).forEach((grid) => {
     if (!(grid instanceof HTMLElement)) {
       return;
     }
@@ -29480,7 +29652,7 @@ function stabilizeUserProfileStats(router) {
     value.classList.add("cc98-rebuild-profile-stat-value");
     row.style.setProperty("margin", "0", "important");
     row.style.setProperty("margin-right", "0", "important");
-    const grid = row.closest(".user-profile")?.querySelector("#userGenderAndBirthday");
+    const grid = row.closest(".user-profile")?.querySelector(statGridSelector);
     if (!(grid instanceof HTMLElement) || row.parentElement === grid) {
       return;
     }
@@ -29966,6 +30138,11 @@ function bindProfileBlankSave(router) {
   profileBlankSaveBinding = { submit, stop };
 }
 
+function prepareProfileConfigControls(router) {
+  router.querySelectorAll(".user-center-config-avatar").forEach(bindProfileAvatarPicker);
+  stabilizeProfileSignatureToolbar(router);
+}
+
 function stabilizeNativeUserCenter(router) {
   globalThis.CC98RebornTransferRecipients?.mount(router);
   globalThis.CC98RebornBulkGiftUI?.mount(router);
@@ -29975,12 +30152,11 @@ function stabilizeNativeUserCenter(router) {
   ) {
     return false;
   }
-  router.querySelectorAll(".user-center-config-avatar").forEach(bindProfileAvatarPicker);
+  prepareProfileConfigControls(router);
   stabilizeUserCenterFavoriteActions(router);
   globalThis.CC98RebornFavoriteShare?.mount(router);
   globalThis.CC98RebornImageFavorites?.mount(router);
   stabilizeUserCenterSearchButtons(router);
-  stabilizeProfileSignatureToolbar(router);
   bindProfileBlankSave(router);
   stabilizeUserProfileStats(router);
   globalThis.CC98RebornUserNotes?.mount(router);
@@ -29994,6 +30170,7 @@ function stabilizeNativeUserCenter(router) {
 function bindNativeUserCenterStabilizer(router) {
   if (!router) return;
   if (nativeUserCenterStabilizers.has(router)) {
+    if (router.querySelector(".user-center-config")) prepareProfileConfigControls(router);
     globalThis.CC98RebornTransferRecipients?.mount(router);
     globalThis.CC98RebornBulkGiftUI?.mount(router);
     return;
@@ -30011,6 +30188,7 @@ function bindNativeUserCenterStabilizer(router) {
     userCenterStabilizeTimer = window.setTimeout(() => {
       if (!router.isConnected) {
         userCenterObserver.disconnect();
+        nativeUserCenterStabilizers.delete(router);
         return;
       }
       eagerUserCenterImages(router);
@@ -30019,7 +30197,21 @@ function bindNativeUserCenterStabilizer(router) {
       }
     }, delay);
   };
-  const userCenterObserver = new MutationObserver(() => scheduleUserCenterStabilize());
+  const userCenterObserver = new MutationObserver((records) => {
+    // React replaces the active page inside the same router. Prepare its controls
+    // before the first paint, not after the general 80 ms mutation debounce.
+    if (
+      records.some(
+        ({ target, addedNodes }) =>
+          addedNodes.length &&
+          (target === router || target.classList?.contains("user-center-config"))
+      ) &&
+      router.querySelector(".user-center-config")
+    ) {
+      prepareProfileConfigControls(router);
+    }
+    scheduleUserCenterStabilize();
+  });
   userCenterObserver.observe(router, {
     childList: true,
     subtree: true,
@@ -34376,6 +34568,7 @@ function renderRebuiltUi(options = {}) {
     return;
   }
   if ((!lastSettings.enabled || !lastSettings.rebuildUi) && !isRebornManagementRoute()) {
+    if (messageTitleSource) clearMessageTitleSync();
     delete document.documentElement.dataset.cc98ComfortLoadingShell;
     if (existing) {
       legacyQuoteGuardObserver?.disconnect();
@@ -36005,6 +36198,7 @@ function initializeNormalPageDom() {
       )
     ) {
       checkForOpenIdAccountChange();
+      syncOpenTopbarAccountStats();
       syncAutoSignIn();
     }
   });
@@ -36267,7 +36461,7 @@ globalThis.CC98RebornFavoriteShare?.configure({
   enabled: () => lastSettings?.enabled !== false
 });
 
-if (location.hostname !== "account.cc98.org") {
+if (isDirectCc98Host() || isWebVpnHost()) {
   armInitialRebuildTransitionVeil();
   if (!recoverPendingWebVpnOpenIdCallback() && !isOpenIdAuthorizationPage()) {
     bootNormalPage();

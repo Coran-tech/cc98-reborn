@@ -1,5 +1,5 @@
 (() => {
-  if (location.hostname === "account.cc98.org") return;
+  if (location.hostname.endsWith(".cc98.org") && location.hostname !== "www.cc98.org") return;
   if (
     window.top &&
     window.top !== window &&
@@ -974,6 +974,105 @@
     sendMentionReply(record, record.id, { from, kind: "result", ...result, ...page });
   });
 
+  // Both native topic lists replace everything from the first duplicate ID
+  // onward and use the resulting length as their next offset. If new threads
+  // pushed a whole page across that offset, this deletes the tail and walks
+  // backwards. Keep the server cursor independent of the visible unique rows.
+  const topicPageOwners = new WeakMap();
+
+  function mergeTopicPage(page, update) {
+    const previous = page.data;
+    const next = update.data;
+    // Native concat keeps the old objects up to the start of the new batch.
+    const start = next.findIndex((item, index) => item !== previous[index]);
+    if (start < 0 || next.length - start > page.size) return update;
+    const incoming = next.slice(start);
+    if (start < previous.length && previous[start]?.id !== incoming[0]?.id) return update;
+    if (incoming.some((item) => !item?.id) || previous.some((item) => !item?.id)) return update;
+    const rows = new Map(previous.map((item) => [item.id, item]));
+    for (const item of incoming) rows.set(item.id, item);
+    // The forum caches the same freshly concatenated array after setState.
+    // Correct that copy as well, without mutating the previous React state.
+    next.splice(0, next.length, ...rows.values());
+    return { ...update, from: page.from + incoming.length };
+  }
+
+  function topicPagePath(owner) {
+    if (/\/newTopics\/?$/i.test(location.pathname))
+      return owner.mediaOnly ? "/topic/new-media" : "/topic/new";
+    const id = owner.props.id;
+    if (id === -1) return "/me/followee/topic";
+    if (id === -2) return "/topic/me/favorite";
+    if (id === 0) return "/me/custom-board/topic";
+    return "/board/" + id + "/topic";
+  }
+
+  function watchTopicPage(value, method) {
+    if (
+      method !== "GET" ||
+      !/[?&]from=[1-9]/.test(value) ||
+      !/\/(?:newTopics|focus(?:\/(?:board|user|favorite))?)\/?$/i.test(location.pathname) ||
+      !document.querySelector('#cc98-comfort-app [data-feed-kind="topics"]')
+    )
+      return;
+    const url = new URL(value, location.href);
+    if (
+      url.origin !== location.origin &&
+      url.hostname !== "api.cc98.org" &&
+      !(isWebVpnHost() && isWebVpnHost(url.hostname))
+    )
+      return;
+    const from = Number(url.searchParams.get("from"));
+    const size = Number(url.searchParams.get("size"));
+    if (!Number.isInteger(size) || size < 1 || size > 20) return;
+    const source = document.querySelector(".focus-topic-topicArea");
+    for (let fiber = getReactFiber(source); fiber; fiber = fiber.return) {
+      const owner = fiber.stateNode;
+      if (
+        typeof owner?.handleFetchNewTopics !== "function" ||
+        typeof owner.setState !== "function" ||
+        owner.isLoadable !== false ||
+        owner.state?.from !== from ||
+        !Array.isArray(owner.state.data)
+      )
+        continue;
+      const path = topicPagePath(owner);
+      if (url.pathname !== path && !(isWebVpnHost() && url.pathname === MENTION_API_MOUNT + path))
+        return;
+      if (!topicPageOwners.has(owner)) {
+        const setState = owner.setState;
+        owner.setState = function (update, callback) {
+          const page = topicPageOwners.get(this);
+          // Only the native append calls setState with an unlock callback;
+          // initial loads, explicit refreshes and filter changes replace rows.
+          if (
+            page &&
+            typeof callback === "function" &&
+            Array.isArray(update?.data) &&
+            update.data !== this.state.data &&
+            update.data !== page.data &&
+            !Object.isFrozen(update.data) &&
+            update.from === update.data.length
+          ) {
+            topicPageOwners.set(this, null);
+            if (this.state.data !== page.data || topicPagePath(this) !== page.path) {
+              // An old request finished after the selected board changed.
+              const current = this.state.data === page.data ? [] : this.state.data;
+              update.data.splice(0, update.data.length, ...current);
+              return setState.call(this, {}, callback);
+            }
+            if (document.querySelector('#cc98-comfort-app [data-feed-kind="topics"]')) {
+              update = mergeTopicPage(page, update);
+            }
+          }
+          return setState.call(this, update, callback);
+        };
+      }
+      topicPageOwners.set(owner, { data: owner.state.data, path, from, size });
+      return;
+    }
+  }
+
   const nativeFetch = window.fetch;
   if (typeof nativeFetch === "function") {
     window.fetch = async function monitoredFetch(input, init) {
@@ -984,6 +1083,11 @@
       const topicContentRequest = classifyTopicContentRequest(requestUrl, requestMethod);
       const mentions = findMentionInvocations(requestUrl, requestMethod);
       const trace = traceRequestFor(requestUrl, requestMethod);
+      try {
+        watchTopicPage(requestUrl, requestMethod);
+      } catch {
+        // Leave the native request untouched if the forum's list implementation changes.
+      }
       const requestId = requestKind ? ++submitRequestSequence : 0;
       if (requestKind) {
         reportSubmitStart({

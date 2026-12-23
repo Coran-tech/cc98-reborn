@@ -295,6 +295,9 @@ async function checkChromeStoreUpdateChannel() {
 async function checkAccountSiteIsolation() {
   const { api, context } = loadBackground();
   const { chrome } = context;
+  context.CC98RebornForumRoute = require("../src/forum-route.js");
+  const vpn =
+    "https://webvpn.zju.edu.cn/https/77726476706e69737468656265737421e7e056d22433310830079bab/";
   const accountUrl = "https://account.cc98.org/register";
   const popup = { id: chrome.runtime.id, url: chrome.runtime.getURL("/popup.html") };
   const clear = { type: "CC98_REBORN_CLEAR_CC98_SITE_DATA" };
@@ -309,7 +312,11 @@ async function checkAccountSiteIsolation() {
       { id: 1, url: "https://www.cc98.org/" },
       { id: 2, url: accountUrl },
       { id: 3, url: "http://account.cc98.org/" },
-      { id: 4, url: "https://www.cc98.org/topic/1", pendingUrl: accountUrl }
+      { id: 4, url: "https://www.cc98.org/topic/1", pendingUrl: accountUrl },
+      { id: 5, url: "https://card.cc98.org/" },
+      { id: 6, url: "https://www.cc98.org/", pendingUrl: "https://gaming.cc98.org/" },
+      { id: 7, url: "https://webvpn.zju.edu.cn/https/library/" },
+      { id: 8, url: vpn }
     ]);
   chrome.tabs.reload = (id, _options, callback) => {
     reloaded.push(id);
@@ -320,8 +327,11 @@ async function checkAccountSiteIsolation() {
     (await dispatch(api, clear, forumSender(accountUrl))).error,
     "untrusted-sender"
   );
-  assert.strictEqual((await dispatch(api, clear, popup)).reloadedTabs, 1);
-  assert.deepStrictEqual(reloaded, [1]);
+  for (const url of ["https://card.cc98.org/", "https://gaming.cc98.org/"]) {
+    assert.strictEqual((await dispatch(api, clear, forumSender(url))).error, "untrusted-sender");
+  }
+  assert.strictEqual((await dispatch(api, clear, popup)).reloadedTabs, 2);
+  assert.deepStrictEqual(reloaded, [1, 8]);
   assert.strictEqual((await dispatch(api, { type: "CC98_REBORN_OPENID_LOGOUT" }, popup)).ok, true);
   assert.strictEqual(cleanups.length, 2);
   assert.ok(cleanups[0].origins.includes("https://www.cc98.org"));
@@ -359,7 +369,12 @@ async function run() {
     ),
     false
   );
-  assert.strictEqual(frame.trustedAncestors(["https://openid.cc98.org"], EXTENSION_ORIGIN), false);
+  for (const host of ["openid", "account", "card", "gaming"]) {
+    assert.strictEqual(
+      frame.trustedAncestors(["https://" + host + ".cc98.org"], EXTENSION_ORIGIN),
+      false
+    );
+  }
   assert.strictEqual(frame.isTrustedClick({ isTrusted: true, button: 0 }), true);
   assert.strictEqual(frame.isTrustedClick({ isTrusted: false, button: 0 }), false);
   console.log("extension-frame: ok");
@@ -445,6 +460,12 @@ async function run() {
   assert.strictEqual(saved.ok, true);
   assert.strictEqual(downloads.length, 1);
   assert.strictEqual(downloads[0].url, "https://www.cc98.org/file/a.zip");
+  const media = await dispatch(
+    api,
+    { type: "CC98_REBORN_DOWNLOAD_FILE", url: "https://file.cc98.org/v4-upload/p/a.png" },
+    forumSender("https://www.cc98.org/topic/1")
+  );
+  assert.strictEqual(media.ok, true);
 
   const cleared = await dispatch(
     api,

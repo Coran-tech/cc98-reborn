@@ -4,7 +4,7 @@
 
 主要目标：让 CC98 的页面更统一、更清爽，也顺手补上一些日常浏览真正用得上的便利功能。扩展会在浏览器本地读取原页面已经加载的内容，构建新的阅读界面；发帖、回复、上传、收藏、评分、关注、私信等关键操作则尽量继续调用原站逻辑。
 
-当前扩展版本：`1.0.4`
+当前扩展版本：`1.0.5`
 
 [Chrome 应用商店](https://chromewebstore.google.com/detail/cc98-reborn/njfhkgjkndlmegmocgdmlmkddifagafk) ·
 [GitHub 手动安装包](https://github.com/Coran-tech/cc98-reborn/releases) ·
@@ -250,7 +250,7 @@
 - 绑定或退出 CC98 OpenID。
 - 检查更新、查看项目信息或清理 CC98 站点数据。
 
-页面顶栏中的“同步”不是普通的浏览器刷新：它会重新读取原页面目前已经加载的内容，并同步到重构 UI。
+将鼠标悬停在导航栏头像上，可查看发帖数、关注数、粉丝数和风评。点击前三项可分别打开「我的回复」「关注用户」和「我的粉丝」。
 
 新帖页试验性地按需挂载视口附近的卡片和图片。需要浏览器页内查找时，可在“浏览方式”中点“显示全部”；再点“恢复按需显示”切回。已加载的帖子数据保留，原站列表不删除。
 
@@ -322,7 +322,7 @@ pnpm run build:chrome-store
 .\scripts\package-extension.ps1 -ChromeStore
 ```
 
-以 `1.0.4` 为例，手动安装包是 `dist/cc98-reborn-1.0.4.zip`，商店提交包是 `dist/cc98-reborn-1.0.4-chrome.zip`。同名解压目录可分别在独立的浏览器配置中测试。
+以 `1.0.5` 为例，手动安装包是 `dist/cc98-reborn-1.0.5.zip`，商店提交包是 `dist/cc98-reborn-1.0.5-chrome.zip`。同名解压目录可分别在独立的浏览器配置中测试。
 
 测试构建先运行 `pnpm build`，再运行 `./scripts/package-extension.ps1 -PreRelease`（也接受 `-TestBuild`），可用 `-Build xxx` 指定编号。版本显示为 `pre-release <版本> (build <编号>)`，固定输出到 `dist/cc98-reborn-beta/` 和 `dist/cc98-reborn-beta.zip`，在扩展管理页重载即可试用新构建。
 

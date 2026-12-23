@@ -58,15 +58,20 @@ const CC98_SITE_DATA_ORIGINS = [
 const CC98_OPENID_SESSION_ORIGINS = ["https://openid.cc98.org", "http://openid.cc98.org"];
 const CC98_TAB_URL_PATTERNS = [
   "*://cc98.org/*",
-  "*://*.cc98.org/*",
-  "*://www-cc98-org-s.webvpn.zju.edu.cn/*",
-  "*://*.webvpn.zju.edu.cn/*"
+  "*://www.cc98.org/*",
+  "https://www-cc98-org-s.webvpn.zju.edu.cn/*",
+  "https://webvpn.zju.edu.cn/*"
 ];
 let openIdProfileRefreshPromise = null;
 let pendingOpenIdWebVpnFlow = null;
 let openIdWebVpnCallbackPromise = null;
 
 function isDirectForumHost(hostname) {
+  return hostname === "cc98.org" || hostname === "www.cc98.org";
+}
+
+// An attachment can be served by a subdomain that isn't a forum document.
+function isCc98DownloadHost(hostname) {
   return (
     (hostname === "cc98.org" || hostname.endsWith(".cc98.org")) &&
     hostname !== "openid.cc98.org" &&
@@ -120,7 +125,7 @@ function isAllowedDownloadUrl(target, senderUrl) {
   if (target.username || target.password) return false;
   if (target.origin === senderUrl.origin && isForumDocumentUrl(target)) return true;
   if (target.protocol !== "https:" || target.port) return false;
-  return isDirectForumHost(target.hostname) && isForumDocumentUrl(senderUrl);
+  return isCc98DownloadHost(target.hostname) && isForumDocumentUrl(senderUrl);
 }
 
 const PRIVILEGED_UI_MESSAGES = new Set([
@@ -195,14 +200,6 @@ function removeBrowsingData(options, dataTypes) {
   });
 }
 
-function isCc98AccountSiteUrl(value) {
-  try {
-    return new URL(value).hostname === "account.cc98.org";
-  } catch {
-    return false;
-  }
-}
-
 function queryCc98Tabs() {
   return new Promise((resolve) => {
     chrome.tabs.query({ url: CC98_TAB_URL_PATTERNS }, (tabs) => {
@@ -213,7 +210,9 @@ function queryCc98Tabs() {
       resolve(
         Array.isArray(tabs)
           ? tabs.filter(
-              (tab) => !isCc98AccountSiteUrl(tab.url) && !isCc98AccountSiteUrl(tab.pendingUrl)
+              (tab) =>
+                isCc98WebPageTabUrl(tab.url) &&
+                (!tab.pendingUrl || isCc98WebPageTabUrl(tab.pendingUrl))
             )
           : []
       );
@@ -290,7 +289,7 @@ function isCc98WebPageTabUrl(value) {
     const url = new URL(value || "");
     return (
       /^(?:www\.)?cc98\.org$/i.test(url.hostname) ||
-      /(?:^|\.)webvpn\.zju\.edu\.cn$/i.test(url.hostname)
+      Boolean(globalThis.CC98RebornForumRoute?.parse(url)?.transport.startsWith("proxy-"))
     );
   } catch {
     return false;

@@ -22,7 +22,7 @@
     interrupted: "读取中断"
   };
   const ALLOWED = new Set(
-    "p div span b strong i em u s del strike sub sup br hr h1 h2 h3 h4 h5 h6 blockquote pre code ul ol li table thead tbody tfoot tr td th caption figure figcaption details summary font a img video audio source".split(
+    "article p div span b strong i em u s del strike sub sup br hr h1 h2 h3 h4 h5 h6 blockquote pre code ul ol li table thead tbody tfoot tr td th caption figure figcaption details summary font a img video audio source".split(
       " "
     )
   );
@@ -193,17 +193,45 @@
     pieces.push(html.slice(last));
     return pieces.join("");
   }
-  function fontPresentation(source, target) {
-    if (source.localName !== "font") return;
+  function applyTextPresentation(source, target) {
     const values = new Map();
-    if (source.hasAttribute("color")) values.set("color", source.getAttribute("color"));
-    if (source.hasAttribute("face")) values.set("font-family", source.getAttribute("face"));
-    const size = Number(source.getAttribute("size"));
-    if (Number.isInteger(size) && size >= 1 && size <= 7)
-      values.set("font-size", [10, 13, 16, 18, 24, 32, 48][size - 1] + "px");
+    if (source.localName === "font") {
+      if (source.hasAttribute("color")) values.set("color", source.getAttribute("color"));
+      if (source.hasAttribute("face")) values.set("font-family", source.getAttribute("face"));
+      const size = Number(source.getAttribute("size"));
+      if (Number.isInteger(size) && size >= 1 && size <= 7)
+        values.set("font-size", [10, 13, 16, 18, 24, 32, 48][size - 1] + "px");
+    }
+    // CC98 stores line breaks as text in an article and most UBB formatting on spans.
+    // Recover only individual checked declarations, never a source style attribute.
+    if (
+      source.localName === "article" ||
+      source.classList.contains("cc98-rebuild-signature-content")
+    )
+      target.style.whiteSpace = "pre-wrap";
+    if (source.classList.contains("ubb-code")) {
+      target.style.whiteSpace = "pre-wrap";
+      target.style.fontFamily = "Consolas, monospace";
+      target.style.tabSize = "2";
+      target.style.backgroundColor = "var(--cc98-comfort-surface-2)";
+    }
+    if (source.hasAttribute("align")) values.set("text-align", source.getAttribute("align"));
+    const style = source.getAttribute("data-cc98-archive-style");
+    if (style && style.length <= 4096 && !/url\s*\(|expression\s*\(|@import/i.test(style)) {
+      for (const declaration of style.split(";")) {
+        const colon = declaration.indexOf(":");
+        if (colon < 1) continue;
+        const key = declaration.slice(0, colon).trim().toLowerCase();
+        const value = declaration
+          .slice(colon + 1)
+          .replace(/!\s*important\s*$/i, "")
+          .trim();
+        values.set(key, value);
+      }
+    }
     for (const [property, value] of values) {
       let allowed = false;
-      if (property === "color")
+      if (property === "color" || property === "text-decoration-color")
         allowed =
           /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d\s.,%+\-/degturnrad]*\))$/i.test(value) &&
           CSS.supports("color", value);
@@ -218,9 +246,26 @@
               ? number >= 8 && number <= 48
               : match[2] === "%"
                 ? number >= 50 && number <= 300
-                : number >= 0.5 && number <= 3;
+                : number >= (match[2] === "rem" ? 0.33 : 0.5) && number <= 3;
+          // Bound nested relative sizes (e.g. imported [size] inside [size]).
+          if (allowed && (match[2] === "em" || match[2] === "%")) {
+            target.style.fontSize = (match[2] === "%" ? number / 100 : number) + "rem";
+            continue;
+          }
         }
       }
+      if (property === "font-style") allowed = /^(normal|italic|oblique)$/i.test(value);
+      if (property === "font-weight") allowed = /^(normal|bold|[1-9]00)$/i.test(value);
+      if (property === "text-align") {
+        allowed = /^(left|center|right|justify|start|end)$/i.test(value);
+        if (allowed && source.localName === "span") target.style.display = "block";
+      }
+      if (property === "text-decoration" || property === "text-decoration-line")
+        allowed = /^(underline|line-through)(\s+(underline|line-through))?$/i.test(value);
+      if (property === "white-space")
+        allowed = /^(pre-wrap|pre-line|break-spaces|normal)$/i.test(value);
+      if (property === "display" && source.localName === "div" && value === "inline")
+        allowed = true; // Native emoji wrappers.
       if (allowed) target.style.setProperty(property, value);
     }
   }
@@ -671,7 +716,7 @@
           if (Number.isSafeInteger(value) && value > 0 && value < 100000) out.start = value;
         }
         if (source.hasAttribute("title")) out.title = source.getAttribute("title").slice(0, 500);
-        fontPresentation(source, out);
+        applyTextPresentation(source, out);
       }
       for (const child of source.childNodes) out.append(walk(child, depth + 1));
       return out;
