@@ -30,6 +30,8 @@
           query: job.query,
           includeQuotes: job.includeQuotes,
           phase: job.phase,
+          confirmed: job.confirmed,
+          unseen: job.unseen,
           maxPage: job.maxPage,
           refreshing: job.refreshing
         })
@@ -44,6 +46,8 @@
       includeQuotes,
       maxPage: Math.max(1, info.maxKnown || 1),
       phase: "idle",
+      confirmed: false,
+      unseen: false,
       pages: new Map(),
       matches: new Map(),
       revealed: new Set(),
@@ -97,32 +101,16 @@
     }
     return "";
   }
-  function searchableText(record, includeQuotes) {
+  function searchableText(record) {
     // Template content is inert: indexing never loads embedded media or runs
     // handlers, and literal queries only become text/mark nodes in the UI.
-    let cached = textCache.get(record);
-    if (!cached || cached.html !== record.contentHtml) {
-      cached = { html: record.contentHtml, values: new Map() };
-      textCache.set(record, cached);
-    }
-    if (cached.values.has(includeQuotes)) return cached.values.get(includeQuotes);
+    const cached = textCache.get(record);
+    if (cached && cached.html === record.contentHtml) return cached;
     const template = document.createElement("template");
     template.innerHTML = record.contentHtml;
     template.content
       .querySelectorAll("script, style, iframe, object, embed, button")
       .forEach((item) => item.remove());
-    if (!includeQuotes)
-      template.content
-        .querySelectorAll(
-          "blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote, div[style]"
-        )
-        .forEach((item) => {
-          if (
-            item.matches("blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote") ||
-            runtime.isLegacyQuoteStyle(item.getAttribute("style"), "")
-          )
-            item.remove();
-        });
     template.content.querySelectorAll("img").forEach((image) => {
       const token = imageEmotion(image);
       if (token) image.replaceWith(document.createTextNode(token));
@@ -130,19 +118,31 @@
     template.content
       .querySelectorAll("p, br, div, li, blockquote, pre, tr, td, th, h1, h2, h3, h4")
       .forEach((item) => item.after(document.createTextNode(" ")));
-    const text = (template.content.textContent || "").replace(/\s+/g, " ").trim();
-    cached.values.set(includeQuotes, text);
-    return text;
+    const extract = () => (template.content.textContent || "").replace(/\s+/g, " ").trim();
+    const full = extract();
+    const quoteSelector = "blockquote, .cc98-rebuild-quote-box, .cc98-rebuild-legacy-quote";
+    let hasQuotes = false;
+    template.content.querySelectorAll(quoteSelector + ", div[style]").forEach((item) => {
+      if (
+        item.matches(quoteSelector) ||
+        runtime.isLegacyQuoteStyle(item.getAttribute("style"), "")
+      ) {
+        hasQuotes = true;
+        item.remove();
+      }
+    });
+    const index = { html: record.contentHtml, text: hasQuotes ? extract() : full, full };
+    textCache.set(record, index);
+    return index;
   }
   function indexPage(task, page, result) {
     task.pages.set(page, result);
     task.maxPage = Math.max(task.maxPage, result.maxPage || page);
-    for (const [floor] of task.matches)
-      if (Math.ceil(floor / 10) === page) task.matches.delete(floor);
+    for (let floor = (page - 1) * 10 + 1; floor <= page * 10; floor++) task.matches.delete(floor);
     if (!task.query) return;
     const query = task.query.toLocaleLowerCase();
     for (const record of result.records) {
-      const text = searchableText(record, task.includeQuotes);
+      const { text, full } = searchableText(record);
       const at = text.toLocaleLowerCase().indexOf(query);
       if (at >= 0) {
         task.matches.set(Number(record.floor), { record, text, at });
@@ -153,16 +153,58 @@
       const uid = /^匿名(?:\s|$)/.test(record.user || "") ? "" : String(record.uid || "");
       const author = [record.user || "", uid ? `UID ${uid}` : ""].filter(Boolean).join(" · ");
       const authorAt = author.toLocaleLowerCase().indexOf(query);
-      if (authorAt >= 0)
+      if (authorAt >= 0) {
         task.matches.set(Number(record.floor), {
           record,
           text: `用户：${author}${text ? ` · ${text}` : ""}`,
           at: authorAt + 3
         });
+      } else if (task.includeQuotes && text !== full) {
+        const match = full.toLocaleLowerCase().indexOf(query);
+        if (match < 0) continue;
+        // Preserve searches for metadata itself; collapse the usual native
+        // reference header only if the hit remains visible in the excerpt.
+        const brief = full.replace(
+          /以下是引用\s*(\d+)\s*楼[：:][^<>]{0,100}?的发言[：:]\s*(?:>>\s*查看原帖\s*<<)?/g,
+          "引用 #$1 · "
+        );
+        const briefAt = brief.toLocaleLowerCase().indexOf(query);
+        task.matches.set(Number(record.floor), {
+          record,
+          text: briefAt < 0 ? full : brief,
+          at: briefAt < 0 ? match : briefAt,
+          quoteOnly: true
+        });
+      }
     }
   }
-  function captureCached(task, reader) {
-    for (const [page, result] of reader.cachedPages()) indexPage(task, page, result);
+  function readAvailable(task) {
+    const reader = globalThis.CC98RebornConversation.createReader(
+      { topicId: task.topicId, maxKnown: task.maxPage },
+      { capture: !task.refreshing }
+    );
+    try {
+      for (const [page, result] of reader.cachedPages()) {
+        if (task.pages.get(page) !== result) indexPage(task, page, result);
+      }
+      if (task.phase === "complete" && task.pages.size < task.maxPage) task.phase = "paused";
+    } finally {
+      reader.dispose();
+    }
+  }
+  function filterReadPages(query, includeQuotes) {
+    if (job.query !== query || job.includeQuotes !== includeQuotes) job.confirmed = false;
+    job.query = query;
+    job.includeQuotes = includeQuotes;
+    job.matches.clear();
+    job.shown = 100;
+    job.error = "";
+    for (const [page, result] of job.pages) indexPage(job, page, result);
+    job.phase = job.pages.size < job.maxPage ? "paused" : "complete";
+    if (job.phase === "complete") job.refreshing = false;
+    view.results.scrollTop = 0;
+    save();
+    render();
   }
   function pause(task = job) {
     if (!task || task.phase !== "running") return;
@@ -178,7 +220,7 @@
     task.phase = "running";
     task.error = "";
     task.refreshing = refresh || task.refreshing;
-    task.pages.clear();
+    if (refresh) task.pages.clear();
     task.matches.clear();
     task.shown = 100;
     try {
@@ -186,7 +228,8 @@
         { topicId: task.topicId, maxKnown: task.maxPage },
         { refresh, capture: !task.refreshing }
       );
-      captureCached(task, task.reader);
+      for (const [page, result] of task.reader.cachedPages()) task.pages.set(page, result);
+      for (const [page, result] of task.pages) indexPage(task, page, result);
       save();
       render();
       for (let page = 1; page <= task.maxPage; page++) {
@@ -201,6 +244,8 @@
       if (task !== job || epoch !== task.epoch) return;
       task.phase = "complete";
       task.refreshing = false;
+      task.confirmed = false;
+      task.unseen = !view;
       if (!view)
         runtime.showRebuiltTransientToast(null, `全文搜索完成：找到 ${task.matches.size} 个楼层`);
     } catch (error) {
@@ -217,6 +262,14 @@
     }
   }
   function addSnippet(container, text, query, at) {
+    // Replace codes only outside highlighted spans. The raw code remains
+    // searchable, and no external images are loaded to render results.
+    const plain = (part) =>
+      document.createTextNode(
+        part
+          .replace(/\[([\w:]+)\]/g, (token, code) => (emotionCode.test(code) ? "[表情]" : token))
+          .replace(/(?:\[表情\]){2,}/g, (sequence) => `[表情]×${sequence.length / 4}`)
+      );
     const start = Math.max(0, at - 45),
       end = Math.min(text.length, at + query.length + 100);
     const excerpt = text.slice(start, end),
@@ -227,55 +280,93 @@
       found;
     while ((found = lower.indexOf(needle, cursor)) >= 0 && needle) {
       container.append(
-        document.createTextNode(excerpt.slice(cursor, found)),
+        plain(excerpt.slice(cursor, found)),
         node("mark", "", excerpt.slice(found, found + needle.length))
       );
       cursor = found + needle.length;
     }
-    container.append(
-      document.createTextNode(excerpt.slice(cursor) + (end < text.length ? "…" : ""))
-    );
+    container.append(plain(excerpt.slice(cursor) + (end < text.length ? "…" : "")));
   }
-  function render() {
-    document.querySelectorAll(".cc98-topic-search-entry").forEach((button) => {
-      const same = job?.topicId === button.dataset.topicId && job?.scope === runtime.accountScope();
-      const busy = same && job.phase === "running";
-      // A changing counter must not widen/wrap the foreground toolbar.
-      if (button.textContent !== "全文搜索") button.textContent = "全文搜索";
-      button.title = busy
+  function updateEntry(button) {
+    const same = job?.topicId === button.dataset.topicId && job?.scope === runtime.accountScope();
+    const phase = same ? job.phase : "idle";
+    let label = "全文搜索";
+    if (phase === "running") {
+      const progress =
+        job.maxPage < 100
+          ? `${job.pages.size}/${job.maxPage}`
+          : `${Math.floor((job.pages.size / job.maxPage) * 100)}%`;
+      label = `搜索中 ${progress}`;
+    } else if (phase === "paused") label = "搜索已暂停";
+    else if (phase === "error") label = "搜索中断";
+    else if (phase === "complete" && job.unseen) {
+      label = `完成 · ${job.matches.size > 999 ? "999+" : job.matches.size} 条`;
+    }
+    if (button.textContent !== label) button.textContent = label;
+    button.title =
+      phase === "running"
         ? `全文搜索：已读 ${job.pages.size}/${job.maxPage} 页`
-        : same && job.phase === "complete"
+        : phase === "complete"
           ? `全文搜索：找到 ${job.matches.size} 个楼层`
-          : "全文搜索";
-      button.dataset.searchRunning = String(Boolean(busy));
-      button.setAttribute("aria-busy", String(Boolean(busy)));
-      button.setAttribute("aria-label", "全文搜索");
-    });
-    if (!view || !job || view.topicId !== job.topicId) return;
+          : label;
+    button.dataset.searchRunning = String(phase === "running");
+    button.setAttribute("aria-busy", String(phase === "running"));
+    button.setAttribute("aria-label", label === "全文搜索" ? label : "全文搜索：" + label);
+  }
+  function draftQuery() {
+    return view.input.value.replace(/\s+/g, " ").trim();
+  }
+  function renderControls() {
     const busy = job.phase === "running";
+    const dirty = job.query && draftQuery() !== job.query;
     view.input.disabled = busy;
     view.quotes.disabled = busy;
     view.action.textContent = busy
       ? "暂停搜索"
       : job.phase === "idle"
         ? "开始搜索"
-        : job.phase === "complete"
+        : job.phase === "complete" || dirty
           ? "重新搜索"
-          : "继续搜索";
-    view.background.hidden = !busy;
+          : `继续搜索（剩余 ${job.maxPage - job.pages.size} 页）`;
+    view.background.disabled = !busy;
     view.refresh.disabled = busy || !job.query;
-    view.status.textContent =
+    const progress = `已读 ${job.pages.size}/${job.maxPage} 页`;
+    const found = `找到 ${job.matches.size} 个楼层`;
+    const phase = busy
+      ? "搜索中"
+      : job.phase === "complete"
+        ? "搜索完成"
+        : job.phase === "error"
+          ? "读取中断"
+          : "已暂停";
+    const summary =
       job.phase === "idle"
         ? "支持正文关键词、用户名 / UID 和 [ac01] 等表情编号，搜索本帖所有楼层。"
-        : `${busy ? "搜索中" : job.phase === "complete" ? "搜索完成" : job.phase === "error" ? "读取中断" : "已暂停"} · 已读 ${job.pages.size}/${job.maxPage} 页 · 找到 ${job.matches.size} 个楼层`;
+        : job.phase === "paused" || job.phase === "error"
+          ? `${phase} · 仅在${progress}中${found}`
+          : `${phase} · ${progress} · ${found}`;
+    view.status.textContent = dirty ? `以下为「${job.query}」的结果 · ${summary}` : summary;
     view.progress.max = job.maxPage;
     view.progress.value = job.pages.size;
     view.progress.hidden = job.phase === "idle";
     view.error.textContent = job.error;
     view.error.hidden = !job.error;
+  }
+  function render() {
+    document.querySelectorAll(".cc98-topic-search-entry").forEach(updateEntry);
+    if (!view || !job || view.topicId !== job.topicId) return;
+    const busy = job.phase === "running";
+    renderControls();
     const scroll = view.results.scrollTop;
+    const top = view.results.getBoundingClientRect().top;
+    const anchor =
+      scroll > 0 &&
+      [...view.results.children].find(
+        (row) => row.dataset.searchFloor && row.getBoundingClientRect().bottom > top
+      );
+    const offset = anchor && anchor.getBoundingClientRect().top - top;
     view.results.replaceChildren();
-    for (const { record, text, at } of [...job.matches.values()]
+    for (const { record, text, at, quoteOnly } of [...job.matches.values()]
       .sort((a, b) => a.record.floor - b.record.floor)
       .slice(0, job.shown)) {
       const card = node("article", "cc98-topic-search-result");
@@ -288,7 +379,26 @@
       link.href = `${new URL(runtime.buildTopicPageHref(job.topicId, Math.ceil(record.floor / 10)), location.href).href}#${record.floor}`;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
+      link.onclick = (event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey ||
+          runtime.getSettings()?.openLinksInNewTab
+        )
+          return;
+        const current = runtime.getTopicPageInfo();
+        if (current?.topicId !== job.topicId || current.current !== Math.ceil(record.floor / 10))
+          return;
+        if (!runtime.scrollToRebuiltFloor?.(record.floor, { updateHash: true })) return;
+        event.preventDefault();
+        close();
+      };
       const snippet = node("p", "cc98-topic-search-snippet");
+      if (quoteOnly) snippet.append(node("small", "cc98-topic-search-quote-only", "仅引用命中"));
       addSnippet(snippet, text, job.query, at);
       card.append(link, node("small", "cc98-topic-search-result-time", record.publishedAt || ""));
       const reason =
@@ -320,14 +430,19 @@
         )
       );
     view.more.hidden = job.matches.size <= job.shown;
-    view.results.scrollTop = scroll;
+    const next =
+      anchor && view.results.querySelector(`[data-search-floor="${anchor.dataset.searchFloor}"]`);
+    if (next)
+      view.results.scrollTop +=
+        next.getBoundingClientRect().top - view.results.getBoundingClientRect().top - offset;
+    else view.results.scrollTop = scroll;
   }
   function requestStart(refresh = false) {
     if (job.phase === "running") {
       pause();
       return;
     }
-    const query = view.input.value.replace(/\s+/g, " ").trim();
+    const query = draftQuery();
     if (!query) {
       view.input.setCustomValidity("请输入关键词。");
       view.input.reportValidity();
@@ -335,7 +450,30 @@
       return;
     }
     view.input.setCustomValidity("");
+    if (job.scope !== runtime.accountScope()) return close();
+    pendingStart = null;
+    view.warning.hidden = true;
+    if (!refresh) {
+      if (job.pages.size < job.maxPage) readAvailable(job);
+      if (job.pages.size === job.maxPage) {
+        filterReadPages(query, view.quotes.checked);
+        return;
+      }
+      if (
+        job.confirmed &&
+        job.phase === "paused" &&
+        query === job.query &&
+        view.quotes.checked === job.includeQuotes
+      ) {
+        run(job);
+        return;
+      }
+    }
     pendingStart = { query, includeQuotes: view.quotes.checked, refresh };
+    view.warning.firstElementChild.textContent =
+      (refresh
+        ? `将重新读取全部 ${job.maxPage} 页。`
+        : `还需读取 ${job.maxPage - job.pages.size} 页。`) + NOTICE;
     view.warning.hidden = false;
     view.confirm.focus({ preventScroll: true });
   }
@@ -357,13 +495,10 @@
       job = makeJob(info);
       save();
     } else job.maxPage = Math.max(job.maxPage, info.maxKnown || 1);
-    if (job.phase !== "running") {
-      const reader = globalThis.CC98RebornConversation.createReader(info, {
-        capture: !job.refreshing
-      });
-      captureCached(job, reader);
-      reader.dispose();
-      if (job.phase === "complete" && job.pages.size < job.maxPage) job.phase = "paused";
+    if (job.phase !== "running") readAvailable(job);
+    if (job.unseen) {
+      job.unseen = false;
+      save();
     }
     const layer = node("div", "cc98-topic-search-layer");
     const panel = node("section", "cc98-topic-search-dialog");
@@ -376,6 +511,7 @@
     const dismiss = node("button", "cc98-topic-search-close", "×");
     dismiss.type = "button";
     dismiss.setAttribute("aria-label", "关闭搜索窗口");
+    globalThis.CC98RebornIcons?.set?.(dismiss, "x", { size: 18 });
     dismiss.onclick = close;
     header.append(title, dismiss);
     const form = node("form", "cc98-topic-search-form");
@@ -385,12 +521,23 @@
     input.maxLength = 200;
     input.value = job.query;
     input.placeholder = "正文、用户名 / UID、[ac01]";
-    input.oninput = () => input.setCustomValidity("");
+    input.oninput = () => {
+      pendingStart = null;
+      warning.hidden = true;
+      input.setCustomValidity("");
+      renderControls();
+    };
     label.append(input);
     const quoteLabel = node("label", "cc98-topic-search-quotes-label");
     const quotes = node("input");
     quotes.type = "checkbox";
     quotes.checked = job.includeQuotes;
+    quotes.onchange = () => {
+      pendingStart = null;
+      warning.hidden = true;
+      if (job.scope !== runtime.accountScope()) return close();
+      if (job.query) filterReadPages(job.query, quotes.checked);
+    };
     quoteLabel.append(quotes, document.createTextNode("包含引用内容"));
     const actions = node("div", "cc98-topic-search-actions");
     const action = node("button", "cc98-topic-search-primary");
@@ -422,12 +569,15 @@
     warning.append(node("p", "", NOTICE), confirm, cancel);
     confirm.onclick = () => {
       if (!pendingStart) return;
+      if (job.scope !== runtime.accountScope()) return close();
       const requested = pendingStart;
       pendingStart = null;
       warning.hidden = true;
       pause();
       job.query = requested.query;
       job.includeQuotes = requested.includeQuotes;
+      job.confirmed = true;
+      view.results.scrollTop = 0;
       run(job, requested.refresh);
     };
     const status = node("p", "cc98-topic-search-status");
@@ -541,6 +691,8 @@
         saved.includeQuotes !== false
       );
       job.refreshing = saved.refreshing === true;
+      job.confirmed = saved.confirmed === true;
+      job.unseen = saved.unseen === true;
       job.phase = ["paused", "complete", "error"].includes(saved.phase)
         ? saved.phase
         : saved.phase === "running"
@@ -553,6 +705,10 @@
         runtime.getSettings()?.enabled !== false
       )
         run(job);
+      else {
+        if (runtime.getTopicPageInfo()?.topicId === saved.topicId && job.query) readAvailable(job);
+        render();
+      }
     } catch {
       try {
         sessionStorage.removeItem(STORAGE_KEY);
@@ -568,6 +724,7 @@
       pause();
       close();
       job = null;
+      render();
       try {
         sessionStorage.removeItem(STORAGE_KEY);
       } catch {}
@@ -601,6 +758,7 @@
   });
   globalThis.CC98RebornTopicSearch = Object.freeze({
     configure,
+    updateEntry,
     open,
     close,
     refreshFilters() {

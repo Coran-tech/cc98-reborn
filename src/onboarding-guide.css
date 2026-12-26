@@ -17,6 +17,19 @@
   display: none !important;
 }
 
+:root .cc98-guide-opening {
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 20px;
+  color: var(--cc98-comfort-text, #25282e);
+  background: var(--cc98-comfort-bg, #f6f7f8);
+  pointer-events: auto;
+}
+
 .cc98-guide-scrim,
 .cc98-guide-ring,
 .cc98-guide-cover,

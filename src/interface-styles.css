@@ -634,8 +634,7 @@
   outline-color: var(--cc98-comfort-accent) !important;
 }
 
-:root.cc98-comfort[data-cc98-comfort-style="ascii"]
-  :is(.cc98-rebuild-side-topbar-menu, .cc98-rebuild-side-rail-menu)::before,
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .cc98-rebuild-side-topbar-menu::before,
 :root.cc98-comfort[data-cc98-comfort-style="ascii"] :is(.ant-tooltip-arrow, .ant-popover-arrow) {
   display: none !important;
 }

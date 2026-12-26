@@ -249,7 +249,16 @@ async function main() {
         await select(kind, surface);
         await open();
         await panel.locator(".cc98-rebuild-color-popover-input").fill("#ee7700");
+        const keys = panel.locator(".cc98-rebuild-color-preset");
+        await keys.first().focus();
+        await page.keyboard.press("ArrowRight");
+        assert.ok(await keys.nth(1).evaluate((node) => node === document.activeElement));
         await page.keyboard.press("Escape");
+        assert.ok(
+          await page
+            .locator(scope + " .cc98-rebuild-color-chooser")
+            .evaluate((el) => el === document.activeElement)
+        );
         await select(kind, surface);
         await apply();
         assert.equal(await value(kind), "[color=#00a65a]abcd[/color]");
@@ -317,6 +326,12 @@ async function main() {
       await panel.locator(".cc98-rebuild-gradient-preset").first().click();
       await panel.getByRole("button", { name: "添加色标", exact: true }).click();
       const handle = panel.locator(".cc98-rebuild-gradient-stop.is-active");
+      await handle.focus();
+      const start = parseFloat(await handle.getAttribute("title"));
+      await page.keyboard.press("ArrowLeft");
+      assert.equal(parseFloat(await handle.getAttribute("title")), start - 1);
+      await page.keyboard.press("ArrowRight");
+      assert.equal(parseFloat(await handle.getAttribute("title")), start);
       const handleRect = await handle.boundingBox();
       const trackRect = await panel.locator(".cc98-rebuild-gradient-track").boundingBox();
       await page.mouse.move(

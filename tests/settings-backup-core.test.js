@@ -13,6 +13,7 @@ const legacySearchOptions = {
 const defaults = {
   blockedContentRules: "[]",
   topicDrawerEnabled: true,
+  stickyTopbar: true,
   enabled: true,
   fontScale: 110,
   emojiScale: 200,
@@ -36,6 +37,8 @@ const records = {
       "风评 < -3 OR (赞踩比 < 0.5 AND 赞踩总数 >= 20)"
     ]),
     topicDrawerEnabled: false,
+    stickyTopbar: false,
+    sideTopbar: true,
     themeStyle: "ascii",
     themeMode: "auto",
     blockedUserIds: "123",
@@ -74,7 +77,7 @@ const text = core.create(records, defaults, "0.3.6", new Date("2026-10-13T00:00:
 assert.doesNotMatch(text, /secret-api-key|auth-token|futureUnknown|draft:secret/);
 const original = records[core.SETTINGS_KEY];
 const cleaned = core.withoutRetiredSearchSettings(original);
-const retiredKeys = [...Object.keys(legacySearchOptions), "aiSearchSuggestApiKey"];
+const retiredKeys = [...Object.keys(legacySearchOptions), "aiSearchSuggestApiKey", "sideTopbar"];
 for (const key of retiredKeys) {
   assert(Object.hasOwn(original, key), "removing stale options does not mutate the source");
   assert(!Object.hasOwn(cleaned, key));
@@ -90,6 +93,7 @@ assert.deepEqual(JSON.parse(result.data[core.SETTINGS_KEY].blockedContentRules),
   "风评 < -3 OR (赞踩比 < 0.5 AND 赞踩总数 >= 20)"
 ]);
 assert.equal(result.data[core.SETTINGS_KEY].topicDrawerEnabled, false);
+assert.equal(result.data[core.SETTINGS_KEY].stickyTopbar, false);
 assert(!Object.hasOwn(result.data[core.SETTINGS_KEY], "topicsSidebarPosition"));
 assert.doesNotMatch(text, /topicsSidebarPosition/);
 assert.equal(result.data[core.SETTINGS_KEY].themeMode, "auto");
@@ -110,7 +114,7 @@ assert.deepEqual(core.summary(result.data), {
   draft: 0,
   auto: 0,
   manual: 0,
-  settings: 21,
+  settings: 22,
   notes: 2,
   contacts: 2,
   boards: 2,
@@ -130,7 +134,7 @@ assert(
 for (const version of [1, 2]) {
   const old = JSON.parse(text);
   old.version = version;
-  Object.assign(old.data[core.SETTINGS_KEY], legacySearchOptions);
+  Object.assign(old.data[core.SETTINGS_KEY], legacySearchOptions, { sideTopbar: true });
   assert.deepEqual(core.parse(JSON.stringify(old), defaults).data, result.data);
 }
 const widened = JSON.parse(text);

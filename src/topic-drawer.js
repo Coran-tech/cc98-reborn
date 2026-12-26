@@ -48,7 +48,7 @@
         return;
       originTopic = event.data.topicId;
     });
-    post("loading");
+    post("loading", { href: location.href });
     let observer,
       timer,
       lastState = "",
@@ -89,6 +89,26 @@
       observer.observe(document.documentElement, { childList: true, subtree: true });
       report();
     }
+    // The list owns the Back/Forward stack. Replacing a child document keeps
+    // Chromium from inserting a second joint-history step for the same click.
+    globalThis.CC98RebornDrawerChild = {
+      replacePage(href) {
+        const destination = readerUrl(new URL(href, location.href));
+        if (
+          forumRoute(destination)?.base !== forumRoute(location)?.base ||
+          !topicId(destination) ||
+          topicId(destination) !== topicId(location)
+        )
+          return false;
+        location.replace(destination.href);
+        return true;
+      },
+      replaceFloor(href) {
+        history.replaceState(history.state, "", href);
+        report();
+      }
+    };
+    addEventListener("hashchange", report);
     document.addEventListener(
       "click",
       (event) => {
@@ -146,9 +166,14 @@
           event.preventDefault();
           event.stopImmediatePropagation();
           const floor = quote?.floor || reader?.getSameTopicFloorFromLink?.(link);
-          if (sameTopic && floor && reader?.scrollToRebuiltFloor?.(floor, { updateHash: true }))
+          if (sameTopic && floor && reader?.scrollToRebuiltFloor?.(floor, { updateHash: true })) {
+            // This capture handler runs before the search result's own click handler.
+            if (link.classList.contains("cc98-topic-search-result-link"))
+              globalThis.CC98RebornTopicSearch?.close();
             return;
-          location.assign(destination.href);
+          }
+          if (sameTopic) location.replace(destination.href);
+          else location.assign(destination.href);
           return;
         }
         // Non-thread navigation belongs to the browser, not this restricted
@@ -219,7 +244,181 @@
     splitRatio = 0.72;
   // Only keep coordinates, never the iframe or its document. A reload starts a new session.
   const positions = new Map();
-  const positionKey = (url) => `${readerContext()?.ownerId?.() || "guest"}:${topicId(url)}`;
+  const ownerId = () => readerContext()?.ownerId?.() || "guest";
+  const positionKey = (url) => `${ownerId()}:${topicId(url)}`;
+  const titleSelector = "a.cc98-rebuild-card-title[href]";
+  const drawerLinkSelector = [
+    titleSelector,
+    ".cc98-rebuild-board-topic-pages a[href]",
+    "a.cc98-rebuild-latest-reply[href]"
+  ].join(", ");
+
+  function matchingTitle(root, id) {
+    return [...root.querySelectorAll(titleSelector)].find(
+      (link) => link.closest(".cc98-rebuild-card") && topicId(readerUrl(new URL(link.href))) === id
+    );
+  }
+
+  function markReading(pane, title, reveal) {
+    if (!title?.isConnected || view !== pane) return;
+    pane.activeTitle?.deref()?.removeAttribute("aria-current");
+    pane.activeTitle = new WeakRef(title);
+    title.setAttribute("aria-current", "true");
+    if (!reveal || innerWidth <= 700) return;
+    const card = title.closest(".cc98-rebuild-card").getBoundingClientRect();
+    const bar = document.querySelector("#cc98-comfort-app .cc98-rebuild-topbar");
+    const top = Math.max(0, bar?.getBoundingClientRect().bottom || 0) + 12;
+    const rect = card.height + 16 < innerHeight - top ? card : title.getBoundingClientRect();
+    const delta = rect.top < top ? rect.top - top : Math.max(0, rect.bottom + 16 - innerHeight);
+    if (delta) window.scrollBy({ top: delta, behavior: "instant" });
+  }
+
+  function watchTitle(pane, app, title, reveal) {
+    const id = topicId(new URL(pane.topicHref));
+    function update() {
+      if (view !== pane) return;
+      const active = pane.activeTitle?.deref();
+      if (active?.isConnected && !reveal) return;
+      const current = active?.isConnected ? active : matchingTitle(app, id);
+      if (current) {
+        markReading(pane, current, reveal);
+        reveal = false;
+      }
+    }
+    if (title) markReading(pane, title, false);
+    requestAnimationFrame(update);
+    const observer = new MutationObserver(() => {
+      if (!pane.activeTitle?.deref()?.isConnected) update();
+    });
+    observer.observe(app, { childList: true, subtree: true });
+    pane.controller.signal.addEventListener("abort", () => observer.disconnect());
+  }
+
+  // The browser scopes history.state to a single tab and restores it on F5.
+  // Keep the router's own key/state intact and accept only this forum mount.
+  function savedTarget() {
+    const state = history.state?.cc98Drawer;
+    if (!state || state.list !== location.href || state.owner !== ownerId()) return null;
+    try {
+      const target = new URL(state.href);
+      const route = forumRoute(target);
+      if (
+        !route ||
+        route.base !== forumRoute(location)?.base ||
+        !/^\/topic\/\d+(?:\/postid\/\d+)?(?:\/\d+)?\/?$/i.test(route.pathname)
+      )
+        return null;
+      return target;
+    } catch {
+      return null;
+    }
+  }
+  function writeEntry(push) {
+    if (!view || location.href !== view.parentHref || view.owner !== ownerId()) return;
+    const cc98Drawer = {
+      list: view.parentHref,
+      href: view.topicHref,
+      owner: view.owner,
+      scroll: window.scrollY
+    };
+    history[push ? "pushState" : "replaceState"]({ ...history.state, cc98Drawer }, "");
+  }
+  // Only an explicit pager action in the same board can carry the reader
+  // across a full document navigation. Consume its state once; Back and F5
+  // then use the regular history entry (including subsequent manual closes).
+  const handoffKey = prefix + "board-page";
+  function turnBoardPage(href) {
+    if (!view || view.owner !== ownerId()) return false;
+    const target = new URL(href, location.href);
+    const board = (url) => forumRoute(url)?.pathname.match(/^\/board\/(\d+)(?:\/\d+)?\/?$/i)?.[1];
+    if (
+      target.origin !== location.origin ||
+      target.href === location.href ||
+      !board(target) ||
+      board(location) !== board(target) ||
+      forumRoute(target).base !== forumRoute(location).base
+    )
+      return false;
+    rememberPosition(view);
+    const position = positions.get(view.positionKey);
+    const reader = new URL(view.topicHref);
+    if (reader.search || !topicId(reader)) return false;
+    if (position && new URL(position).pathname === reader.pathname && !reader.hash)
+      reader.hash = new URL(position).hash;
+    // Only board and topic coordinates; do not persist a proxy URL or query.
+    try {
+      sessionStorage.setItem(
+        handoffKey,
+        JSON.stringify({
+          page: forumRoute(target).pathname,
+          owner: view.owner,
+          topic: forumRoute(reader).pathname,
+          floor: /^#\d+$/.test(reader.hash) ? reader.hash : "",
+          at: Date.now()
+        })
+      );
+    } catch {
+      return false;
+    }
+    location.assign(target.href);
+    return true;
+  }
+  let handoffRead = false;
+  function takeBoardReader() {
+    if (handoffRead || !document.getElementById("cc98-comfort-app")) return;
+    handoffRead = true;
+    try {
+      const raw = sessionStorage.getItem(handoffKey);
+      if (!raw) return;
+      sessionStorage.removeItem(handoffKey);
+      const entry = JSON.parse(raw);
+      const here = forumRoute(location);
+      if (
+        history.state?.cc98Drawer ||
+        !here ||
+        entry.page !== here.pathname ||
+        !/^\/board\/\d+(?:\/\d+)?\/?$/i.test(here.pathname) ||
+        entry.owner !== ownerId() ||
+        !Number.isFinite(entry.at) ||
+        Math.abs(Date.now() - entry.at) > 60000 ||
+        !/^\/topic\/\d+(?:\/postid\/\d+)?(?:\/\d+)?\/?$/i.test(entry.topic) ||
+        !/^(?:#\d+)?$/.test(entry.floor)
+      )
+        return;
+      const href = here.base.replace(/\/$/, "") + entry.topic + entry.floor;
+      const cc98Drawer = { list: location.href, owner: entry.owner, href, scroll: 0 };
+      history.replaceState({ ...history.state, cc98Drawer }, "");
+    } catch {
+      // If storage is disabled, leave the normal board pager usable.
+    }
+  }
+  function clearEntry() {
+    if (history.state?.cc98Drawer?.list !== location.href) return;
+    const state = { ...history.state };
+    delete state.cc98Drawer;
+    history.replaceState(state, "");
+  }
+  function restoreEntry() {
+    if (!enabled) return;
+    const app = document.getElementById("cc98-comfort-app");
+    if (!view && app) takeBoardReader();
+    const url = savedTarget();
+    if (!url) {
+      if (!history.state?.cc98ComfortImageViewer)
+        close({ restoreFocus: false, preserveHistory: true });
+      return;
+    }
+    if (
+      !app ||
+      app.dataset.cc98ContentPending === "true" ||
+      (view?.parentHref === location.href && view?.topicHref === url.href)
+    )
+      return;
+    const title = matchingTitle(app, topicId(url));
+    const scroll = history.state.cc98Drawer.scroll;
+    open(title || node("a", "", "正在加载帖子…"), url, { fromHistory: true });
+    if (Number.isFinite(scroll)) window.scrollTo({ top: scroll, behavior: "instant" });
+  }
   function rememberPosition(pane) {
     try {
       const win = pane.frame.contentWindow,
@@ -283,6 +482,9 @@
     const virtual = globalThis.CC98RebornNewTopicsVirtual?.prepareResize?.();
     const reader = readerContext();
     const state = !virtual ? reader?.captureSeamlessRebuildScrollState?.() : null;
+    // At the top, anchor the page itself. The taller split header moves
+    // the first card down; compensating for that would hide the header.
+    if (state?.position?.y === 0) state.anchorKey = "";
     change();
     if (state) reader?.restoreSeamlessRebuildScrollState?.(state, undefined, true);
   }
@@ -293,8 +495,8 @@
         if (split && !tools.dataset.cc98DrawerCompact) {
           tools.open = false;
           tools.dataset.cc98DrawerCompact = "true";
-        } else if (!split) {
-          tools.open = true;
+        } else if (!split && tools.dataset.cc98DrawerCompact) {
+          tools.open = !(tools.closest(".has-search-sort-controls") && window.innerWidth <= 600);
           delete tools.dataset.cc98DrawerCompact;
         }
       });
@@ -329,8 +531,9 @@
     view.layer.classList.remove("cc98-topic-drawer-dragging");
     if (view.resizer.hasPointerCapture(id)) view.resizer.releasePointerCapture(id);
   }
-  function close({ restoreFocus = true, keepLayout = false } = {}) {
+  function close({ restoreFocus = true, keepLayout = false, preserveHistory = false } = {}) {
     if (!view) return;
+    if (!preserveHistory) clearEntry();
     endDrag();
     const old = view;
     rememberPosition(old);
@@ -338,6 +541,7 @@
     clearTimeout(old.timeout);
     cancelAnimationFrame(old.resizeFrame);
     old.controller.abort();
+    old.activeTitle?.deref()?.removeAttribute("aria-current");
     // Removing the browsing context stops its React app, media, observers and
     // network readers. No hidden iframe or detached page is retained.
     old.frame.remove();
@@ -364,13 +568,18 @@
     view.retry.hidden = false;
     view.layer.classList.add("cc98-topic-drawer-error");
   }
-  function open(link, url) {
+  function open(link, url, { fromHistory = false } = {}) {
     const app = document.getElementById("cc98-comfort-app");
     if (!app) return;
-    close({ restoreFocus: false, keepLayout: true });
+    const firstSplit = !view;
+    if (view && !fromHistory) writeEntry(false);
+    close({ restoreFocus: false, keepLayout: true, preserveHistory: true });
     const key = positionKey(url);
     // Feed titles commonly link to /1. Explicit floor, later-page and query links win.
     if (
+      !fromHistory &&
+      link.matches(titleSelector) &&
+      !link.closest(".cc98-rebuild-card:has(.cc98-rebuild-favorite-meta)") &&
       !url.search &&
       !url.hash &&
       /\/topic\/\d+(?:\/1)?\/?$/i.test(url.pathname) &&
@@ -388,15 +597,17 @@
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "帖子侧窗");
     const header = node("header", "cc98-topic-drawer-header");
-    const openerTitle = link.textContent.trim();
+    const title = link.closest(".cc98-rebuild-card")?.querySelector(titleSelector);
+    const openerTitle = (title || link).textContent.trim();
     const heading = node("span", "cc98-topic-drawer-title", openerTitle);
     const newTab = node("a", "cc98-topic-drawer-new-tab", "新标签页打开");
+    newTab.title = "在新标签页打开当前阅读位置，使用完整窗口阅读";
     newTab.href = url.href;
     newTab.target = "_blank";
     newTab.rel = "noopener";
     const refresh = createHeaderIconButton(
       "refresh",
-      "刷新侧窗",
+      "仅刷新帖子",
       "refresh-cw",
       "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8m0-5v5h-5m5 4a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16m5 0H3v5",
       "[R]"
@@ -435,8 +646,8 @@
     resizer.setAttribute("aria-orientation", "vertical");
     const collapse = node("button", "cc98-topic-drawer-collapse");
     collapse.type = "button";
-    collapse.title = "收起侧拉窗";
-    collapse.setAttribute("aria-label", "收起侧拉窗");
+    collapse.title = "收起阅读面板";
+    collapse.setAttribute("aria-label", collapse.title);
     const collapseIcon = globalThis.CC98RebornIcons?.create?.("chevron-right", { size: 18 });
     if (collapseIcon) collapse.append(collapseIcon);
     else
@@ -490,14 +701,19 @@
       controller,
       parentHref: location.href,
       topicHref: url.href,
+      owner: ownerId(),
       positionKey: key,
       width: 0,
       drag: 0,
       resizeFrame: 0,
       timeout: 0
     };
+    // Push before reflow: the browser records this scroll offset on the
+    // outgoing list entry and restores it when Back closes the reader.
+    if (!fromHistory) writeEntry(savedTarget()?.href !== url.href);
     setWidth();
     document.body.append(layer);
+    watchTitle(view, app, title, firstSplit && !fromHistory);
     readerContext()?.requestSecurityWatermarkRedraw?.();
     dismiss.focus({ preventScroll: true });
     dismiss.addEventListener("click", () => close(), options);
@@ -626,6 +842,17 @@
     );
     addEventListener("resize", () => setWidth(), options);
     addEventListener(
+      "scrollend",
+      () => {
+        if (
+          history.state?.cc98Drawer?.href === view.topicHref &&
+          history.state.cc98Drawer.scroll !== window.scrollY
+        )
+          writeEntry(false);
+      },
+      options
+    );
+    addEventListener(
       "message",
       (event) => {
         if (!view || event.source !== frame.contentWindow || event.origin !== url.origin) return;
@@ -639,16 +866,6 @@
           return;
         if (data.type === "close") {
           close();
-          return;
-        }
-        if (data.type === "loading") {
-          view.navigationClick = null;
-          observeNavigationClicks();
-          frame.contentWindow.postMessage(
-            { channel, token, type: "context", topicId: openedTopicId },
-            url.origin
-          );
-          armTimeout();
           return;
         }
         if (data.type === "navigate") {
@@ -686,7 +903,7 @@
           showError();
           return;
         }
-        if (data.type !== "ready") return;
+        if (data.type !== "ready" && data.type !== "loading") return;
         let target;
         try {
           target = new URL(data.href, url);
@@ -700,6 +917,19 @@
         }
         if (target.origin !== url.origin) return;
         observeNavigationClicks();
+        if (topicId(target) === openedTopicId && target.href !== view.topicHref) {
+          view.topicHref = target.href;
+          writeEntry(!view.refreshFrom);
+        }
+        if (data.type === "loading") {
+          view.navigationClick = null;
+          frame.contentWindow.postMessage(
+            { channel, token, type: "context", topicId: openedTopicId },
+            url.origin
+          );
+          armTimeout();
+          return;
+        }
         clearTimeout(view.timeout);
         finishRefresh(view);
         heading.textContent = data.title || openerTitle;
@@ -734,20 +964,22 @@
       options
     );
     addEventListener(
-      "popstate",
+      "pagehide",
       () => {
-        if (view && view.parentHref !== location.href) close({ restoreFocus: false });
+        writeEntry(false);
+        close({ restoreFocus: false, preserveHistory: true });
       },
       options
     );
-    addEventListener("pagehide", () => close({ restoreFocus: false }), options);
     armTimeout();
   }
+  addEventListener("popstate", restoreEntry);
+  addEventListener("pageshow", restoreEntry);
   document.addEventListener(
     "click",
     (event) => {
       if (!enabled || event.defaultPrevented || !plain(event)) return;
-      const link = event.target.closest?.("a.cc98-rebuild-card-title[href]");
+      const link = event.target.closest?.(drawerLinkSelector);
       // Use the rebuilt topic-card contract rather than a route allowlist, so
       // every feed (including dynamically appended cards) shares one behavior.
       if (!link?.closest("#cc98-comfort-app") || !link.closest(".cc98-rebuild-card")) return;
@@ -771,10 +1003,17 @@
         settings?.enabled && settings.rebuildUi && settings.topicDrawerEnabled !== false
       );
       openLinksInNewTab = Boolean(settings?.openLinksInNewTab);
-      if (view && (!enabled || view.parentHref !== location.href)) close({ restoreFocus: false });
-      if (!enabled) positions.clear();
+      if (view && (!enabled || view.parentHref !== location.href || view.owner !== ownerId())) {
+        close({ restoreFocus: false });
+      }
+      if (!enabled) {
+        clearEntry();
+        positions.clear();
+      } else if (!view && (!handoffRead || history.state?.cc98Drawer))
+        requestAnimationFrame(restoreEntry);
     },
     close,
+    turnBoardPage,
     getTopicHref: () => view?.topicHref || ""
   };
 })();

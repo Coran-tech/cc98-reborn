@@ -637,6 +637,49 @@ async function run() {
       await expectHidden(completed, "the finish action closes the guide");
       await p.close();
     });
+    await check("editor-in-reader", async () => {
+      const p = await page(direct, guideQuery);
+      await p.setViewportSize({ width: 1024, height: 640 });
+      await openEdition(p, /日常顺手路线/);
+      await p.locator('[data-home-section-kind="hot"] a.cc98-rebuild-card-title').first().click();
+      await step(p, "drawer").waitFor();
+      const child = p.frameLocator(".cc98-topic-drawer-frame");
+      await child.locator(".cc98-rebuild-post").first().waitFor();
+      await button(guide(p, "step"), "下一步").click();
+      await step(p, "topic-search").waitFor();
+      await button(guide(p, "step"), "下一步").click();
+      await step(p, "read-later").waitFor();
+      await button(guide(p, "step"), "下一步").click();
+      await step(p, "appearance").waitFor();
+      await button(guide(p, "step"), "看完啦").click();
+      await button(guide(p, "complete"), /顺便看看双区编辑器/).click();
+      await step(p, "dual-editor").waitFor();
+      const editor = child.locator(".cc98-rebuild-native-dual-ubb-workspace").first();
+      await editor.waitFor();
+      await editor.evaluate((el) => {
+        const spacer = document.createElement("div");
+        spacer.style.height = "1000px";
+        el.before(spacer);
+        window.scrollTo(0, 0);
+      });
+      await button(guide(p, "step"), "帮我定位").click();
+      await p.locator('[data-guide-step="dual-editor"][data-guide-target="visible"]').waitFor();
+      const h = await p.locator("[data-guide-spotlight]").boundingBox();
+      assert(h.height > 210, "The guide should reveal more than the editor header");
+      const panel = await p.locator(".cc98-guide-panel").boundingBox();
+      assert(panel.x + panel.width < h.x, "the guide should stay beside the editor");
+      await shot(p, "editor-position");
+      const parentTop = await p.evaluate(() => scrollY);
+      const y = await editor.evaluate(() => scrollY);
+      await p.mouse.move(h.x + h.width * 0.8, h.y + h.height / 2);
+      await p.mouse.wheel(0, -100);
+      await p.waitForFunction(
+        (at) => document.querySelector(".cc98-topic-drawer-frame").contentWindow.scrollY < at,
+        y
+      );
+      assert.equal(await p.evaluate(() => scrollY), parentTop);
+      await p.close();
+    });
     await check("standard-real-title-and-drawer", async () => {
       const p = await page(direct, guideQuery);
       await openEdition(p, /日常顺手路线/);
@@ -753,6 +796,46 @@ async function run() {
       assert.deepEqual(seenMutations, [], "navigating guidance should not mutate the forum");
       await p.close();
     });
+    await check("settings-hydration", async () => {
+      const preferences = {
+        ...fixtureSettings,
+        themeMode: "dark",
+        themePalette: "custom",
+        themeCustomPrimary: "#eeff55",
+        themeCustomSecondary: "#45ddff",
+        openLinksInNewTab: true
+      };
+      await set({ cc98ComfortSettings: preferences });
+      const settings = await context.newPage();
+      lastPage = settings;
+      await settings.addInitScript(() => {
+        if (location.protocol !== "chrome-extension:") return;
+        const area = chrome.storage.local;
+        const read = area.get.bind(area);
+        let first = true;
+        Object.defineProperty(area, "get", {
+          value: async (key) => {
+            if (key === "cc98ComfortSettings" && first) {
+              first = false;
+              await new Promise((resolve) => {
+                window.finishRead = resolve;
+              });
+              throw new Error("Offline delayed read failed");
+            }
+            return read(key);
+          }
+        });
+      });
+      await settings.goto(extensionOrigin + "/" + manifest.action.default_popup);
+      await settings.getByText("正在读取插件设置…").waitFor();
+      assert.equal(await settings.locator("input, #themeCurrentTone").count(), 0);
+      await settings.evaluate(() => window.finishRead());
+      await settings.getByRole("button", { name: "重试" }).click();
+      await settings.locator("#themeCustomControls").waitFor();
+      assert.equal(await settings.locator("html").getAttribute("data-cc98-comfort-tone"), "dark");
+      assert.deepEqual(await read("cc98ComfortSettings"), preferences);
+      await settings.close();
+    });
     await check("settings-reopen", async () => {
       await set({ cc98ComfortSettings: fixtureSettings });
       const p = await page();
@@ -761,24 +844,29 @@ async function run() {
       await settings.goto(extensionOrigin + "/" + manifest.action.default_popup);
       const replay = settings.locator("#openOnboardingGuide");
       await replay.waitFor();
-      await replay.click();
-      await guide(p, "chooser").waitFor();
-      assert(
-        !settings.isClosed(),
-        "settings tab stays open when replay uses an existing forum tab"
-      );
-      await p.keyboard.press("Escape");
+      async function launchFromSettings(base) {
+        const [opened] = await Promise.all([context.waitForEvent("page"), replay.click()]);
+        await guide(opened, "chooser").waitFor();
+        assert.equal(opened.url(), base + "/");
+        assert.equal(await opened.locator("[data-cc98-rebuild-transition-veil]").count(), 0);
+        assert.equal(await opened.locator(".cc98-guide-opening").count(), 0);
+        assert(!settings.isClosed(), "settings remains available");
+        assert.equal(await guide(p, "chooser").count(), 0, "existing reading tab is untouched");
+        return opened;
+      }
+      const opened = await launchFromSettings(direct);
+      await openEdition(opened, /全功能按章翻/);
+      await button(guide(opened, "chapters"), /看帖与看图/).click();
+      await button(guide(opened, "choose-topic"), "收起，去选帖").click();
+      await guide(opened, "collapsed").waitFor();
+      await opened.close();
       const proxy = await page(vpn);
       await settings.goto(
         extensionOrigin + "/" + manifest.action.default_popup + "?forum=" + encodeURIComponent(vpn)
       );
-      await replay.click();
-      await guide(proxy, "chooser").waitFor();
-      assert.equal(
-        await guide(p, "chooser").isVisible(),
-        false,
-        "proxy settings replay does not open in the direct forum tab"
-      );
+      const openedProxy = await launchFromSettings(vpn);
+      assert.equal(await guide(proxy, "chooser").count(), 0, "existing WebVPN tab is untouched");
+      await openedProxy.close();
       await proxy.close();
       lastPage = settings;
       await set({ cc98ComfortSettings: { ...fixtureSettings, enabled: false } });

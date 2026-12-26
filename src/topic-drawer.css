@@ -1,4 +1,11 @@
 /* The main pane reflows; never scale the text or crop the topic cards. */
+:root.cc98-comfort.cc98-topic-drawer-open
+  #cc98-comfort-app
+  .cc98-rebuild-card:has(a.cc98-rebuild-card-title[aria-current="true"]) {
+  box-shadow: inset 4px 0 var(--cc98-comfort-accent) !important;
+  border-color: var(--cc98-comfort-accent) !important;
+}
+
 :root.cc98-comfort.cc98-topic-drawer-split #cc98-comfort-app {
   width: calc(100% - var(--cc98-drawer-width) - 32px) !important;
   max-width: none !important;
@@ -61,8 +68,6 @@
   min-height: 0;
 }
 :root.cc98-comfort.cc98-topic-drawer-split #cc98-comfort-app > .cc98-rebuild-topbar {
-  position: relative !important;
-  inset: auto !important;
   width: 100% !important;
   max-height: none !important;
   display: grid !important;
@@ -253,9 +258,6 @@
 :root.cc98-comfort.cc98-topic-drawer-split #cc98-comfort-app .cc98-rebuild-side-topbar-menu {
   display: grid !important;
   max-width: calc(100vw - var(--cc98-drawer-width) - 52px) !important;
-}
-:root.cc98-comfort.cc98-topic-drawer-split #cc98-comfort-app .cc98-rebuild-side-rail-menu {
-  display: none !important;
 }
 :root.cc98-comfort.cc98-topic-drawer-split #cc98-comfort-app .cc98-rebuild-back-to-top {
   display: none !important;

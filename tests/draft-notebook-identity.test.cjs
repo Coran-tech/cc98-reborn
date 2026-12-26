@@ -39,6 +39,7 @@ const ctx = vm.createContext({
     querySelector: () => (profileLink ? { getAttribute: () => profileLink } : null)
   },
   hasVisibleCc98GuestLoginEntry: () => guest,
+  getRichMarkdownEditor: () => null,
   getNativeEditorDraftPageKey: () => "cc98RebornDraft:v1:edit:77",
   EDITOR_DRAFT_STORAGE_PREFIX: "cc98RebornDraft:v1:",
   nativeNotebookState: () => state

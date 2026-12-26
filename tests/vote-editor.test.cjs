@@ -278,12 +278,12 @@ async function main() {
         )
       );
       for (const [label, native] of Object.entries({
-        "[URL]": "🔗",
-        "[VID]": "▶",
-        "[AUD]": "♪",
+        "[URL]": "链",
+        "[VID]": "影",
+        "[AUD]": "音",
         "[UNDO]": "↶",
         "[REDO]": "↷",
-        "[EMO]": "☺",
+        "[EMO]": "表",
         T: undefined
       })) {
         assert.equal(labels[label]?.content, JSON.stringify(label), `${label} must display ASCII`);
@@ -358,6 +358,10 @@ async function main() {
             return {
               type: field.type,
               width: a.width,
+              placeholderFits:
+                field.type !== "number" ||
+                field.placeholder.length * parseFloat(getComputedStyle(field).fontSize) + 40 <=
+                  a.width,
               height: a.height,
               inside:
                 a.left >= b.left - 1 &&
@@ -368,6 +372,10 @@ async function main() {
           })
         }));
         assert(!layout.overflow, `${tone}/${width}: document overflow`);
+        assert(
+          layout.fields.every((field) => field.placeholderFits),
+          `${tone}/${width}: clipped numeric placeholder`
+        );
         assert(
           layout.fields.every((field) => field.inside),
           `${tone}/${width}: control left its row ${JSON.stringify(layout)}`
@@ -469,7 +477,7 @@ async function main() {
         await page
           .locator('.ubb-button[title="插入url"]')
           .evaluate((node) => getComputedStyle(node, "::before").content),
-        '"🔗"'
+        '"链"'
       );
       assert.notEqual(
         await page

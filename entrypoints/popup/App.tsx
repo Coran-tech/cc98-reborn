@@ -59,9 +59,61 @@ import { useSettings } from "./use-settings";
 
 const EMBEDDED = new URLSearchParams(location.search).get("embedded") === "1";
 const VERSION = displayVersion();
+const settingGroups = [
+  "界面风格",
+  "明暗与配色",
+  "浏览与阅读",
+  "显示与图片",
+  "新手引导",
+  "问号",
+  "屏蔽规则",
+  "本地帖子存档",
+  "CC98 OpenID",
+  "账号与站点数据",
+  CHROME_MANAGED_UPDATES ? "版本与更新" : "更新检查",
+  "设置备份"
+];
+
+function jumpToGroup(title: string) {
+  const target = document.getElementById("settings-" + title);
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  const origin = location.ancestorOrigins?.[0];
+  if (EMBEDDED && origin) {
+    window.parent.postMessage(
+      {
+        type: "cc98-reborn:settings-jump",
+        top: target.getBoundingClientRect().top
+      },
+      origin
+    );
+  } else {
+    target.scrollIntoView({ block: "start" });
+  }
+}
 
 export default function App() {
-  const { settings, update, reset, tone } = useSettings();
+  const preferences = useSettings();
+  if (preferences.status !== "ready") {
+    return (
+      <div className="settings-loading" role="status">
+        {preferences.status === "failed" ? (
+          <>
+            无法读取插件设置。
+            <button type="button" onClick={preferences.retry}>
+              重试
+            </button>
+          </>
+        ) : (
+          "正在读取插件设置…"
+        )}
+      </div>
+    );
+  }
+  return <SettingsPanel {...preferences} />;
+}
+
+function SettingsPanel({ settings, update, reset, tone }: ReturnType<typeof useSettings>) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<Record<string, any>>({ checking: true });
   const [openId, setOpenId] = useState<Record<string, any>>({ loading: true });
@@ -344,6 +396,19 @@ export default function App() {
         </button>
       ) : null}
 
+      {EMBEDDED && (
+        <label className="settings-jump">
+          跳转到
+          <select value="" onChange={(event) => jumpToGroup(event.currentTarget.value)}>
+            <option value="" disabled>
+              选择设置分组
+            </option>
+            {settingGroups.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <Section title="界面风格">
         <RadioGroup
           name="themeStyle"
@@ -386,9 +451,9 @@ export default function App() {
             onChange={(expandTopicCardsByDefault) => updateSettings({ expandTopicCardsByDefault })}
           />
           <SwitchRow
-            label="左侧效率栏"
-            checked={settings.sideTopbar}
-            onChange={(sideTopbar) => updateSettings({ sideTopbar })}
+            label="顶部导航栏吸顶"
+            checked={settings.stickyTopbar}
+            onChange={(stickyTopbar) => updateSettings({ stickyTopbar })}
           />
         </div>
       </Section>
@@ -528,6 +593,7 @@ export default function App() {
         <SliderRow
           label="字号"
           value={settings.fontScale}
+          defaultValue={DEFAULT_SETTINGS.fontScale}
           min={90}
           max={120}
           step={1}
@@ -537,6 +603,7 @@ export default function App() {
         <SliderRow
           label="表情大小"
           value={settings.emojiScale}
+          defaultValue={DEFAULT_SETTINGS.emojiScale}
           min={100}
           max={300}
           step={10}
@@ -551,6 +618,8 @@ export default function App() {
         <SliderRow
           label="预热时长"
           value={settings.imageLoadDuration}
+          defaultValue={DEFAULT_SETTINGS.imageLoadDuration}
+          format={formatDuration}
           min={500}
           max={5000}
           step={100}
@@ -792,8 +861,9 @@ export default function App() {
 
       <Section title="设置备份">
         <p className="mb-2 text-xs leading-relaxed text-muted">
-          JSON
-          包含各账号的收藏图片、稍后再看、搜索记录和草稿正文，请妥善保管。升级后先访问原来使用的论坛入口一次，以纳入旧数据。帖子存档请在「本地帖子存档」单独迁移。
+          JSON 包含各账号的图片收藏记录、稍后再看、搜索记录和 UBB
+          草稿正文，请妥善保管。升级后先访问原来的论坛入口，以纳入旧数据。Markdown
+          草稿不在备份内；帖子存档请在「本地帖子存档」单独迁移。
         </p>
         <div className="flex flex-wrap gap-2">
           <Button id="backupSettings" size="sm" variant="secondary" onPress={handleExport}>
@@ -881,7 +951,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="settings-section">
+    <section id={"settings-" + title} tabIndex={-1} className="settings-section">
       <div className="mb-2.5 flex items-baseline justify-between gap-2">
         <h2 className="settings-title">{title}</h2>
         {subtitle ? (
@@ -932,6 +1002,8 @@ function SwitchRow({
 function SliderRow({
   label,
   value,
+  defaultValue,
+  format = (n: number) => n + "%",
   min,
   max,
   step,
@@ -941,6 +1013,8 @@ function SliderRow({
 }: {
   label: string;
   value: number;
+  defaultValue: number;
+  format?: (value: number) => string;
   min: number;
   max: number;
   step: number;
@@ -967,6 +1041,20 @@ function SliderRow({
           <Slider.Thumb />
         </Slider.Track>
       </Slider>
+      <div className="settings-slider-info">
+        <span>
+          {format(min)} – {format(max)}
+        </span>
+        <button
+          type="button"
+          disabled={disabled || value === defaultValue}
+          aria-label={`将${label}恢复为默认值 ${format(defaultValue)}`}
+          onClick={() => onChange(defaultValue)}
+        >
+          {value === defaultValue ? "默认 " : "恢复默认 "}
+          {format(defaultValue)}
+        </button>
+      </div>
     </div>
   );
 }

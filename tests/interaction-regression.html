@@ -62,9 +62,6 @@
       }
 
       async function run() {
-        if (new URLSearchParams(location.search).has("side")) {
-          document.documentElement.dataset.cc98ComfortSideTopbar = "true";
-        }
         document.body.insertAdjacentHTML(
           "beforeend",
           `

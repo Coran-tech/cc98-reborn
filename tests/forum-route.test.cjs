@@ -72,6 +72,7 @@ vm.runInContext(
     "isKnownCc98WebVpnHost",
     "isCc98InternalNavigationHref",
     "repairWebVpnNakedCc98Href",
+    "isAnnualReviewPath",
     "isCc98RoutePath",
     "getCc98RoutePathFromHref",
     "getCurrentCc98RoutePath",
@@ -103,6 +104,12 @@ assert.equal(
 );
 assert.equal(ctx.getCc98RoutePathFromHref(vpn + "/https/library/topic/123"), "");
 assert.equal(ctx.repairWebVpnNakedCc98Href("/topic/123"), vpn + mount + "/topic/123");
+assert.equal(
+  ctx.repairWebVpnNakedCc98Href("/annual-review-2025?from=menu#report"),
+  vpn + mount + "/annual-review-2025?from=menu#report"
+);
+assert.equal(ctx.isCc98RoutePath("/annual-review-2026/"), true);
+assert.equal(ctx.isCc98RoutePath("/annual-review-2025/extra"), false);
 // A proxied attachment is not a forum page, but still needs its WebVPN URL.
 const proxy = vpn + "/https/fixture-file";
 const file = "https://file.cc98.org";

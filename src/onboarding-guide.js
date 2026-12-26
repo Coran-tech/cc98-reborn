@@ -37,6 +37,7 @@
   let lifetime;
   let inviteNavigation;
   let mountTimers = [];
+  let stopOpening;
 
   function node(tag, className, text) {
     const el = document.createElement(tag);
@@ -145,6 +146,10 @@
   }
 
   function render(screen) {
+    if (screen === "step" && chapter?.id === "reading") {
+      useDrawer();
+      if (!chapter.steps.some(findTarget)) screen = "choose-topic";
+    }
     scene = screen;
     if (!guide) {
       originalFocus = document.activeElement;
@@ -182,6 +187,30 @@
       ring.setAttribute("data-guide-spotlight", "");
       ring.hidden = true;
       cover = node("div", "cc98-guide-cover");
+      // The spotlight sits in the parent document and otherwise sends wheel
+      // input over the reader to the list underneath it.
+      for (const tile of [...tiles, cover]) {
+        tile.addEventListener(
+          "wheel",
+          (event) => {
+            const frame = drawerWatch?.frame;
+            if (!frame || event.ctrlKey || event.defaultPrevented) return;
+            const rect = frame.getBoundingClientRect();
+            if (
+              event.clientX < rect.left ||
+              event.clientX > rect.right ||
+              event.clientY < rect.top ||
+              event.clientY > rect.bottom
+            )
+              return;
+            event.preventDefault();
+            const unit =
+              event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
+            frame.contentWindow.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
+          },
+          { passive: false }
+        );
+      }
       cover.hidden = true;
       guide.append(ring, cover);
       guide.dataset.guideStep = chapter.steps[index].id;
@@ -282,6 +311,14 @@
       body.append(list);
       button(actions, "换个档位", openChooser);
       button(actions, "退出引导", close);
+    } else if (screen === "choose-topic") {
+      eyebrow.textContent = chapter.title;
+      heading.textContent = "先打开一篇帖子";
+      paragraph(
+        "收起引导，在列表中点一篇想看的帖子，再点「继续引导」。选有图片和引用的帖子，能体验更多功能。"
+      );
+      button(actions, "回章节目录", () => render("chapters"));
+      button(actions, "收起，去选帖", () => render("collapsed"), "primary");
     } else if (screen === "step") {
       const step = chapter.steps[index];
       eyebrow.textContent = `${edition.title} · 第 ${index + 1} / ${chapter.steps.length} 步`;
@@ -293,7 +330,7 @@
       body.append(hint);
       if (step.target) {
         locateButton = button(actions, "帮我定位", () => {
-          stageTarget?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+          stageTarget?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
           if (stageTarget?.ownerDocument !== document)
             drawerWatch?.frame.scrollIntoView({
               block: "nearest",
@@ -354,6 +391,7 @@
   }
 
   function openChooser() {
+    stopOpening?.();
     settleInvite();
     edition = chapter = null;
     render("chooser");
@@ -406,7 +444,10 @@
       fr ? y + frame.clientHeight : innerHeight,
       y + rect.bottom + pad
     );
-    if (r - l < 16 || b - t < 12) return null;
+    const minHeight = target.matches(".cc98-rebuild-native-dual-ubb-workspace")
+      ? Math.min(rect.height, frame?.clientHeight || innerHeight) * 0.65
+      : 12;
+    if (r - l < 16 || b - t < minHeight) return null;
     return { l, t, r, b };
   }
 
@@ -419,6 +460,11 @@
 
   function panelPosition(box) {
     const card = guide.querySelector(".cc98-guide-panel");
+    const space = box?.l - 25;
+    card.style.maxWidth =
+      space >= 270 && stageTarget?.ownerDocument === drawerWatch?.doc
+        ? Math.floor(space) + "px"
+        : "";
     const w = card.offsetWidth;
     const h = card.offsetHeight;
     const m = 12;
@@ -457,7 +503,9 @@
     if (!hint.hidden)
       hint.textContent = stageTarget
         ? "目标按钮藏在视野外面啦，点一下定位就能滚过去。"
-        : "这页暂时没这个按钮～可以先收起引导，照着上面的路径点过去再继续。";
+        : chapter.id === "reading"
+          ? "这篇帖子暂时没有对应内容，可以跳过这一步。"
+          : "这页暂时没这个按钮～可以先收起引导，照着上面的路径点过去再继续。";
     if (box) {
       const { l, t, r, b } = box;
       place(tiles[0], 0, 0, innerWidth, t);
@@ -619,6 +667,49 @@
       setTimeout(tryMount, wait)
     );
   }
+
+  // A manual launch starts at document_start. Keep one visible transition
+  // until the chooser can take over, yielding to login or other modal UI.
+  function showOpening() {
+    const initial = new URL(location.href);
+    if (initial.searchParams.get(openParam) !== "1" || routePath() !== "/") return;
+    const pending = node("aside", "cc98-guide cc98-guide-opening");
+    pending.setAttribute("role", "status");
+    const label = node("span", "", "正在打开新手引导…");
+    pending.append(label);
+    const update = () => {
+      if (location.href !== initial.href || guide) {
+        stopOpening?.();
+        return;
+      }
+      if (!pending.isConnected && document.body) document.body.append(pending);
+      pending.hidden = !!document.querySelector(
+        ".cc98-rebuild-openid-bind-overlay, dialog[open], [aria-modal='true']"
+      );
+    };
+    const watch = new MutationObserver(update);
+    watch.observe(document.documentElement, { childList: true, subtree: true });
+    const timeout = setTimeout(() => {
+      label.textContent = "引导还没准备好，请检查页面是否加载成功。";
+      button(pending, "重试", () => location.reload(), "primary");
+      button(pending, "返回首页", () => {
+        stopOpening?.();
+        didHandleRequest = true;
+        const url = new URL(location.href);
+        url.searchParams.delete(openParam);
+        history.replaceState(history.state, "", url);
+      });
+    }, 10000);
+    stopOpening = () => {
+      clearTimeout(timeout);
+      watch.disconnect();
+      pending.remove();
+      stopOpening = null;
+    };
+    update();
+  }
+
+  showOpening();
 
   function watchForFirstHome() {
     if (inviteNavigation && !inviteNavigation.signal.aborted) return;

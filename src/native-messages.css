@@ -14,7 +14,7 @@
   padding: 0 12px;
   margin: 0;
   pointer-events: none;
-  font: 400 .9rem/1.55 var(--cc98-comfort-font-body);
+  font: 400 0.9rem/1.55 var(--cc98-comfort-font-body);
   color: var(--cc98-comfort-text);
 }
 
@@ -34,7 +34,9 @@
   margin: 0;
 }
 
-:root.cc98-comfort .ant-message-notice:first-child { margin-top: 0; }
+:root.cc98-comfort .ant-message-notice:first-child {
+  margin-top: 0;
+}
 
 :root.cc98-comfort :is(.cc98-native-message, .ant-message-notice-content) {
   box-sizing: border-box !important;
@@ -61,19 +63,45 @@
   animation: cc98-native-message-fade 3s ease forwards;
 }
 
-:root.cc98-comfort .cc98-native-message-text { min-width: 0; }
+:root.cc98-comfort .cc98-native-message-text {
+  min-width: 0;
+}
+
+:root.cc98-comfort .cc98-native-message.cc98-reply-published {
+  position: fixed;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  max-width: calc(100vw - 24px);
+  animation: none;
+  pointer-events: auto;
+  flex-wrap: wrap;
+  column-gap: 1em;
+}
+
+:root.cc98-comfort .cc98-reply-published a {
+  color: var(--cc98-comfort-link) !important;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 
 :root.cc98-comfort .cc98-native-message-icon {
   flex: 0 0 18px;
   height: 18px;
-  margin-top: .15em;
+  margin-top: 0.15em;
   color: var(--cc98-comfort-accent);
 }
 
-:root.cc98-comfort .cc98-native-message-icon svg { display: block; width: 18px; height: 18px; }
-:root.cc98-comfort .cc98-native-message[data-message-kind="error"] .cc98-native-message-icon { color: var(--cc98-comfort-danger); }
+:root.cc98-comfort .cc98-native-message-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+:root.cc98-comfort .cc98-native-message[data-message-kind="error"] .cc98-native-message-icon {
+  color: var(--cc98-comfort-danger);
+}
 
-:root.cc98-comfort .ant-message-notice-content { pointer-events: auto; }
+:root.cc98-comfort .ant-message-notice-content {
+  pointer-events: auto;
+}
 :root.cc98-comfort .ant-message .ant-message-custom-content {
   display: flex;
   align-items: flex-start;
@@ -81,25 +109,41 @@
   background: transparent !important;
   color: inherit !important;
 }
-:root.cc98-comfort .ant-message-custom-content > span { min-width: 0; }
+:root.cc98-comfort .ant-message-custom-content > span {
+  min-width: 0;
+}
 :root.cc98-comfort .ant-message .anticon {
   flex: 0 0 auto;
   top: 0;
-  margin: .16em 0 0;
+  margin: 0.16em 0 0;
   font-size: 18px;
 }
-:root.cc98-comfort .ant-message-success .anticon { color: var(--cc98-award-positive); }
-:root.cc98-comfort .ant-message-error .anticon { color: var(--cc98-comfort-danger); }
-:root.cc98-comfort .ant-message-warning .anticon { color: var(--cc98-comfort-warning); }
-:root.cc98-comfort :is(.ant-message-info, .ant-message-loading) .anticon { color: var(--cc98-comfort-secondary); }
-:root.cc98-comfort .ant-message a { color: var(--cc98-comfort-link); text-decoration: underline; }
+:root.cc98-comfort .ant-message-success .anticon {
+  color: var(--cc98-award-positive);
+}
+:root.cc98-comfort .ant-message-error .anticon {
+  color: var(--cc98-comfort-danger);
+}
+:root.cc98-comfort .ant-message-warning .anticon {
+  color: var(--cc98-comfort-warning);
+}
+:root.cc98-comfort :is(.ant-message-info, .ant-message-loading) .anticon {
+  color: var(--cc98-comfort-secondary);
+}
+:root.cc98-comfort .ant-message a {
+  color: var(--cc98-comfort-link);
+  text-decoration: underline;
+}
 
-:root.cc98-comfort[data-cc98-comfort-round="false"] :is(.cc98-native-message, .ant-message-notice-content) {
+:root.cc98-comfort[data-cc98-comfort-round="false"]
+  :is(.cc98-native-message, .ant-message-notice-content) {
   border-radius: 0 !important;
 }
 
 /* Include the specificity of the shared ASCII portal surface rule. */
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] :is(body, #cc98-comfort-app) :is(.cc98-native-message, .ant-message-notice-content) {
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  :is(body, #cc98-comfort-app)
+  :is(.cc98-native-message, .ant-message-notice-content) {
   border: 1px solid var(--cc98-comfort-border) !important;
   border-inline-start: 3px solid var(--cc98-comfort-accent) !important;
   border-radius: 0 !important;
@@ -109,25 +153,57 @@
   font-family: var(--cc98-comfort-font-body) !important;
 }
 
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] :is(.cc98-native-message-icon svg, .ant-message .anticon svg) { display: none; }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] :is(.cc98-native-message-icon, .ant-message .anticon) {
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  :is(.cc98-native-message-icon svg, .ant-message .anticon svg) {
+  display: none;
+}
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  :is(.cc98-native-message-icon, .ant-message .anticon) {
   flex-basis: auto;
   height: auto;
   margin: 0;
-  font: 700 .9rem/1.55 Consolas, "Courier New", monospace;
+  font:
+    700 0.9rem/1.55 Consolas,
+    "Courier New",
+    monospace;
   animation: none;
 }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message .anticon::before { display: inline-block; }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"]:not([data-cc98-comfort-tone="dark"]) .ant-message-success .anticon { color: #287341; }
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message .anticon::before {
+  display: inline-block;
+}
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]:not([data-cc98-comfort-tone="dark"])
+  .ant-message-success
+  .anticon {
+  color: #287341;
+}
 :root.cc98-comfort[data-cc98-comfort-style="ascii"] .cc98-native-message-icon::before,
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-info .anticon::before { content: "[i]"; }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .cc98-native-message[data-message-kind="error"] .cc98-native-message-icon::before,
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-error .anticon::before { content: "[X]"; }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-success .anticon::before { content: "[OK]"; }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-warning .anticon::before { content: "[!]"; }
-:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-loading .anticon::before { content: "[...]"; }
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-info .anticon::before {
+  content: "[i]";
+}
+:root.cc98-comfort[data-cc98-comfort-style="ascii"]
+  .cc98-native-message[data-message-kind="error"]
+  .cc98-native-message-icon::before,
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-error .anticon::before {
+  content: "[X]";
+}
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-success .anticon::before {
+  content: "[OK]";
+}
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-warning .anticon::before {
+  content: "[!]";
+}
+:root.cc98-comfort[data-cc98-comfort-style="ascii"] .ant-message-loading .anticon::before {
+  content: "[...]";
+}
 
 @keyframes cc98-native-message-fade {
-  0%, 80% { opacity: 1; visibility: visible; }
-  100% { opacity: 0; visibility: hidden; }
+  0%,
+  80% {
+    opacity: 1;
+    visibility: visible;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
 }

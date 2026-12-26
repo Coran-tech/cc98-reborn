@@ -285,6 +285,12 @@ async function main() {
       await nativeLink.waitFor();
       if (rebuildUi) {
         await heroLink.waitFor();
+        const label = isReply ? "编辑回复" : "编辑主题";
+        await page
+          .locator(".cc98-rebuild-editor-breadcrumb > :last-child")
+          .filter({ hasText: label })
+          .waitFor();
+        assert.equal(await page.locator(".cc98-rebuild-hero h1").innerText(), label);
         assert.equal(await heroLink.evaluate((node) => node.href), expectedBoard);
       }
       assert.equal(await nativeLink.evaluate((node) => node.href), expectedBoard);

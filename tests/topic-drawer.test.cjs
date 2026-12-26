@@ -773,7 +773,7 @@ async function testCollapseControl({ page, worker, errors }) {
     await geometry(`${style} resized`);
     await page.screenshot({ path: path.join(output, `${style}-divider-button.png`) });
     const dragStarts = await page.evaluate(() => __collapseResizeStarts);
-    await page.getByRole("button", { name: "收起侧拉窗", exact: true }).click();
+    await page.getByRole("button", { name: "收起阅读面板", exact: true }).click();
     await page.locator(".cc98-topic-drawer-layer").waitFor({ state: "detached" });
     assert(child.isDetached());
     assert.equal(
@@ -796,8 +796,8 @@ async function testCollapseControl({ page, worker, errors }) {
     );
     checks += 4;
     child = await open();
-    await page.getByRole("button", { name: "收起侧拉窗", exact: true }).focus();
-    await page.getByRole("button", { name: "收起侧拉窗", exact: true }).press("Enter");
+    await page.getByRole("button", { name: "收起阅读面板", exact: true }).focus();
+    await page.getByRole("button", { name: "收起阅读面板", exact: true }).press("Enter");
     await page.locator(".cc98-topic-drawer-layer").waitFor({ state: "detached" });
     assert(child.isDetached());
     checks++;
@@ -806,7 +806,7 @@ async function testCollapseControl({ page, worker, errors }) {
   const child = await open();
   await geometry("narrow", true);
   await page.screenshot({ path: path.join(output, "narrow-divider-button.png") });
-  await page.getByRole("button", { name: "收起侧拉窗", exact: true }).press("Space");
+  await page.getByRole("button", { name: "收起阅读面板", exact: true }).press("Space");
   await page.locator(".cc98-topic-drawer-layer").waitFor({ state: "detached" });
   assert(child.isDetached());
   checks++;
@@ -934,25 +934,26 @@ async function testCompactTopbar({ page, worker, errors }) {
     measurements.push({ label, ...value });
     checks += 13;
   }
-  for (const [style, sideTopbar] of [
-    ["modern", false],
-    ["ascii", false],
-    ["modern", true]
+  for (const [style, stickyTopbar] of [
+    ["modern", true],
+    ["ascii", true],
+    ["modern", false]
   ]) {
+    const fixture = `${style}-${stickyTopbar ? "header" : "nonsticky"}`;
     await worker.evaluate(
-      async ({ style, sideTopbar }) => {
+      async ({ style, stickyTopbar }) => {
         const { cc98ComfortSettings } = await chrome.storage.local.get("cc98ComfortSettings");
         await chrome.storage.local.set({
           cc98ComfortSettings: {
             ...cc98ComfortSettings,
             themeStyle: style,
             themeMode: style === "ascii" ? "dark" : "light",
-            sideTopbar,
+            stickyTopbar,
             openLinksInNewTab: false
           }
         });
       },
-      { style, sideTopbar }
+      { style, stickyTopbar }
     );
     await page.goto(origin + "/newTopics");
     const title = page
@@ -980,9 +981,9 @@ async function testCompactTopbar({ page, worker, errors }) {
     await page.mouse.up();
     await page.waitForTimeout(250);
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
-    await measure(`${style}-${sideTopbar ? "rail" : "header"}-496`);
+    await measure(`${fixture}-496`);
     await page.screenshot({
-      path: path.join(output, `${style}-${sideTopbar ? "rail" : "header"}-496.png`)
+      path: path.join(output, `${fixture}-496.png`)
     });
     const account = page.locator("#cc98-comfort-app .cc98-rebuild-native-user-entry").first();
     await account.focus();
@@ -999,9 +1000,9 @@ async function testCompactTopbar({ page, worker, errors }) {
     await separator.press("End");
     await page.waitForTimeout(250);
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
-    await measure(`${style}-${sideTopbar ? "rail" : "header"}-minimum-long-name`);
+    await measure(`${fixture}-minimum-long-name`);
     await page.screenshot({
-      path: path.join(output, `${style}-${sideTopbar ? "rail" : "header"}-minimum.png`)
+      path: path.join(output, `${fixture}-minimum.png`)
     });
     await page.evaluate(() => scrollTo({ top: 650, behavior: "instant" }));
     await child.evaluate(() => scrollTo({ top: 600, behavior: "instant" }));
@@ -1689,22 +1690,25 @@ async function main() {
         widthBefore + 80
     );
     checks++;
-    const sideLayout = await child.evaluate(() => {
-      const root = document.documentElement,
-        previous = root.dataset.cc98ComfortSideTopbar;
-      root.dataset.cc98ComfortSideTopbar = "true";
-      const result = {
-        padding: getComputedStyle(document.querySelector("#cc98-comfort-app")).paddingLeft,
-        nav: getComputedStyle(document.querySelector(".cc98-rebuild-topbar")).display
-      };
-      root.dataset.cc98ComfortSideTopbar = previous;
-      return result;
-    });
-    assert.deepEqual(
-      sideLayout,
-      { padding: "0px", nav: "none" },
-      "child must not reserve space for the optional side navigation"
-    );
+    for (const stickyTopbar of [true, false]) {
+      const childLayout = await child.evaluate((sticky) => {
+        const root = document.documentElement;
+        const previous = root.dataset.cc98ComfortStickyTopbar;
+        root.dataset.cc98ComfortStickyTopbar = String(sticky);
+        const result = {
+          padding: getComputedStyle(document.querySelector("#cc98-comfort-app")).paddingLeft,
+          nav: getComputedStyle(document.querySelector(".cc98-rebuild-topbar")).display
+        };
+        if (previous === undefined) delete root.dataset.cc98ComfortStickyTopbar;
+        else root.dataset.cc98ComfortStickyTopbar = previous;
+        return result;
+      }, stickyTopbar);
+      assert.deepEqual(
+        childLayout,
+        { padding: "0px", nav: "none" },
+        "child must not show a second navigation bar or reserve space for it"
+      );
+    }
     await child.locator('.cc98-rebuild-pager a[href*="/topic/6500000/2"]').first().click();
     await child.waitForURL("**/topic/6500000/2");
     await child.locator('[data-post-floor="11"]').waitFor();

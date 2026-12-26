@@ -28,7 +28,9 @@
   const MAX_BYTES = 32 * 1024 * 1024;
   const SETTINGS_KEY = "cc98ComfortSettings";
   const BOARDS_KEY = "cc98RebornPinnedBoards:v1";
-  const retiredSearchOptions = new Set([
+  const retiredOptions = new Set([
+    "sideTopbar",
+    "topicsSidebarPosition",
     "aiSearchSuggestEnabled",
     "aiSearchSuggestProvider",
     "aiSearchSuggestEndpoint",
@@ -40,7 +42,7 @@
 
   function withoutRetiredSearchSettings(raw) {
     const settings = { ...raw };
-    for (const key of retiredSearchOptions) delete settings[key];
+    for (const key of retiredOptions) delete settings[key];
     delete settings[retiredSearchCredential];
     return settings;
   }
@@ -75,7 +77,7 @@
     for (const [key, value] of Object.entries(raw)) {
       // Ignore stale non-secret options exported by older versions. Forged
       // credential fields still fail the same validation as any unknown key.
-      if (key === "topicsSidebarPosition" || retiredSearchOptions.has(key)) continue;
+      if (retiredOptions.has(key)) continue;
       if (!Object.hasOwn(defaults, key) || key === retiredSearchCredential) {
         if (strict) throw new Error(`备份包含不支持的设置：${key}`);
         continue;

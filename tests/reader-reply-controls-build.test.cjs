@@ -14,6 +14,7 @@ function fixture(md) {
   const content = native(1).replace(
     '<img src="https://file.cc98.org/photo.png">',
     '<img alt="阅读图片" src="https://file.cc98.org/v4-upload/d/2026/1201/reading-view.jpg">' +
+      '<img alt="下一张图片" src="https://file.cc98.org/v4-upload/d/2026/1201/second-view.jpg">' +
       "<p>继续阅读</p>".repeat(75)
   );
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>阅读与回复 - CC98论坛</title>
@@ -75,6 +76,50 @@ async function run() {
     const stage = page.locator(".cc98-image-viewer-stage");
     await picture.waitFor();
     await page.waitForTimeout(1800);
+    // The forum listens on keyup, not just keydown.
+    await page.evaluate(() => {
+      window.pageKeys = [];
+      window.addEventListener("keyup", (event) => {
+        if (["ArrowLeft", "ArrowRight"].includes(event.key)) window.pageKeys.push(event.key);
+      });
+    });
+    await picture.click();
+    const viewer = page.locator("#cc98-comfort-image-viewer");
+    const readingY = await page.evaluate(() => scrollY);
+    assert.ok(
+      await viewer
+        .locator(".cc98-image-viewer-close")
+        .evaluate((el) => el === document.activeElement)
+    );
+    for (const key of ["Shift+Tab", "Tab"]) {
+      for (let n = 0; n < 16; n++) {
+        await page.keyboard.press(key);
+        assert.ok(await viewer.evaluate((el) => el.contains(document.activeElement)));
+      }
+    }
+    assert.equal(await page.evaluate(() => scrollY), readingY);
+    await page.keyboard.press("=");
+    await page.waitForFunction(
+      () =>
+        new DOMMatrix(
+          getComputedStyle(document.querySelector(".cc98-image-viewer-stage img")).transform
+        ).a > 1.1
+    );
+    await page.keyboard.press("ArrowRight");
+    assert.match(await stage.locator("img").getAttribute("src"), /second-view/);
+    await page.keyboard.press("ArrowLeft");
+    assert.match(await stage.locator("img").getAttribute("src"), /reading-view/);
+    await page.keyboard.press("Escape");
+    await viewer.waitFor({ state: "detached" });
+    assert.ok(
+      await picture.evaluate(
+        (el) => document.activeElement.contains(el) && document.activeElement !== document.body
+      )
+    );
+    assert.equal(await page.evaluate(() => scrollY), readingY);
+    assert.deepEqual(await page.evaluate(() => window.pageKeys), []);
+    await page.keyboard.press("ArrowRight");
+    assert.deepEqual(await page.evaluate(() => window.pageKeys), ["ArrowRight"]);
     for (const back of [false, true]) {
       await picture.scrollIntoViewIfNeeded();
       await picture.click();

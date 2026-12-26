@@ -1234,6 +1234,7 @@
     const closeButton = element("button", "cc98-rebuild-conversation-close", "×");
     closeButton.type = "button";
     closeButton.setAttribute("aria-label", "关闭对话");
+    globalThis.CC98RebornIcons?.set?.(closeButton, "x", { size: 18 });
     closeButton.addEventListener("click", close);
     header.append(title, closeButton);
     const tabs = element("nav", "cc98-rebuild-conversation-tabs");

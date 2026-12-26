@@ -19,7 +19,8 @@ export function useSettings() {
   const pending = useRef<Partial<Settings>>({});
   const timer = useRef<number | null>(null);
   const writing = useRef(false);
-  const hydrated = useRef(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -60,9 +61,9 @@ export function useSettings() {
 
   const update = useCallback(
     (patch: Partial<Settings>, immediate = false) => {
+      if (status !== "ready") return;
       setSettings((previous) => normalizing({ ...previous, ...patch }));
       Object.assign(pending.current, patch);
-      if (!hydrated.current) return;
       if (timer.current !== null) window.clearTimeout(timer.current);
       if (immediate) {
         void flush();
@@ -70,7 +71,7 @@ export function useSettings() {
         timer.current = window.setTimeout(() => void flush(), 140);
       }
     },
-    [flush]
+    [flush, status]
   );
 
   const reset = useCallback(async () => {
@@ -82,47 +83,64 @@ export function useSettings() {
   }, []);
 
   useEffect(() => {
+    let current = true;
+    let updated = false;
     const applyStored = (raw: Settings | undefined) => {
       const next = normalizeSettings(raw);
+      const tone = ThemeCore.apply(document.documentElement, next);
+      document.documentElement.classList.toggle("dark", tone === "dark");
       setSettings(next);
-      hydrated.current = true;
-      ThemeCore.apply(document.documentElement, next);
-      // Edits made before the first storage read must still be persisted.
-      if (Object.keys(pending.current).length) void flush();
+      setStatus("ready");
     };
-    chrome.storage.local.get(STORAGE_KEY).then((result) => {
-      applyStored(result[STORAGE_KEY] as Settings | undefined);
-    });
     const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
       if (area !== "local" || !changes[STORAGE_KEY] || writing.current) return;
+      updated = true;
       applyStored(changes[STORAGE_KEY].newValue as Settings | undefined);
     };
     chrome.storage.onChanged.addListener(listener);
-    return () => chrome.storage.onChanged.removeListener(listener);
-  }, [flush]);
+    void (async () => {
+      try {
+        const result = await chrome.storage.local.get(STORAGE_KEY);
+        // A change received during the initial read supersedes its old snapshot.
+        if (current && !updated) applyStored(result[STORAGE_KEY] as Settings | undefined);
+      } catch {
+        if (current && !updated) setStatus("failed");
+      }
+    })();
+    return () => {
+      current = false;
+      chrome.storage.onChanged.removeListener(listener);
+    };
+  }, [attempt]);
 
   useEffect(() => {
+    if (status !== "ready") return;
     // ThemeCore.watch rechecks at minute boundaries and on focus, so an
     // "auto" tone crosses day/night while the popup stays open.
     return ThemeCore.watch(
       () => settingsRef.current,
       () => setClock((value) => value + 1)
     );
-  }, [settings.themeMode, settings.enabled]);
+  }, [settings.themeMode, settings.enabled, status]);
 
   useEffect(() => {
+    if (status !== "ready") return;
     // Keep the popup itself in the selected tone so the preview follows the
     // forum colours while the user edits them.
     const tone = ThemeCore.apply(document.documentElement, settings);
     document.documentElement.classList.toggle("dark", tone === "dark");
-  }, [settings, clock]);
+  }, [settings, clock, status]);
 
   return {
     settings,
     update,
     reset,
     flush,
-    hydrated: hydrated.current,
+    status,
+    retry: () => {
+      setStatus("loading");
+      setAttempt((value) => value + 1);
+    },
     tone: ThemeCore.resolveTone(settings) as "light" | "dark"
   };
 }

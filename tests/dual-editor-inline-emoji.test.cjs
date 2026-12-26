@@ -185,6 +185,71 @@ async function main() {
     await check("甲[ac01]乙", []);
     await page.keyboard.press("Control+z");
     await check("甲乙", []);
+    await seed("第一段\n[align=center]第二段[/align]");
+    await page.evaluate(() => {
+      const { sourceEditor } = window.__ubbRegression.state;
+      sourceEditor.focus();
+      const start = getProfileSignatureSourceText(sourceEditor).indexOf("center");
+      restoreProfileSignatureSourceSelection(sourceEditor, { start, end: start + 6 });
+    });
+    await page.keyboard.insertText("right");
+    await check("第一段\n[align=right]第二段[/align]", []);
+    await page.evaluate(() => {
+      const { visual } = window.__ubbRegression.state;
+      visual.focus();
+      const walker = document.createTreeWalker(visual, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (!node.data.includes("第二段")) continue;
+        window.getSelection().collapse(node, node.data.indexOf("第二段") + 3);
+        break;
+      }
+    });
+    await page.keyboard.insertText("！");
+    await check("第一段\n[align=right]第二段！[/align]", []);
+    await page.keyboard.press("Control+z");
+    await check("第一段\n[align=right]第二段[/align]", []);
+    await page.keyboard.press("Control+z");
+    await check("第一段\n[align=center]第二段[/align]", []);
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), "center");
+    await page.keyboard.press("Control+y");
+    await check("第一段\n[align=right]第二段[/align]", []);
+    await page.keyboard.press("Control+Shift+z");
+    await check("第一段\n[align=right]第二段！[/align]", []);
+    await seed("");
+    const trigger = page.locator("#native-editor .ubb-emoji-button").first();
+    await trigger.click();
+    assert(
+      await page.evaluate(() =>
+        document.activeElement.matches(".cc98-rebuild-message-emoji-tab.is-active")
+      )
+    );
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    assert(await trigger.evaluate((button) => document.activeElement === button));
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    assert(
+      await page.evaluate(() => document.activeElement.matches(".cc98-rebuild-message-emoji-tab"))
+    );
+    const tabCount = await page
+      .locator("#native-editor .cc98-rebuild-message-emoji-tab:visible")
+      .count();
+    for (let i = 1; i < tabCount; i++) await page.keyboard.press("Tab");
+    assert(
+      await page.evaluate(() =>
+        document.activeElement.matches(".cc98-rebuild-message-emoji-option")
+      )
+    );
+    await page.keyboard.press("Enter");
+    assert.match(
+      await page.locator("#native-editor .cc98-rebuild-dual-ubb-meta").first().textContent(),
+      /1 表情/
+    );
+    assert.equal((await snapshot()).chips.length, 1);
     assert.deepEqual(errors, []);
     console.log(
       "Inline UBB: manual closure, live native source, undo/redo, caret, case, consecutive/unknown codes, formatting/image identity, code blocks, IME, paste: passed."

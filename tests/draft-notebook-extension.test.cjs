@@ -64,6 +64,13 @@ async function run() {
       );
     await ctx.route(/^https?:\/\//, async (route) => {
       const url = new URL(route.request().url());
+      if (url.origin === site && url.pathname === "/topic/7654000/1") {
+        const md = replyHtml.replace(
+          /<div class="ubb-editor">[\s\S]*?<\/textarea>\s*<\/div>/,
+          '<div class="react-mde"><div class="mde-text"><div class="public-DraftEditor-content" contenteditable="true" role="textbox"></div></div></div>'
+        );
+        return route.fulfill({ contentType: "text/html", body: md });
+      }
       if (url.origin === site && url.pathname.startsWith("/editor/"))
         return route.fulfill({ contentType: "text/html", body: html });
       if (url.origin === site && /^\/topic\/\d+/.test(url.pathname))
@@ -98,6 +105,7 @@ async function run() {
     };
     const source = page.locator(".cc98-rebuild-dual-ubb-source").first();
     const bar = page.locator(".cc98-rebuild-editor-draftbar").first();
+    const restored = bar.getByText("已恢复到编辑框，尚未发表", { exact: true });
     const panel = bar.locator(".cc98-notebook-panel");
     async function show(label) {
       if (!(await panel.isVisible()))
@@ -205,6 +213,9 @@ async function run() {
       savedFirst,
       "cross-topic restore leaves the source unchanged"
     );
+    await restored.waitFor();
+    await page.locator(".cc98-rebuild-dual-ubb-visual").first().fill("继续编辑回复");
+    await restored.waitFor({ state: "hidden" });
     await gotoBoard(758);
     await page.reload();
     await show("自动历史");
@@ -212,6 +223,9 @@ async function run() {
     await row(version(10)).getByRole("button", { name: "恢复", exact: true }).click();
     await until("50 步前的正文还原到编辑框", async () => (await readNative()) === version(10));
     await until("还原在源码区可见", async () => (await source.innerText()).includes(version(10)));
+    await restored.waitFor();
+    await source.fill("");
+    await restored.waitFor({ state: "hidden" });
     await show("手动保存");
     await row(mark).waitFor();
     await page.setViewportSize({ width: 390, height: 780 });
@@ -323,9 +337,139 @@ async function run() {
       await get(prefix + ownerB + ":manual"),
       backup.data[prefix + ownerB + ":manual"]
     );
+    await page.goto(site + "/topic/7654001/1");
+    await page.locator(".cc98-rebuild-dual-ubb-source").first().focus();
+    for (const [key, value] of [
+      ["x", "x"],
+      ["Control+z", ""],
+      ["Control+y", "x"]
+    ]) {
+      await page.keyboard.press(key);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      );
+      assert.equal(await readNative(), value);
+      assert.equal(
+        (await page.locator(".cc98-rebuild-dual-ubb-visual").first().textContent()).replace(
+          /[\u200b\uFEFF]/g,
+          ""
+        ),
+        value
+      );
+    }
+    // A tab can stay open during a same-name account change elsewhere.
+    // Neither Undo nor Redo may feed the former user's text to the next notebook.
+    const switchAccount = async (uid) => {
+      await put({
+        "cc98RebornOpenIdBinding:v1": { bound: true, userId: Number(uid), userName: name }
+      });
+      await page.evaluate(
+        ({ uid, name }) => {
+          const newValue = "obj-" + JSON.stringify({ id: Number(uid), name });
+          localStorage.setItem("userInfo", newValue);
+          dispatchEvent(new StorageEvent("storage", { key: "userInfo", newValue }));
+        },
+        { uid, name }
+      );
+    };
+    const replySource = page.locator(".cc98-rebuild-dual-ubb-source").first();
+    await replySource.fill("上个账号的回复");
+    await replySource.fill("");
+    assert.equal(await readNative(), "");
+    await switchAccount(ownerB);
+    await replySource.press("Control+z");
+    assert.equal(await readNative(), "", "undo restored the previous account's text");
+    await replySource.press("Control+y");
+    assert.equal(await readNative(), "");
+    await replySource.fill("当前账号的回复");
+    await replySource.press("Control+z");
+    assert.equal(await readNative(), "");
+    await replySource.press("Control+y");
+    assert.equal(await readNative(), "当前账号的回复");
+    await switchAccount(ownerA);
+    await replySource.fill("");
+    await replySource.press("Control+z");
+    assert.equal(await readNative(), "", "clearing residual text leaked it into undo");
+    await page.reload();
+    const replyVisual = page.locator(".cc98-rebuild-dual-ubb-visual").first();
+    await replyVisual.focus();
+    await page.keyboard.insertText("已撤销");
+    await replyVisual.press("Control+z");
+    assert.equal(await readNative(), "");
+    await replySource.press("x");
+    await replySource.press("Control+z");
+    assert.equal(await readNative(), "");
+    await replySource.press("Control+z");
+    assert.equal(await readNative(), "", "source undo replayed a discarded visual edit");
+    await page.goto(site + "/topic/7654000/1");
+    const mdBox = page.locator(".cc98-rebuild-native-editor .public-DraftEditor-content");
+    await mdBox.waitFor();
+    const mdActions = page.locator(".cc98-markdown-drafts");
+    const saveMd = mdActions.getByRole("button", { name: "保存草稿", exact: true });
+    await saveMd.waitFor();
+    const guarded = () =>
+      page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    assert.equal(await guarded(), false);
+    await mdBox.click();
+    await page.keyboard.insertText("# 标题 **内容**");
+    assert.equal(await guarded(), true);
+    await saveMd.click();
+    await page.getByText(/Markdown 草稿已保存/).waitFor();
+    const mdKey = "cc98RebornMarkdownDraft:v1:" + ownerA + ":reply:7654000";
+    assert.equal((await get(mdKey)).content, "# 标题 **内容**");
+    assert.equal(await guarded(), false);
+    await mdBox.fill("");
+    assert.equal(await guarded(), false);
+    await mdBox.fill("# 新标题 **内容**");
+    await mdBox.evaluate(
+      (el) =>
+        (el.closest(".mde-text").outerHTML =
+          '<div class="mde-preview"><div class="mde-preview-content"><h1>标题</h1></div></div>')
+    );
+    assert.equal(await guarded(), true);
+    await saveMd.click();
+    await page.getByText(/Markdown 草稿已保存/).waitFor();
+    assert.equal((await get(mdKey)).content, "# 新标题 **内容**");
+    await page.evaluate(() => localStorage.clear());
+    assert.equal(await guarded(), false);
+    await page.reload();
+    await mdBox.waitFor();
+    // Simulate the Draft.js paste contract. Only plain text reaches the model.
+    await mdBox.evaluate((box) =>
+      box.addEventListener("paste", (event) => {
+        event.preventDefault();
+        box.textContent = event.clipboardData.getData("text/plain");
+      })
+    );
+    await mdActions.getByRole("button", { name: "恢复草稿" }).click();
+    await page.getByText(/Markdown 草稿已恢复/).waitFor();
+    assert.equal(await mdBox.textContent(), "# 新标题 **内容**");
+    assert.equal(await guarded(), false);
+    await mdBox.evaluate((box) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", "# 仅粘贴");
+      box.dispatchEvent(
+        new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData })
+      );
+    });
+    assert.equal(await mdBox.textContent(), "# 仅粘贴");
+    assert.equal(await guarded(), true, "Draft.js paste without input did not guard reload");
+    await mdBox.fill("尚未保存的修改");
+    const prompt = page.waitForEvent("dialog", { predicate: (d) => d.type() === "beforeunload" });
+    await Promise.all([prompt, page.reload()]);
+    await saveMd.waitFor();
+    assert.equal(await guarded(), false);
+    await page.evaluate(
+      ({ ownerB, name }) => {
+        localStorage.setItem("userInfo", "obj-" + JSON.stringify({ id: Number(ownerB), name }));
+      },
+      { ownerB, name }
+    );
+    await mdActions.getByRole("button", { name: "恢复草稿" }).click();
+    assert.equal(await mdBox.textContent(), "");
     assert.deepEqual(events, [], "The real extension and fixture should not raise page errors");
     console.log(
-      "Draft notebook: 50-step undo, cross-topic browsing and restore, per-origin history, account isolation, narrow layout, manual drafts and settings restore passed."
+      "Draft notebook: 50-step history, cross-topic restore, mixed-pane undo, account isolation, Markdown paste guard, narrow layout, manual drafts and settings restore passed."
     );
   } finally {
     await ctx.close();

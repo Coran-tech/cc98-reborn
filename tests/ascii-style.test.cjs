@@ -651,18 +651,29 @@ async function main() {
       await popup.locator('input[name="themeStyle"][value="ascii"]').waitFor({ state: "attached" });
       assert(await popup.locator('input[name="themeStyle"][value="ascii"]').isChecked());
       checks++;
-      // The optional fixed left toolbar still fits each viewport in this layout.
-      await patch({ sideTopbar: true });
+      // Disabling sticky navigation must keep the full-width ASCII layout.
+      await patch({ stickyTopbar: false });
+      await forum.waitForFunction(
+        () => document.documentElement.dataset.cc98ComfortStickyTopbar === "false"
+      );
       for (const width of [1440, 1024, 390]) {
         await forum.setViewportSize({ width, height: 1050 });
         await forum.waitForTimeout(150);
+        assert.doesNotMatch(
+          await forum
+            .locator("#cc98-comfort-app > .cc98-rebuild-topbar")
+            .evaluate((el) => getComputedStyle(el).position),
+          /^(sticky|fixed)$/
+        );
         assert(
           await forum.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-          `ASCII side toolbar overflows ${width}`
+          `ASCII navigation overflows ${width}`
         );
       }
-      await patch({ sideTopbar: false });
-      await forum.waitForTimeout(200);
+      await patch({ stickyTopbar: true });
+      await forum.waitForFunction(
+        () => document.documentElement.dataset.cc98ComfortStickyTopbar === "true"
+      );
       await forum.evaluate(() => {
         __stylePost = document.querySelector('#cc98-comfort-app [data-post-floor="1"]');
       });

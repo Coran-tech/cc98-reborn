@@ -763,11 +763,84 @@
       if (!record[field]) continue;
       const section = node("div", cls);
       section.append(safeHtml(record[field], pool, jobs, exporting));
+      if (!exporting) bindArchiveReferences(section);
       article.append(section);
     }
     if (record.publishedAt)
       article.append(node("footer", "archive-post-time", `发表于 ${record.publishedAt}`));
     return article;
+  }
+  // Keep legacy #<snapshot> URLs valid. Local links are real anchors, so Back,
+  // F5 and opening the reference in another tab all resolve the same target.
+  function archiveHash(page, floor = 0) {
+    const id = encodeURIComponent(state.current.id);
+    return "#" + id + "?page=" + page + (floor ? "&floor=" + floor : "");
+  }
+  function bindArchiveReferences(section) {
+    for (const link of section.querySelectorAll("a[href]")) {
+      const url = new URL(link.href);
+      if (!/^https?:$/.test(url.protocol) || !/^(?:www\.)?cc98\.org$/i.test(url.hostname)) continue;
+      const match = url.pathname.match(/^\/topic\/(\d+)(?:\/(\d+))?\/?$/);
+      const hash = url.hash.match(/^#(?:floor-?)?(\d+)$/i);
+      if (!match || !hash || url.search) continue;
+      const raw = Number(hash[1]) || 10;
+      const floor = raw > 10 ? raw : (Number(match[2] || 1) - 1) * 10 + raw;
+      const page = Math.ceil(floor / 10);
+      if (
+        match[1] === String(state.current.topicId) &&
+        state.pageNumbers.includes(page) &&
+        (floor === 1 || state.current.captureMode !== "first-post")
+      ) {
+        link.href = archiveHash(page, floor);
+        link.removeAttribute("target");
+        link.title = "在本地存档中查看第 " + floor + " 楼";
+        link.onclick = (event) => {
+          if (
+            link.hash !== location.hash ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          revealFloor(floor);
+        };
+      } else {
+        link.title = "此引用不在当前存档中，将打开在线原帖";
+        link.append(node("small", "", "（在线）"));
+      }
+    }
+  }
+  function revealFloor(floor) {
+    const post = $("#archive-posts").querySelector('[data-floor="' + floor + '"]');
+    if (!post) {
+      status("本页未保存第 " + floor + " 楼。");
+      const source = webUrl(state.current.url);
+      if (source) {
+        const url = new URL(source);
+        const path = url.pathname.match(/^(.*\/topic\/\d+)(?:\/\d+)?\/?$/);
+        if (path) {
+          url.pathname = path[1] + "/" + Math.ceil(floor / 10);
+          url.hash = String(((floor - 1) % 10) + 1);
+          const online = node("a", "", "在线查看原帖 ↗");
+          online.href = url.href;
+          online.target = "_blank";
+          online.rel = "noopener noreferrer";
+          $("#archive-status").append(online);
+        }
+      }
+      $("#archive-status").scrollIntoView({ block: "nearest" });
+      return;
+    }
+    post.tabIndex = -1;
+    post.focus({ preventScroll: true });
+    post.scrollIntoView({ block: "start" });
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      post.animate(
+        [{ outline: "2px solid currentColor" }, { outline: "2px solid transparent" }],
+        1500
+      );
   }
   function captureModeLabel(item) {
     if (item?.captureMode === "first-post") return "主楼";
@@ -856,6 +929,13 @@
     if (!confirm(`删除“${item.title || `帖子 ${item.topicId}`}”的这份本地存档？`)) return;
     try {
       await request("DELETE", { id: item.id });
+      // Notify forum tabs only after deletion commits. The transient signal
+      // carries a random snapshot id, never the forum URL or archived content.
+      if (chrome.storage.local.set) {
+        chrome.storage.local.set({ cc98DeletedArchive: item.id }, () => {
+          chrome.storage.local.remove?.("cc98DeletedArchive");
+        });
+      }
       if (state.current?.id === item.id) {
         state.epoch++;
         disposePage();
@@ -990,7 +1070,7 @@
       });
     }
   }
-  async function showPage(page, scroll = false) {
+  async function showPage(page, scroll = false, floor = 0) {
     const id = state.current?.id;
     if (!id) return;
     if (!state.pageNumbers.includes(page)) {
@@ -1006,6 +1086,7 @@
       const response = await request("GET", { id, page });
       if (epoch !== state.epoch) return;
       state.page = page;
+      if (scroll) history.replaceState(null, "", archiveHash(page));
       renderPagination();
       const pool = createAssetPool(id);
       state.pool = pool;
@@ -1016,6 +1097,7 @@
       if (scroll) $("#archive-pagination").scrollIntoView({ block: "start" });
       status("");
       await Promise.all(jobs);
+      if (floor && epoch === state.epoch) revealFloor(floor);
     } catch (error) {
       if (epoch === state.epoch) {
         status("");
@@ -1050,9 +1132,11 @@
     $("#archive-export-zip").disabled = true;
     $("#archive-delete").disabled = true;
     syncUpdateButton();
+    const [snapshotId, args] = location.hash.slice(1).split("?");
+    const params = new URLSearchParams(args);
     let id;
     try {
-      id = decodeURIComponent(location.hash.slice(1));
+      id = decodeURIComponent(snapshotId);
     } catch {
       id = "";
     }
@@ -1084,8 +1168,17 @@
       else $("#archive-source").removeAttribute("href");
       $("#archive-export").disabled = state.exporting || !state.pageNumbers.length;
       $("#archive-export-zip").disabled = state.exporting || state.current.status === "capturing";
-      if (state.pageNumbers.length) await showPage(state.pageNumbers[0]);
-      else {
+      if (state.pageNumbers.length) {
+        const page = Number(params.get("page"));
+        const floor = Number(params.get("floor"));
+        if (state.pageNumbers.includes(page))
+          await showPage(
+            page,
+            false,
+            Math.ceil(floor / 10) === page && Number.isSafeInteger(floor) ? floor : 0
+          );
+        else await showPage(state.pageNumbers[0]);
+      } else {
         status("");
         $("#archive-posts").append(node("p", "archive-empty", "尚无已保存的页面"));
       }

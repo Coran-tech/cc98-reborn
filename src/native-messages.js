@@ -5,6 +5,7 @@
   let enabled = false;
   let layer = null;
   let resizeObserver = null;
+  let published = null;
 
   function remove(source) {
     const item = messages.get(source);
@@ -14,7 +15,11 @@
     source.removeEventListener("animationend", item.finish);
     source.removeEventListener("animationcancel", item.finish);
     item.card.remove();
-    if (!messages.size) {
+    releaseEmptyLayer();
+  }
+
+  function releaseEmptyLayer() {
+    if (!messages.size && !published) {
       resizeObserver?.disconnect();
       resizeObserver = null;
       layer?.remove();
@@ -24,7 +29,41 @@
   }
 
   function clear() {
+    published?.remove();
     for (const source of messages.keys()) remove(source);
+  }
+
+  function replyPublished(href) {
+    if (!enabled || !document.body) return;
+    published?.remove();
+    remove(document.getElementById("replyMessage"));
+    const card = document.createElement("div");
+    card.className = "cc98-native-message cc98-reply-published";
+    card.setAttribute("role", "status");
+    const text = document.createElement("span");
+    text.className = "cc98-native-message-text";
+    text.textContent = "回复已发布";
+    const link = document.createElement("a");
+    link.href = href;
+    link.textContent = "查看我的回复";
+    card.append(text, link);
+    const dismiss = () => {
+      clearTimeout(timer);
+      card.remove();
+      published = null;
+      releaseEmptyLayer();
+    };
+    let timer;
+    const arm = () => {
+      clearTimeout(timer);
+      if (!card.matches(":hover, :focus-within")) timer = setTimeout(dismiss, 6500);
+    };
+    for (const name of ["mouseenter", "focusin"])
+      card.addEventListener(name, () => clearTimeout(timer));
+    for (const name of ["mouseleave", "focusout"]) card.addEventListener(name, arm);
+    published = { remove: dismiss };
+    ensureLayer().append(card);
+    arm();
   }
 
   function ensureLayer() {
@@ -54,6 +93,7 @@
     )
       return;
     const text = source.textContent || "";
+    if (published && source.id === "replyMessage" && text.trim() === "回复成功") return;
     if (!text.trim()) return;
     remove(source);
     const card = document.createElement("div");
@@ -151,5 +191,5 @@
     });
   }
 
-  globalThis.CC98RebornNativeMessages = Object.freeze({ sync });
+  globalThis.CC98RebornNativeMessages = Object.freeze({ sync, replyPublished });
 })();

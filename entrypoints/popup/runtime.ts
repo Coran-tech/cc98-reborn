@@ -118,33 +118,34 @@ export async function openOnboardingGuide(): Promise<void> {
     return forum && forum.transport !== "local" ? forum : null;
   };
   const preferred = getForum(new URLSearchParams(location.search).get("forum") || "");
-  const tabs = await chrome.tabs.query({ currentWindow: true });
-  const active = tabs.find((tab) => tab.active);
+  const [active] = await chrome.tabs.query({ currentWindow: true, active: true });
   const activeForum = getForum(active?.url ?? "");
   const preferredBase = preferred?.base || activeForum?.base;
-  const ordered = active ? [active, ...tabs.filter((tab) => tab !== active)] : tabs;
-  const suitable = ordered.filter((tab) => {
-    const forum = getForum(tab.url ?? "");
-    return forum && (!preferredBase || forum.base === preferredBase);
-  });
   const inPopup = window.parent === window && !(await chrome.tabs.getCurrent());
-  for (const tab of suitable) {
-    if (tab.id == null || tab.discarded) continue;
+  // Only a toolbar popup may teach on the tab that opened it. A settings page
+  // gets its own guide, never another tab's reading session.
+  if (
+    inPopup &&
+    active?.id != null &&
+    !active.discarded &&
+    activeForum &&
+    activeForum.base === preferredBase
+  ) {
     try {
       const result = await chrome.tabs.sendMessage(
-        tab.id,
+        active.id,
         { type: "cc98-reborn:onboarding:open" },
         { frameId: 0 }
       );
-      if (result?.ok !== true) continue;
-      if (!tab.active) await chrome.tabs.update(tab.id, { active: true });
-      if (inPopup) window.close();
-      return;
+      if (result?.ok === true) {
+        window.close();
+        return;
+      }
     } catch {
       // The forum may still be loading or the guide cannot open over this page.
     }
   }
-  const base = preferredBase || getForum(suitable[0]?.url ?? "")?.base || "https://www.cc98.org";
+  const base = preferredBase || "https://www.cc98.org";
   const destination = new URL(base + "/");
   destination.searchParams.set("cc98RebornGuide", "1");
   await chrome.tabs.create({ url: destination.href });

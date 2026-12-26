@@ -142,10 +142,14 @@ async function run() {
     await page.goto(proxyPath + "/");
     await verify("home");
 
+    // A saved preference from the retired rail must not move or duplicate the account menu.
     await settings({ sideTopbar: true });
     await page.goto(direct + "/");
-    await page.locator('html[data-cc98-comfort-side-topbar="true"]').waitFor();
     await verify("home");
+    assert.equal(await page.locator("html").getAttribute("data-cc98-comfort-side-topbar"), null);
+    assert.equal(await toolbar.evaluate((el) => getComputedStyle(el).position), "sticky");
+    assert.equal(await page.locator(".cc98-rebuild-side-rail-menu").count(), 0);
+    await verifyMenu(direct);
 
     const nativeBell = page.locator("#root .topBarBell");
     await settings({ enabled: false });

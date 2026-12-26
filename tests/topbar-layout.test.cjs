@@ -131,44 +131,42 @@ async function main() {
 
     for (const width of widths) {
       await page.setViewportSize({ width, height: 850 });
-      for (const side of [false, true]) {
+      for (const stickyTopbar of [true, false]) {
         for (const kind of kinds) {
           let themeBaseline;
           for (const theme of themes) {
-            await page.evaluate((options) => setLayoutFixture(options), { kind, side, ...theme });
+            await page.evaluate((options) => setLayoutFixture(options), {
+              kind,
+              stickyTopbar,
+              ...theme
+            });
             const value = await measure(page);
-            const description = `${kind}/${width}/side=${side}/${theme.palette}`;
+            const description = `${kind}/${width}/sticky=${stickyTopbar}/${theme.palette}`;
             try {
               assert(
                 value.scrollWidth <= width + 1,
                 `${description}: horizontal document overflow ${value.scrollWidth}px`
               );
-              const sideRail = side && width >= 1101;
-              if (sideRail) {
-                close(value.header.width, 202, `${description}: side rail width`);
-                close(value.header.x, 16, `${description}: side rail left margin`);
-                assert.equal(value.header.position, "fixed");
+              if (!stickyTopbar) {
+                assert.doesNotMatch(value.header.position, /^(sticky|fixed)$/, description);
               } else {
-                const available =
-                  value.shell.width - value.shell.paddingLeft - value.shell.paddingRight;
-                const expected = Math.min(1240, available);
-                close(
-                  value.header.width,
-                  expected,
-                  `${description}: shared horizontal header width`
-                );
-                close(
-                  value.header.x,
-                  value.shell.x + value.shell.paddingLeft + (available - expected) / 2,
-                  `${description}: centered header`
-                );
-                // The native message layout has a dedicated 8px outer margin below 701px.
-                const minMargin = kind === "message" && width <= 700 ? 8 : 9;
-                assert(
-                  value.header.x >= minMargin && value.header.right <= width - minMargin,
-                  `${description}: horizontal header lost screen margins`
-                );
+                assert.equal(value.header.position, "sticky", description);
               }
+              const available =
+                value.shell.width - value.shell.paddingLeft - value.shell.paddingRight;
+              const expected = Math.min(1240, available);
+              close(value.header.width, expected, `${description}: shared horizontal header width`);
+              close(
+                value.header.x,
+                value.shell.x + value.shell.paddingLeft + (available - expected) / 2,
+                `${description}: centered header`
+              );
+              // The native message layout has a dedicated 8px outer margin below 701px.
+              const minMargin = kind === "message" && width <= 700 ? 8 : 9;
+              assert(
+                value.header.x >= minMargin && value.header.right <= width - minMargin,
+                `${description}: horizontal header lost screen margins`
+              );
               for (const [control, box] of Object.entries(value.controls)) {
                 assert(box.width > 0, `${description}: ${control} collapsed`);
                 assert(
@@ -204,17 +202,15 @@ async function main() {
               assert.equal(placeholder, "搜索……");
               assert.equal(placeholderStyle, "italic");
               assert(value.avatar.width >= 20, `${description}: avatar collapsed`);
-              if (!sideRail) {
-                assert.notEqual(value.name.display, "none", `${description}: username hidden`);
-                assert(
-                  value.name.width > 30 && value.name.scrollWidth <= value.name.clientWidth + 1,
-                  `${description}: username squeezed ${JSON.stringify(value.name)}`
-                );
-                assert(
-                  value.name.x >= value.header.x && value.name.right <= value.header.right,
-                  `${description}: username offscreen`
-                );
-              }
+              assert.notEqual(value.name.display, "none", `${description}: username hidden`);
+              assert(
+                value.name.width > 30 && value.name.scrollWidth <= value.name.clientWidth + 1,
+                `${description}: username squeezed ${JSON.stringify(value.name)}`
+              );
+              assert(
+                value.name.x >= value.header.x && value.name.right <= value.header.right,
+                `${description}: username offscreen`
+              );
               const layout = {
                 header: value.header,
                 controls: value.controls,
@@ -232,13 +228,13 @@ async function main() {
             } catch (error) {
               failures.push(error.message);
             }
-            records.push({ kind, side, ...theme, ...value });
-            if (width === 1920 && kind === "message" && !side && theme.palette === "teal")
+            records.push({ kind, stickyTopbar, ...theme, ...value });
+            if (width === 1920 && kind === "message" && stickyTopbar && theme.palette === "teal")
               await page.screenshot({
                 path: path.join(output, "topbar-message-1920-after.png"),
                 fullPage: true
               });
-            if (width === 390 && kind === "homeHotOnly" && !side && theme.palette === "teal")
+            if (width === 390 && kind === "homeHotOnly" && stickyTopbar && theme.palette === "teal")
               await page.screenshot({
                 path: path.join(output, "topbar-home-hot-390.png"),
                 fullPage: true
@@ -257,7 +253,7 @@ async function main() {
       0,
       `${failures.length} layout checks failed:\n${failures.slice(0, 12).join("\n")}`
     );
-    console.log(`topbar-layout: ${records.length} page/viewport/side/theme combinations passed`);
+    console.log(`topbar-layout: ${records.length} page/viewport/sticky/theme combinations passed`);
   } finally {
     await page.close();
     await browser.close();

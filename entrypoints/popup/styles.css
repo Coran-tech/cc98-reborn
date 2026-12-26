@@ -11,7 +11,7 @@
   --font-sans:
     "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC",
     sans-serif;
-  --text-xs: 0.78125rem;
+  --text-xs: 0.84375rem;
   --text-xs--line-height: 1.5;
   --text-sm--line-height: 1.5;
   --background: var(--cc98-comfort-bg);
@@ -24,7 +24,7 @@
   --surface-tertiary-foreground: var(--cc98-comfort-text);
   --overlay: var(--cc98-comfort-surface);
   --overlay-foreground: var(--cc98-comfort-text);
-  --muted: var(--cc98-comfort-muted);
+  --muted: color-mix(in srgb, var(--cc98-comfort-muted) 75%, var(--foreground));
   --default: var(--cc98-comfort-surface-3);
   --default-foreground: var(--cc98-comfort-text);
   --border: var(--cc98-comfort-border);
@@ -73,6 +73,37 @@ body {
   overflow: hidden;
 }
 
+/* The embedded panel can show its parent's current theme before hydration. */
+:root.cc98-reborn-popup:not([data-cc98-comfort-tone]),
+:root.cc98-reborn-popup:not([data-cc98-comfort-tone]) body {
+  background: transparent;
+}
+
+.settings-loading {
+  min-height: 128px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  color: CanvasText;
+  background: Canvas;
+  color-scheme: light dark;
+}
+
+:root.cc98-reborn-embedded .settings-loading {
+  min-height: 0;
+  margin: 3rem auto;
+  width: fit-content;
+  padding: 0.5rem 1rem;
+  background: transparent;
+  color: light-dark(#424951, #d5d9de);
+}
+
+.settings-loading button {
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 :root.cc98-reborn-standalone body {
   width: 100%;
   max-height: none;
@@ -88,7 +119,44 @@ a {
   padding: 14px;
 }
 
+.settings-jump,
+.settings-slider-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.settings-jump {
+  margin-bottom: 14px;
+}
+.settings-jump select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--control-edge);
+  border-radius: 8px;
+  color: var(--foreground);
+  background: var(--surface);
+}
+.settings-slider-info button {
+  color: var(--link);
+  padding: 5px 0;
+  cursor: pointer;
+}
+.settings-slider-info button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.settings-jump select:focus-visible,
+.settings-slider-info button:focus-visible,
+.settings-section:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .settings-section {
+  scroll-margin-top: 10px;
   margin-bottom: 12px;
   padding: 14px;
   border: 1px solid var(--border);

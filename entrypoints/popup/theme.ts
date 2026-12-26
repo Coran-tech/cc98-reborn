@@ -27,7 +27,7 @@ export interface Settings extends Record<string, any> {
   previsitFirstPageForTopicImages: boolean;
   openLinksInNewTab: boolean;
   topicDrawerEnabled: boolean;
-  sideTopbar: boolean;
+  stickyTopbar: boolean;
   replyRebornTail: boolean;
   questionMarkEnabled: boolean;
   homeHotOnly: boolean;
@@ -55,7 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   previsitFirstPageForTopicImages: true,
   openLinksInNewTab: false,
   topicDrawerEnabled: true,
-  sideTopbar: false,
+  stickyTopbar: true,
   replyRebornTail: true,
   questionMarkEnabled: false,
   minimalMode: false,

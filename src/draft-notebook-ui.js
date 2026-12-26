@@ -15,11 +15,13 @@
     const reply = await chrome.runtime.sendMessage({ type: "CC98_DRAFT_NOTEBOOK_WRITE", ...data });
     if (!reply?.ok) throw new Error(reply?.error || "草稿本未能写入，请重新加载扩展和页面");
   }
-  function report(editor, msg) {
+  function report(editor, msg, { clearOnEdit = false } = {}) {
     const status = editor.querySelector(".cc98-notebook-status");
     if (status) {
       status.hidden = false;
       status.textContent = msg;
+      const current = lastSeen.get(editor);
+      if (current) current.clearOnEdit = clearOnEdit ? status : null;
     }
   }
   function flush(key) {
@@ -55,6 +57,11 @@
     if (!key) return;
     const previous = lastSeen.get(editor);
     if (previous?.key === key && core.same(previous.state, state)) return;
+    // Both editor surfaces report canonical changes here, including clearing the draft.
+    if (previous?.clearOnEdit) {
+      previous.clearOnEdit.hidden = true;
+      previous.clearOnEdit.textContent = "";
+    }
     lastSeen.set(editor, { key, state });
     let batch = buffers.get(key);
     if (!batch) {
@@ -268,7 +275,7 @@
               capture(editor, auto, ports.state());
               panel.hidden = true;
               toggle.setAttribute("aria-expanded", "false");
-              report(editor, "已恢复到编辑框，尚未发表");
+              report(editor, "已恢复到编辑框，尚未发表", { clearOnEdit: true });
             } catch (e) {
               report(editor, errorText(e));
             }

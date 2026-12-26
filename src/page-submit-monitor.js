@@ -1073,6 +1073,32 @@
     }
   }
 
+  // The native notification views also return [] on HTTP errors. Expose
+  // only request completion to their own list, never a response or account.
+  const notificationRequests = new WeakMap();
+  function watchNotificationRequest(input, method) {
+    if (method !== "GET" || !/\/notification\/(at|reply|system)\?/.test(input)) return;
+    try {
+      const url = new URL(input, location.href);
+      const section = { at: "attme", reply: "response", system: "system" }[
+        url.pathname.split("/").at(-1)
+      ];
+      const page = 1 + Number(url.searchParams.get("from")) / 10;
+      const list = document.querySelector(".message-right");
+      if (!list || !section || !Number.isSafeInteger(page) || page < 1) return;
+      const key = section + ":" + page;
+      const finish = (ok) => {
+        if (notificationRequests.get(list) !== finish || !list.isConnected) return;
+        if (!ok) list.dataset.cc98MessageFailed = key;
+      };
+      notificationRequests.set(list, finish);
+      delete list.dataset.cc98MessageFailed;
+      return finish;
+    } catch {
+      return;
+    }
+  }
+
   const nativeFetch = window.fetch;
   if (typeof nativeFetch === "function") {
     window.fetch = async function monitoredFetch(input, init) {
@@ -1083,6 +1109,7 @@
       const topicContentRequest = classifyTopicContentRequest(requestUrl, requestMethod);
       const mentions = findMentionInvocations(requestUrl, requestMethod);
       const trace = traceRequestFor(requestUrl, requestMethod);
+      const notify = watchNotificationRequest(requestUrl, requestMethod);
       try {
         watchTopicPage(requestUrl, requestMethod);
       } catch {
@@ -1121,6 +1148,7 @@
           }
         }
         const response = await pendingResponse;
+        notify?.(response.ok);
         if (trace) {
           if (!response.ok) reportTraceOutcome(trace, response.status);
           else
@@ -1177,6 +1205,7 @@
         }
         return response;
       } catch (error) {
+        notify?.(false);
         if (trace) reportTraceOutcome(trace, 0);
         if (requestKind) {
           reportResult({
@@ -1304,6 +1333,50 @@
     );
     return key ? node[key] : null;
   }
+
+  // Read only the display fields missing from the rendered row. Do not
+  // forward reply bodies, user objects or React internals across worlds.
+  document.addEventListener("cc98-reborn-read-row", ({ target }) => {
+    if (!(target instanceof HTMLElement)) return;
+    const reply = target.matches(".user-center-router .user-post");
+    if (!reply && !target.matches("#sendTopicInfo, .createTopic")) return;
+    const route = location.pathname;
+    for (
+      let fiber = getReactFiber(target), depth = 0;
+      fiber && depth < 16;
+      fiber = fiber.return, depth++
+    ) {
+      const props = fiber.stateNode?.props || fiber.memoizedProps;
+      const post = props?.userRecentPost;
+      if (reply && post && /\/usercenter\/myposts\b/i.test(route)) {
+        const link = target.querySelector(".user-post-content a[href], [data-cc98-reply-href]");
+        const path = link?.dataset.cc98ReplyHref || link?.href || "";
+        if (
+          path.match(/\/topic\/(\d+)/i)?.[1] === String(post.topicId) &&
+          typeof post.title === "string"
+        ) {
+          target.dataset.cc98ReplyTopic = String(post.topicId);
+          target.dataset.cc98ReplyTitle = post.title.slice(0, 300);
+        }
+        return;
+      }
+      const topic = props?.topicInfo;
+      if (
+        target.id === "sendTopicInfo" &&
+        topic &&
+        String(topic.id) === route.match(/\/topic\/(\d+)/i)?.[1]
+      ) {
+        if (topic.replyCount > 0 && typeof topic.lastPostTime === "string")
+          target.dataset.cc98LatestReply = topic.lastPostTime.slice(0, 19);
+        return;
+      }
+      const edited = fiber.stateNode?.state?.postInfo;
+      if (edited?.floor > 0 && String(edited.id) === route.match(/\/editor\/edit\/(\d+)/i)?.[1]) {
+        target.dataset.cc98EditFloor = String(edited.floor);
+        return;
+      }
+    }
+  });
 
   // The forum uses the preview coordinates both for the source rectangle and
   // for the PNG/JPEG dimensions. Preserve the native pixel scale for detailed

@@ -236,7 +236,7 @@
     };
   }
 
-  function create({ onUpdate, onDetails = () => {}, isActive }, host = root) {
+  function create({ onUpdate, onDetails = () => {}, onStatus = () => {}, isActive }, host = root) {
     let snapshot = { onlineUserCount: null, hotTopic: [], hotTopicRankable: false, checkedAt: 0 };
     let active = false,
       timer = null,
@@ -325,6 +325,7 @@
       const epoch = revision;
       const controller = new host.AbortController();
       request = controller;
+      onStatus();
       let delay = INTERVAL;
       const timeout = host.setTimeout(() => controller.abort(), TIMEOUT);
       try {
@@ -379,7 +380,10 @@
       } finally {
         host.clearTimeout(timeout);
         if (request === controller) request = null;
-        if (valid(epoch)) schedule(delay);
+        if (valid(epoch)) {
+          schedule(delay);
+          onStatus();
+        }
       }
     }
     function start() {
@@ -404,7 +408,14 @@
       host.document?.removeEventListener("visibilitychange", visibility);
       details.stop();
     }
-    return { prepare, start, stop, details, getSnapshot: () => snapshot };
+    return {
+      prepare,
+      start,
+      stop,
+      details,
+      getSnapshot: () => snapshot,
+      getStatus: () => (request ? "loading" : failures ? "error" : "ready")
+    };
   }
 
   root.CC98RebornHomeLive = { create, normalizeIndex, apiBase };

@@ -4,14 +4,15 @@ Run all commands below from the repository root.
 
 ## Release channels
 
-Maintain the Chrome Web Store and GitHub manual-install builds in parallel.
-Both take their numeric version from `manifest.json`; the current target is
-`1.0.5`. Only publish the package intended for each channel:
+Maintain the Chrome Web Store, Edge Add-ons and GitHub manual-install builds in parallel.
+All three take their numeric version from `manifest.json`; the current target is
+`1.0.6`. Only publish the package intended for each channel:
 
-| Channel          | ZIP for 1.0.5                       | Updates                                                                                                                              |
+| Channel          | ZIP for 1.0.6                       | Updates                                                                                                                              |
 | ---------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Chrome Web Store | `dist/cc98-reborn-1.0.5-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
-| GitHub Releases  | `dist/cc98-reborn-1.0.5.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
+| Chrome Web Store | `dist/cc98-reborn-1.0.6-chrome.zip` | Chrome installs updates. Settings link to the changelog; the GitHub checker and badge are off.                                       |
+| Edge Add-ons     | `dist/cc98-reborn-1.0.6-edge.zip`   | The store handles installation. This build retains the GitHub release checker and links to the semantic deployment source.           |
+| GitHub Releases  | `dist/cc98-reborn-1.0.6.zip`        | The extension checks public releases periodically and on request. Users download the ZIP, replace their extracted files, and reload. |
 
 Build each package from the same source revision:
 
@@ -21,13 +22,16 @@ pnpm build
 node scripts/quality/check-build.mjs dist/chrome-mv3
 .\scripts\package-extension.ps1
 
+# Edge Add-ons ZIP before the new tag is public (identical deployment sources)
+.\scripts\package-extension.ps1 -EdgeStore -EdgeSemanticSourceRef v1.0.5
+
 # Chrome Web Store ZIP
 pnpm run build:chrome-store
 node scripts/quality/check-build.mjs dist/chrome-mv3-chrome-store
 .\scripts\package-extension.ps1 -ChromeStore
 ```
 
-After packaging both, run `node tests/update-channel-build.test.cjs`. The
+After packaging, run `node tests/update-channel-build.test.cjs`. The GitHub and Chrome
 builds retain the same extension ID, so test the unpacked folders in separate
 browser profiles. Update the existing Chrome Web Store listing, not a new
 extension ID. Use the store dashboard's release status and Analytics → Users
@@ -37,9 +41,9 @@ For changes to content-script wiring, run the offline MV3 checks against the
 **unpacked release candidate**, not the source checkout:
 
 ```powershell
-node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.5 dist/cc98-reborn-1.0.5-chrome
-node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.5-chrome
-node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.5-chrome
+node tests/user-notes-build.test.cjs dist/cc98-reborn-1.0.6 dist/cc98-reborn-1.0.6-chrome
+node tests/filter-runtime-build.test.cjs dist/cc98-reborn-1.0.6-chrome
+node tests/topic-drawer-refresh-build.test.cjs dist/cc98-reborn-1.0.6-chrome
 ```
 
 These cover persisted notes and account switching, async regex/semantic results,
@@ -105,7 +109,7 @@ validation, switching back to presets, and cleanup when the extension is disable
 
 For topbar layout changes, run `node .\tests\topbar-layout.test.cjs` to check
 centered horizontal navigation on wide message/home pages, narrow viewports,
-and the fixed left efficiency bar.
+and the sticky topbar on/off states. Run `node tests/user-settings-scroll-build.test.cjs dist/cc98-reborn-1.0.6-chrome` to check actual scrolling and settings persistence.
 
 For experimental new-topic virtualization, run `node .\tests\new-topics-virtual.test.cjs`.
 Check bounded plugin card/image nodes, scroll anchors after image loading and resizing,
@@ -115,7 +119,7 @@ and cleanup. The native React list must remain intact.
 For interface-style changes, run `node .\tests\ascii-style.test.cjs` with
 Playwright and Edge. It checks real popup/content scripts, style/tone/palette
 independence, native actions, responsive character frames, two-column posts,
-compact topic rows, left navigation, dialogs, dynamic content, draft/selection
+compact topic rows, sticky navigation, dialogs, dynamic content, draft/selection
 preservation and cleanup. The included `tests/ascii-overlays.cjs` checks rank
 movement labels at wide/narrow widths in both tones, nested square frames,
 author follow actions, search menus, image zoom/navigation/close, body-mounted
@@ -226,8 +230,8 @@ load that fixed directory once and reload the extension after each build.
 Before testing the unpackaged source checkout, run `./scripts/set-test-build.ps1`
 to stamp a fresh display label. The independent simulator generates its own build at startup.
 Build production packages without a pre-release `version_name` stamp.
-Packaging preserves the source manifest; both formal builds keep its numeric
-version and extension key. The Chrome Web Store manifest omits GitHub updater
+Packaging preserves the source manifest; all three builds keep its numeric
+version. Only the Edge package omits the development key. The Chrome Web Store manifest omits GitHub updater
 host permissions.
 Run `node tests/build-version.test.cjs` to verify the simulator's visible build
 label and numeric update status. The real MV3 settings test also checks the

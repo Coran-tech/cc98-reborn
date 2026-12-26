@@ -97,7 +97,7 @@
       "两边改的其实是同一份内容，怎么顺手怎么来"
     ],
     {
-      target: [".cc98-rebuild-native-dual-ubb-workspace .cc98-rebuild-dual-ubb-header"],
+      target: [".cc98-rebuild-native-dual-ubb-workspace"],
       where: "发帖或回帖 → 双区 UBB 编辑器",
       surface: "either"
     }

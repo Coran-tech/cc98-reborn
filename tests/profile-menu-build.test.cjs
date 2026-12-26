@@ -132,6 +132,18 @@ async function main() {
     page.on("pageerror", (err) => errors.push(err.message));
     page.setDefaultTimeout(6000);
     const menu = page.locator("#cc98-comfort-app .cc98-rebuild-account-stats:visible");
+    const panel = menu.locator("..");
+    const checkBounds = async (width, height) => {
+      const box = await panel.boundingBox();
+      assert(
+        box &&
+          box.x >= 0 &&
+          box.y >= 0 &&
+          box.x + box.width <= width &&
+          box.y + box.height <= height,
+        `Account menu outside ${width}x${height}: ${JSON.stringify(box)}`
+      );
+    };
     const open = async () => {
       await page.locator("#cc98-comfort-app .topBarUserImg").hover();
       await menu.waitFor();
@@ -146,16 +158,19 @@ async function main() {
       if (process.env.CC98_PROFILE_PREVIEW)
         await page.screenshot({ path: path.join(process.env.CC98_PROFILE_PREVIEW, name + ".png") });
     };
-    for (const [base, width, options] of [
+    for (const [base, width, options, height = 880] of [
       [direct, 1360, {}],
+      [direct, 843, {}, 934], // The account wraps to the left below the search bar.
+      [direct, 360, {}, 550],
       [direct, 390, { themeStyle: "ascii" }],
-      [direct, 1360, { themeMode: "light", sideTopbar: true }],
+      [direct, 1360, { themeMode: "light", stickyTopbar: false }],
       [vpn, 1360, {}]
     ]) {
       await settings(options);
-      await page.setViewportSize({ width, height: 880 });
+      await page.setViewportSize({ width, height });
       await page.goto(base + "/usercenter");
-      if (base === direct && !options.sideTopbar) {
+      const sticky = options.stickyTopbar !== false;
+      if (base === direct && sticky) {
         await testConfig(page);
         await shot("profile-" + width);
       }
@@ -172,6 +187,8 @@ async function main() {
         await menu.locator("a").evaluateAll((links) => links.map((n) => n.href)),
         routes.map((p) => base + p)
       );
+      await shot("menu-" + width + "-" + (sticky ? "top" : "nonsticky"));
+      await checkBounds(width, height);
       const fits = await menu.evaluate((n) => {
         const r = n.getBoundingClientRect();
         return (
@@ -184,8 +201,9 @@ async function main() {
         );
       });
       assert(fits, "visible stats fit " + width + "px");
-      await shot("menu-" + width + "-" + (options.sideTopbar ? "rail" : "top"));
-      if (base === direct && width === 1360 && !options.sideTopbar) {
+      // A short viewport may need internal scrolling. Check reachability without logging out.
+      await panel.getByRole("button", { name: "退出登录" }).click({ trial: true });
+      if (base === direct && width === 1360 && sticky) {
         const change = async (v) =>
           page.evaluate((record) => {
             localStorage.setItem("userInfo", "obj-" + JSON.stringify(record));
@@ -199,11 +217,31 @@ async function main() {
           "-3"
         ]);
         await change({ id: 435, name: "用户乙", postCount: 93 });
-        assert.deepEqual(await menu.locator("strong").allTextContents(), ["—", "—", "—", "—"]);
+        // A changed UID retires the entire old menu until the forum header agrees.
+        const refresh = page.getByRole("button", { name: "刷新账号" });
+        await refresh.waitFor();
+        assert.equal(
+          await page.locator("#cc98-comfort-app .cc98-rebuild-account-stats").count(),
+          0
+        );
         await change(account);
+        await page.reload();
+        await open();
+        await menu.getByText("123456", { exact: true }).waitFor();
       }
       await menu.getByRole("link", { name: /粉丝数/ }).click();
       await page.waitForURL(base + "/usercenter/myfans");
+      if (!sticky) {
+        // The compact split-view menu must fit even when sticky navigation is off.
+        await page.evaluate(() => {
+          const root = document.documentElement;
+          root.classList.add("cc98-topic-drawer-split", "cc98-topic-drawer-open");
+          root.style.setProperty("--cc98-drawer-width", "1040px");
+        });
+        await open();
+        await shot("menu-split-nonsticky");
+        await checkBounds(320, height);
+      }
     }
     for (const i of [0, 1]) {
       await open();
@@ -215,7 +253,7 @@ async function main() {
     assert.equal(await page.locator(".cc98-rebuild-account-stats").count(), 0);
     assert.deepEqual(errors, []);
     console.log(
-      "Profile first paint and signed-in menu: direct, WebVPN, keyboard links, narrow ASCII, side rail and account isolation passed."
+      "Profile first paint and signed-in menu: direct, WebVPN, keyboard links, wrapped and short windows, narrow ASCII, non-sticky split view and account isolation passed."
     );
   } finally {
     await context.close();

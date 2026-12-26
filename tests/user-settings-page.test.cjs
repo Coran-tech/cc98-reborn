@@ -520,7 +520,6 @@ async function main() {
     const optionSections = {
       homeHotOnly: ".theme-settings [aria-labelledby='layout-label']",
       expandTopicCardsByDefault: ".theme-settings [aria-labelledby='layout-label']",
-      sideTopbar: ".theme-settings [aria-labelledby='layout-label']",
       topicDrawerEnabled: ".reading-settings",
       openLinksInNewTab: ".reading-settings",
       previsitFirstPageForTopicImages: ".reading-settings",
@@ -528,7 +527,13 @@ async function main() {
       replyRebornTail: ".interaction-settings",
       questionMarkEnabled: ".interaction-settings .question-setting"
     };
+    const stickySwitch = (surface, checked) =>
+      surface
+        .locator("#settings-界面风格")
+        .getByRole("switch", { name: "顶部导航栏吸顶", checked });
     for (const surface of [popup, frame]) {
+      assert.equal(await stickySwitch(surface).count(), 1);
+      assert.equal(await surface.getByText("左侧效率栏", { exact: true }).count(), 0);
       for (const [id, section] of Object.entries(optionSections)) {
         assert.equal(await surface.locator(`#${id}`).count(), 1, `${id} must not be duplicated`);
         assert.equal(
@@ -582,6 +587,17 @@ async function main() {
     // Every relocated option still uses the original shared storage contract.
     // Toggle in the popup, then restore from the iframe using native events.
     const settingsDocument = await frame.locator(".popup").elementHandle();
+    const sticky = await stickySwitch(popup).isChecked();
+    await popup.bringToFront();
+    await stickySwitch(popup).press("Space");
+    await stickySwitch(frame, !sticky).waitFor({ state: "attached" });
+    assert.equal((await getSettings()).stickyTopbar, !sticky);
+    await page.bringToFront();
+    await stickySwitch(frame).press("Space");
+    await stickySwitch(popup, sticky).waitFor({ state: "attached" });
+    assert.equal((await getSettings()).stickyTopbar, sticky);
+    assert(await settingsDocument.evaluate((node) => node.isConnected));
+    checks++;
     for (const id of Object.keys(optionSections)) {
       const initial = await popup.locator(`#${id}`).isChecked();
       await popup.bringToFront();

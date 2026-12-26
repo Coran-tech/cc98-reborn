@@ -21,7 +21,7 @@ const context = vm.createContext({
   }
 });
 vm.runInContext(
-  slice("function isCc98RoutePath(", "function getCurrentCc98RoutePath(") +
+  slice("function isAnnualReviewPath(", "function getCurrentCc98RoutePath(") +
     slice("function getHomeHotRankCacheKey(", "function getBoardSections("),
   context
 );

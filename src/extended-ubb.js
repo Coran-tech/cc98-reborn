@@ -2406,6 +2406,7 @@
         cell.setAttribute("role", "gridcell");
         cell.setAttribute("aria-label", `${row} 行 ${column} 列`);
         cell.addEventListener("pointerenter", () => updateHighlight(row, column));
+        cell.addEventListener("focus", () => updateHighlight(row, column));
         cell.addEventListener("pointerdown", (event) => {
           rememberLocalToolbarSelection(tools);
           event.preventDefault();
@@ -2427,7 +2428,23 @@
         grid.append(cell);
       }
     }
-    grid.addEventListener("pointerleave", () => updateHighlight(1, 1));
+    const arrows = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+    grid.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || !Object.hasOwn(arrows, event.key))
+        return;
+      event.preventDefault();
+      const [dr, dc] = arrows[event.key];
+      const row = Number(event.target.dataset.row) + dr;
+      const column = Number(event.target.dataset.column) + dc;
+      grid.querySelector(`[data-row="${row}"][data-column="${column}"]`)?.focus();
+    });
+    grid.addEventListener("keyup", (event) => {
+      if (Object.hasOwn(arrows, event.key)) event.stopPropagation();
+    });
+    grid.addEventListener("pointerleave", () => {
+      const active = grid.querySelector(":focus");
+      updateHighlight(Number(active?.dataset.row) || 1, Number(active?.dataset.column) || 1);
+    });
     updateHighlight(1, 1);
     section.append(heading, grid, createLocalTableEditControls(tools));
     return section;

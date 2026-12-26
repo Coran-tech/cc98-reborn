@@ -144,6 +144,36 @@ async function main() {
         };
       });
     }
+    await load("[url=https://www.cc98.org/board/184]论坛指南[/url] 测试");
+    await page.evaluate(() => {
+      document.documentElement.dataset.cc98ComfortTone = "dark";
+      document.documentElement.style.setProperty("--cc98-comfort-link", "#72d6ee");
+    });
+    const preview = page.locator("#native-editor .cc98-rebuild-dual-ubb-visual a").first();
+    assert.deepEqual(
+      await preview.evaluate((el) => [
+        getComputedStyle(el).color,
+        getComputedStyle(el).textDecorationLine
+      ]),
+      ["rgb(114, 214, 238)", "underline"]
+    );
+    const grid = panel.locator(".cc98-local-table-grid");
+    await grid.locator("button").first().focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await panel.locator(".cc98-local-table-size").innerText(), "1 × 2");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await panel.locator(".cc98-local-table-size").innerText(), "2 × 2");
+    assert.equal(await grid.locator(".is-selected").count(), 4);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(
+      (await read()).rows.map((row) => row.length),
+      [1, 1]
+    );
+    await page.evaluate(() => {
+      document.documentElement.dataset.cc98ComfortTone = "light";
+      document.documentElement.style.removeProperty("--cc98-comfort-link");
+    });
     await load("plain");
     assert.equal(await merge.isDisabled(), true);
     assert.equal(await split.isDisabled(), true);

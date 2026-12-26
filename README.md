@@ -4,7 +4,7 @@
 
 主要目标：让 CC98 的页面更统一、更清爽，也顺手补上一些日常浏览真正用得上的便利功能。扩展会在浏览器本地读取原页面已经加载的内容，构建新的阅读界面；发帖、回复、上传、收藏、评分、关注、私信等关键操作则尽量继续调用原站逻辑。
 
-当前扩展版本：`1.0.5`
+当前扩展版本：`1.0.6`
 
 [Chrome 应用商店](https://chromewebstore.google.com/detail/cc98-reborn/njfhkgjkndlmegmocgdmlmkddifagafk) ·
 [GitHub 手动安装包](https://github.com/Coran-tech/cc98-reborn/releases) ·
@@ -241,7 +241,7 @@
 点击浏览器工具栏中的 CC98 Reborn 图标，可以：
 
 - 开启或暂停界面重构。
-- 在界面风格下调整“页面布局”：首页只保留十大、帖子卡片默认展开、左侧效率栏；明暗与配色独立选择。
+- 在「界面风格」中可设置首页只保留十大、帖子卡片默认展开和顶部导航栏吸顶。吸顶默认开启，关闭后导航栏随页面滚走；明暗与配色可独立选择。
 - 在“浏览与阅读”中切换帖子侧拉窗、链接新标签页和后台预热第一页。
 - 在“显示与图片”中调整字号、表情大小，按需开启图片预热并设置时长。
 - 在“回复与互动”中切换回复小尾巴和实验性问号键。
@@ -310,19 +310,22 @@ pnpm build
 
 统一入口包含格式检查、ESLint、语法检查、Manifest 引用检查、`tsc` 类型检查和无账号单元测试。格式规范渐进接入，不批量重排历史运行时代码。目录约定、格式门禁和浏览器测试环境见 [贡献指南](./CONTRIBUTING.md)；各功能的发布前检查见 [发布检查表](./docs/development/releasing.md)。
 
-两个正式包共用 `manifest.json` 的数字版本。分别构建和打包：
+三个正式包共用 `manifest.json` 的数字版本。分别构建和打包：
 
 ```powershell
 # GitHub 手动安装包
 pnpm build
 .\scripts\package-extension.ps1
 
+# Edge 商店包（发布前使用部署文件相同的已公开标签）
+.\scripts\package-extension.ps1 -EdgeStore -EdgeSemanticSourceRef v1.0.5
+
 # Chrome 应用商店包
 pnpm run build:chrome-store
 .\scripts\package-extension.ps1 -ChromeStore
 ```
 
-以 `1.0.5` 为例，手动安装包是 `dist/cc98-reborn-1.0.5.zip`，商店提交包是 `dist/cc98-reborn-1.0.5-chrome.zip`。同名解压目录可分别在独立的浏览器配置中测试。
+以 `1.0.6` 为例，手动安装包是 `dist/cc98-reborn-1.0.6.zip`，Chrome 和 Edge 商店提交包分别是 `dist/cc98-reborn-1.0.6-chrome.zip`、`dist/cc98-reborn-1.0.6-edge.zip`。同名解压目录可分别在独立的浏览器配置中测试。
 
 测试构建先运行 `pnpm build`，再运行 `./scripts/package-extension.ps1 -PreRelease`（也接受 `-TestBuild`），可用 `-Build xxx` 指定编号。版本显示为 `pre-release <版本> (build <编号>)`，固定输出到 `dist/cc98-reborn-beta/` 和 `dist/cc98-reborn-beta.zip`，在扩展管理页重载即可试用新构建。
 

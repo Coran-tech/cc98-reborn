@@ -16,7 +16,7 @@ const vpn =
 const topic = "/topic/7000000/";
 const frameSelector = ".cc98-topic-drawer-frame";
 const readySelector = ".cc98-topic-drawer-ready";
-const refreshName = "刷新侧窗";
+const refreshName = "仅刷新帖子";
 const primaryAccount = { id: 795406, name: "LocalTester" };
 const secondaryAccount = { id: 795407, name: "SecondLocalTester" };
 

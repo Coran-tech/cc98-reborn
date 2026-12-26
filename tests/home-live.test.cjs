@@ -203,7 +203,7 @@ async function main() {
       });
     if (url.origin === origin && url.pathname === "/src/content.js") {
       const source = await fs.readFile(path.join(root, "src/content.js"), "utf8"),
-        cut = source.lastIndexOf("\narmInitialRebuildTransitionVeil();");
+        cut = source.lastIndexOf("\nif (isDirectCc98Host() || isWebVpnHost()) {");
       assert(cut > 0, "explicit home fixture uses production functions without boot side effects");
       return route.fulfill({ contentType: "text/javascript", body: source.slice(0, cut) });
     }
@@ -644,6 +644,61 @@ async function main() {
       throw error;
     }
     assert.equal(await emptyPage.evaluate(() => __rebuildRequests), 0);
+    const card = emptyPage
+      .locator('[data-home-section-kind="hot"] .cc98-rebuild-card-title')
+      .nth(5);
+    const previous = await card.getAttribute("href");
+    await snapshotCards(emptyPage);
+    await card.focus();
+    // The startup sync runs after the first paint, sometimes while the
+    // pointer is already down. Use the real render guard for this pass.
+    await emptyPage.evaluate(() => {
+      const mock = scheduleRebuild;
+      try {
+        committedNativeRoute = {
+          kind: "home",
+          routeKey: getRoutePageKey(),
+          ...getNativeRouteRenderState("home")
+        };
+        scheduleRebuild = (options) => renderRebuiltUi(options);
+        syncRebuiltContent();
+      } finally {
+        scheduleRebuild = mock;
+      }
+    });
+    await assertStable(emptyPage);
+    const publish = (id) =>
+      emptyPage.evaluate(
+        ({ hotTopic, id }) => {
+          const key = "cc98RebornHomeIndex:v1";
+          hotTopic[5].id = id;
+          localStorage.setItem(
+            key,
+            JSON.stringify({ checkedAt: Date.now(), hotTopic, onlineUserCount: id })
+          );
+          dispatchEvent(new StorageEvent("storage", { key }));
+        },
+        { hotTopic: topics, id }
+      );
+    await publish(7001021);
+    await publish(7001022);
+    await assertStable(emptyPage);
+    assert.equal(await card.getAttribute("href"), previous);
+    assert(await card.evaluate((el) => document.activeElement === el));
+    assert.equal(await emptyPage.locator(".cc98-rebuild-home-online-count").innerText(), "7001022");
+    await emptyPage.getByRole("button", { name: "榜单已更新，点击显示" }).click();
+    assert.match(await card.getAttribute("href"), /7001022/);
+    await emptyPage.setViewportSize({ width: 360, height: 335 });
+    await emptyPage.evaluate(() => scrollTo(0, 60));
+    const [bar, title] = await Promise.all([
+      emptyPage.locator(".cc98-rebuild-topbar").boundingBox(),
+      emptyPage.locator(".cc98-rebuild-home-hero h1").boundingBox()
+    ]);
+    assert(bar.y + bar.height <= title.y && title.y + title.height < 335);
+    await emptyPage.screenshot({ path: path.join(output, "narrow-offset.png") });
+    checks.push(
+      "Focused targets survive multiple cross-tab rankings until accepted; short screens reveal the heading"
+    );
     await emptyPage.close();
     checks.push(
       "A delayed native hot list can be filled without a rebuild; WebVPN title/rank keys update"

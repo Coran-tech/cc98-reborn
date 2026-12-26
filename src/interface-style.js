@@ -21,7 +21,6 @@
   const surfaceSelector = [
     ".cc98-rebuild-post-author-card",
     ".cc98-rebuild-side-topbar-menu",
-    ".cc98-rebuild-side-rail-menu",
     ".cc98-rebuild-search-type-menu",
     ".cc98-rebuild-search-shortcuts",
     ".cc98-rebuild-search-history",

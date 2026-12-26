@@ -77,6 +77,11 @@ async function main() {
     const u = new URL(route.request().url());
     if (u.origin === origin && u.pathname === "/topic/6500000")
       return route.fulfill({ contentType: "text/html", body: fixture });
+    if (u.origin === origin && u.pathname === "/fixture/tall-screenshot.png")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="7200"><rect width="1080" height="7200" fill="#d9eaec"/><text x="80" y="160" font-size="80">First</text><text x="80" y="7100" font-size="80">Last</text></svg>'
+      });
     if (u.origin === origin && u.pathname.startsWith("/fixture/"))
       return route.fulfill({ contentType: "image/svg+xml", body: art });
     if (u.origin === origin && /^\/src\/[\w.-]+$/.test(u.pathname))
@@ -395,6 +400,36 @@ async function main() {
     await page.waitForTimeout(1300);
     near(await page.evaluate(() => scrollY), pos, "close restores reading offset");
     checks.push("Closing after rotation restores the original reading position");
+    await page
+      .locator('#cc98-comfort-app img[alt="方向测试一"]')
+      .first()
+      .evaluate((el) => {
+        el.src = "/fixture/tall-screenshot.png";
+        return el.decode();
+      });
+    await page.getByRole("button", { name: "查看长图" }).click();
+    const stage = page.locator(".cc98-image-viewer-stage");
+    await stage.waitFor();
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 640 });
+      const fit = await matrix(),
+        bounds = await stage.boundingBox();
+      near(fit.width, bounds.width, "long image fills the stage width");
+      near(fit.cy - fit.height / 2, bounds.y, "opens at the top");
+      await shot("long-" + width);
+      await page.keyboard.press("End");
+      const end = await matrix();
+      near(end.cy + end.height / 2, bounds.y + bounds.height, "last line is reachable");
+      await page.getByRole("button", { name: "原始大小" }).click();
+      near((await matrix()).width, 1080, "original width");
+      await page.getByRole("button", { name: "适应窗口" }).click();
+      near((await matrix()).height, bounds.height, "fit entire image");
+      await page.getByRole("button", { name: "适应宽度" }).click();
+    }
+    await page.keyboard.press("Escape");
+    checks.push(
+      "Long images open at readable width; original, fit and keyboard pan work on narrow and desktop"
+    );
     assert.deepEqual(errors, []);
     await fs.writeFile(
       path.join(out, "validation.json"),

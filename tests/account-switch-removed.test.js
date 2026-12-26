@@ -101,6 +101,7 @@ async function main() {
     values = new Map();
   const draft = vm.createContext({
     EDITOR_DRAFT_STORAGE_PREFIX: "cc98RebornDraft:v1:",
+    getRichMarkdownEditor: () => null,
     getNativeEditorDraftPageKey: () => pageKey,
     localStorage: { getItem: (key) => values.get(key) ?? null }
   });

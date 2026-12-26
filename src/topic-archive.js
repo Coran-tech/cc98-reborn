@@ -6,6 +6,16 @@
   }
   let job = null,
     view = null;
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    const id = changes.cc98DeletedArchive?.newValue;
+    if (area !== "local" || !id) return;
+    if (job?.id === id || job?.baseId === id) {
+      if (job.running) cancel(job);
+      job = null;
+    } else if (view?.updateSnapshot?.id !== id) return;
+    if (view?.updateSnapshot?.id === id) close();
+    else render();
+  });
   const node = (tag, className, text) => {
     const result = document.createElement(tag);
     if (className) result.className = className;

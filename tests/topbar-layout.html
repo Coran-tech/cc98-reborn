@@ -114,14 +114,14 @@
     <script>
       window.setLayoutFixture = function ({
         kind = "message",
-        side = false,
+        stickyTopbar = true,
         tone = "light",
         palette = "teal"
       } = {}) {
         const app = document.getElementById("cc98-comfort-app");
         app.dataset.pageKind = kind === "homeHotOnly" ? "home" : kind;
         app.dataset.homeHotOnly = String(kind === "homeHotOnly");
-        document.documentElement.dataset.cc98ComfortSideTopbar = String(side);
+        document.documentElement.dataset.cc98ComfortStickyTopbar = String(stickyTopbar);
         CC98RebornThemeCore.apply(document.documentElement, {
           themeMode: tone,
           themePalette: palette,

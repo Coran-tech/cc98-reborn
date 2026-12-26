@@ -101,7 +101,7 @@ async function main() {
   const manifest = JSON.parse(await fs.readFile(path.join(extension, "manifest.json"), "utf8"));
   const beta = /^beta\s/i.test(manifest.version_name || "");
   const ctx = await chromium.launchPersistentContext("", {
-    executablePath: await executable(),
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || (await executable()),
     headless: true,
     ignoreDefaultArgs: ["--disable-extensions"],
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
@@ -175,9 +175,13 @@ async function main() {
         await page.goto(origin + "/topic/100/3");
         await archive.waitFor();
         assert.equal(await pagers.count(), 2);
+        const pageInput = pager.locator(".cc98-rebuild-page-jump input");
+        await pageInput.fill("14");
+        assert.equal(await pageInput.evaluate((input) => input.validity.rangeOverflow), true);
+        await pageInput.fill("3");
         assert.deepEqual(
           await pager.locator(".cc98-rebuild-pager-action:visible").allTextContents(),
-          ["分享帖子链接", "全文搜索", "存档本帖", "收藏"]
+          ["复制本页链接", "复制分享文案", "全文搜索", "存档本帖", "收藏"]
         );
         assert.equal(await pagers.locator(".cc98-topic-live-entry").count(), beta ? 2 : 0);
         assert.equal(await pagers.locator(".cc98-topic-live-entry:visible").count(), 0);

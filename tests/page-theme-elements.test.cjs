@@ -295,10 +295,10 @@ async function main() {
       neutral.get("dark"),
       "day/night neutral surfaces must differ"
     );
-    // The desktop side rail must retain the search action's primary color on hover.
+    // With sticky navigation off, search must retain its primary color on hover.
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.evaluate(() => {
-      document.documentElement.dataset.cc98ComfortSideTopbar = "true";
+      document.documentElement.dataset.cc98ComfortStickyTopbar = "false";
     });
     for (const tone of ["light", "dark"]) {
       await page.selectOption("#fixture-tone", tone);
@@ -312,7 +312,7 @@ async function main() {
         probe.remove();
         return { expected, background: getComputedStyle(node).backgroundColor };
       }, roles.search);
-      assert.equal(actual.background, actual.expected, `${tone}: side rail search color`);
+      assert.equal(actual.background, actual.expected, `${tone}: non-sticky search color`);
     }
     assert.deepEqual(errors, []);
     await fs.writeFile(

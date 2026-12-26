@@ -41,7 +41,7 @@ function startNativeFixture(firstId, initialCount, delayedButton) {
     row.innerHTML =
       `<a class="focus-topic-left" href="/user/id/10000">Synthetic User</a>` +
       `<a class="focus-topic-title" href="/topic/${firstId + index}/1">模拟搜索结果 ${String(index + 1).padStart(2, "0")}</a>` +
-      `<div class="focus-topic-info"><span>今天 08:20</span> · 浏览 41</div>` +
+      `<div class="focus-topic-info"><span>今天 08:20</span><span>${index < initialCount ? 41 : 9000}</span><span>最后回复：Local</span></div>` +
       `<a class="focus-topic-right" href="/board/81">校园生活</a>`;
     return row;
   };
@@ -238,7 +238,12 @@ async function main() {
     const scenarios = [
       { key: "drawer", withDrawer: true },
       { key: "trailing", delayedButton: true },
-      ...(!baseline ? [{ key: "native-modal", withDrawer: true, modal: true }] : [])
+      ...(!baseline
+        ? [
+            { key: "native-modal", withDrawer: true, modal: true },
+            { key: "sorted", sorted: true }
+          ]
+        : [])
     ];
     for (const scenario of scenarios) {
       activeCase = { ...scenario, responses: 0, topicLoads: 0 };
@@ -250,6 +255,8 @@ async function main() {
       const newTitle = page.locator(listTitles).filter({ hasText: "模拟搜索结果 29" });
       await first.waitFor();
       assert.equal(await page.locator(listTitles).count(), initialCount);
+      if (scenario.sorted)
+        await page.locator(".cc98-rebuild-search-sort-select select").selectOption("views-desc");
       if (scenario.withDrawer) {
         await first.click();
         await page.locator(".cc98-topic-drawer-ready").waitFor({ timeout: 10000 });
@@ -318,6 +325,17 @@ async function main() {
           initialCount + nextCount
         );
         if (scenario.delayedButton) await page.waitForTimeout(1320);
+        if (scenario.sorted) {
+          await page.waitForTimeout(1400);
+          assert.match(await first.innerText(), /29$/);
+          assert.match(await page.locator(".cc98-search-update").innerText(), /上方新增 8 条/);
+          assert(
+            await page
+              .locator(listTitles)
+              .last()
+              .evaluate((el) => el.getBoundingClientRect().top < innerHeight)
+          );
+        }
       }
       const result = {
         before,

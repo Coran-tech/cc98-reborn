@@ -379,7 +379,7 @@ async function main() {
     await page.getByRole("button", { name: "全文搜索", exact: true }).first().click();
     await page.getByLabel("关键词", { exact: true }).fill("User8");
     await page.getByRole("button", { name: "开始搜索", exact: true }).click();
-    await page.getByRole("button", { name: "确认开始", exact: true }).click();
+    assert(await page.locator(".cc98-topic-search-warning").isHidden());
     await page.locator('[data-search-floor="8"] .cc98-topic-search-snippet').waitFor();
     await setRules(["踩 > 20"]);
     await page.locator('[data-search-floor="8"] .cc98-topic-search-reveal').waitFor();
